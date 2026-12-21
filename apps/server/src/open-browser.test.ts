@@ -27,9 +27,13 @@ function openWith(platform: NodeJS.Platform, launch?: (opener: OpenerCommand) =>
   return { warnings, launched, child };
 }
 
-test("uses the OS-standard opener on macOS and Linux", () => {
+test("uses the OS-standard opener on macOS, Linux and Windows", () => {
   assert.deepEqual(openerCommand(url, "darwin"), { command: "open", args: [url] });
   assert.deepEqual(openerCommand(url, "linux"), { command: "xdg-open", args: [url] });
+  assert.deepEqual(openerCommand(url, "win32"), {
+    command: "rundll32",
+    args: ["url.dll,FileProtocolHandler", url],
+  });
 });
 
 test("launches the opener in the background without waiting for it", () => {
@@ -41,7 +45,7 @@ test("launches the opener in the background without waiting for it", () => {
 });
 
 test("asks to open the address by hand on a platform without a known opener", () => {
-  const { warnings, launched } = openWith("win32");
+  const { warnings, launched } = openWith("aix");
   assert.deepEqual(launched, []);
   assert.equal(warnings.length, 1);
   assert.ok(warnings[0]?.includes(url));

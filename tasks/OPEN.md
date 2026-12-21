@@ -7,7 +7,6 @@ The number in brackets is the task that found it.
 None.
 
 ## Known limits
-- [04] Windows is not supported yet. It needs a process-tree kill in `runner`, a browser opener in `apps/server/src/open-browser.ts`, and a `start` script without `exec`.
 - [04] Stop and server shutdown miss a process that moved into its own process group if the process that started it has already exited (e.g. the agent itself ended first): nothing links it to the agent any more.
 - [04] An output line over 32 Mi characters is left out; the chat shows an error in its place.
 - [04] If the server and its watchdog are both force-killed, running agents are left behind.
@@ -34,6 +33,7 @@ None.
 - [18] Claude Code’s idle limits query uses the experimental `get_usage` control request. If unsupported, live turn readings still work. Account checks use the profile environment and skip turn-specific `extraArgs`.
 
 ## Not tested
+- [19] Windows `PATH` detection, `taskkill` process-tree cleanup, `rundll32` browser opening and `install.ps1` are covered by unit tests and the Windows CI job, without a manual desktop run against real agent CLIs on Windows yet.
 - [01, 04] On Linux (Debian 13, arm64, Node 22.18) the checks, the server, Stop, server shutdown and the watchdog work, but only with a stand-in agent: no real agent CLI was run there, nor was opening a desktop browser tried.
 - [07] Hiding a text that Claude replaced (`supersedes`) was tested with lines written from Claude's own field description, because the case could not be captured. An error that Claude replaces stays visible.
 

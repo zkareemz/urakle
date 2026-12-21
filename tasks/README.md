@@ -23,6 +23,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 - [x] 16 — [Agent limits panel](16-agent-limits.md)
 - [x] 17 — [Agent logos](17-agent-logos.md)
 - [x] 18 — [Refresh agent limits without a turn](18-usage-refresh.md)
+- [x] 19 — [Cross-platform installation and release](19-installation-and-release.md)
 
 Leftovers from finished tasks are in [`OPEN.md`](OPEN.md).
 

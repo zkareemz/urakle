@@ -177,9 +177,9 @@ test("ignores empty and relative PATH entries", async (t) => {
   assert.deepEqual(await detect(["", ".", relative(tmpdir(), folder)]), notFound);
 });
 
-test("PATH search is not supported on Windows", async () => {
+test("Windows PATH search ignores relative and POSIX-only entries", async () => {
   writeScript(join(folder, "some-cli"), "echo 1.0.0");
-  assert.deepEqual(await detect([], { system: { platform: "win32", env: { PATH: folder } } }), notFound);
+  assert.deepEqual(await detect([], { system: { platform: "win32", env: { PATH: "relative\\folder;/posix/only" } } }), notFound);
 });
 
 test("takes the version number out of the output", async () => {

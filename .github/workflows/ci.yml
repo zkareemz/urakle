@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify-posix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm pack:release
+      - name: Run cross-platform unit tests on Windows
+        run: >-
+          node --conditions=development --test
+          "packages/config/src/**/*.test.ts"
+          "packages/adapters/src/**/*.test.ts"
+          "packages/store/src/**/*.test.ts"
+          "packages/detect/src/find-binary.test.ts"
+          "packages/detect/src/merge-profiles.test.ts"
+          "packages/detect/src/registry.test.ts"
+          "packages/runner/src/line-splitter.test.ts"
+          "packages/runner/src/output-tail.test.ts"
+          "packages/runner/src/process-tree.test.ts"
+          "apps/server/src/open-browser.test.ts"
+          "apps/server/src/mask-secrets.test.ts"
+          "apps/web/src/**/*.test.ts"
+      - name: Test install.ps1 on Windows
+        shell: pwsh
+        run: |
+          $env:URAKLE_TARBALL = Join-Path $PWD "dist\release\urakle.tgz"
+          $env:URAKLE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "urakle-install"
+          $env:URAKLE_BIN_DIR = Join-Path $env:RUNNER_TEMP "urakle-bin"
+          $env:URAKLE_NO_MODIFY_PATH = "1"
+          & .\install.ps1
+          $ver = (& (Join-Path $env:URAKLE_BIN_DIR "urakle.cmd") --version).Trim()
+          if (-not $ver) { throw "urakle.cmd --version returned empty output" }

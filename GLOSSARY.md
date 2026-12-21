@@ -32,7 +32,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Process group**: A set of processes that can be signalled together. The agent starts in one of its own; a process it starts can move to another.
 
-**Process tree**: The agent process plus everything it started. Stop looks up the agent's descendants and kills every process group they are in. It misses only a process that moved to a group of its own and whose starter has already exited, because nothing links it to the agent any more. Anything still running after the agent exits by itself is left alone until the server shuts down.
+**Process tree**: The agent process plus everything it started. On macOS and Linux, Stop looks up the agent's descendants and kills every process group they are in; it misses only a process that moved to a group of its own and whose starter has already exited, because nothing links it to the agent any more. On Windows, Stop terminates the agent's tree with `taskkill /T /F`. Anything still running after the agent exits by itself is left alone until the server shuts down.
 
 **Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from `config.json`. One from `config.json` replaces a default one with the same id.
 

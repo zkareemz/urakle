@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { createProcessGroup, onlyCheckExistence, type GroupSignal, type ProcessGroup } from "./process-group.ts";
 import { groupsStartedFrom, listProcesses } from "./process-list.ts";
@@ -11,12 +12,66 @@ export type ProcessTree = {
   terminate(timeoutMs: number): Promise<void>;
 };
 
-export function processTreeUnsupportedReason(platform: NodeJS.Platform): string | undefined {
-  if (platform !== "win32") return undefined;
-  return "TODO: running commands on Windows needs a process-tree kill, which is not implemented yet";
+export type ProcessTreeOptions = {
+  platform?: NodeJS.Platform;
+  isProcessAlive?: (pid: number) => boolean;
+  killWindowsTree?: (leaderPid: number) => Promise<void>;
+};
+
+export function createProcessTree(leaderPid: number, options: ProcessTreeOptions = {}): ProcessTree {
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") return createWindowsProcessTree(leaderPid, options);
+  return createPosixProcessTree(leaderPid);
 }
 
-export function createProcessTree(leaderPid: number): ProcessTree {
+function createWindowsProcessTree(leaderPid: number, options: ProcessTreeOptions): ProcessTree {
+  const checkAlive = options.isProcessAlive ?? isPidAlive;
+  const runTaskkill = options.killWindowsTree ?? taskkillTree;
+  let gone = false;
+
+  function exists(): boolean {
+    if (gone) return false;
+    gone = !checkAlive(leaderPid);
+    return !gone;
+  }
+
+  return {
+    exists,
+    async terminate() {
+      if (!exists()) return;
+      await runTaskkill(leaderPid);
+      const deadline = performance.now() + killTimeoutMs;
+      while (exists()) {
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) break;
+        await delay(Math.min(goneCheckIntervalMs, remainingMs));
+      }
+      gone = true;
+    },
+  };
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+function taskkillTree(leaderPid: number): Promise<void> {
+  return new Promise((resolve) => {
+    execFile(
+      "taskkill",
+      ["/T", "/F", "/PID", String(leaderPid)],
+      { timeout: killTimeoutMs, windowsHide: true },
+      () => resolve(),
+    );
+  });
+}
+
+function createPosixProcessTree(leaderPid: number): ProcessTree {
   const groups = new Map<number, ProcessGroup>([[leaderPid, createProcessGroup(leaderPid)]]);
 
   function signalUnlessGone(signal: GroupSignal): boolean {

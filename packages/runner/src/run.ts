@@ -4,14 +4,10 @@ import { StringDecoder } from "node:string_decoder";
 import { setImmediate as nextLoopTurn } from "node:timers/promises";
 import { createLineSplitter } from "./line-splitter.ts";
 import { createOutputTail } from "./output-tail.ts";
-import {
-  createProcessTree,
-  defaultStopTimeoutMs,
-  processTreeUnsupportedReason,
-  type ProcessTree,
-} from "./process-tree.ts";
+import { createProcessTree, defaultStopTimeoutMs, type ProcessTree } from "./process-tree.ts";
 import { describeSpawnError, workingFolderError } from "./spawn-error.ts";
 import { unwatch, watch } from "./watchdog.ts";
+import { resolveSpawnTarget } from "./windows-command.ts";
 
 const defaultOutputDrainMs = 1000;
 const defaultStderrTailBytes = 16 * 1024;
@@ -171,17 +167,21 @@ function startChild(
   { command, args, cwd, env, pipeStdin }: RunOptions,
   onSpawnError: (spawnError: string) => void,
 ): RunningChild | undefined {
-  const knownProblem = processTreeUnsupportedReason(process.platform) ?? workingFolderError(cwd);
+  const knownProblem = workingFolderError(cwd);
   if (knownProblem) {
     queueMicrotask(() => onSpawnError(knownProblem));
     return undefined;
   }
+  const mergedEnv = { ...process.env, ...env };
+  const target = resolveSpawnTarget(command, args, process.platform, mergedEnv);
   try {
-    const child = spawn(command, args, {
+    const child = spawn(target.command, target.args, {
       cwd,
-      env: { ...process.env, ...env },
+      env: mergedEnv,
       stdio: [pipeStdin ? "pipe" : "ignore", "pipe", "pipe"],
-      detached: true,
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      windowsVerbatimArguments: target.windowsVerbatimArguments,
     });
     child.stdin?.on("error", ignorePipeError);
     if (child.pid !== undefined) return { child, pid: child.pid, tree: createProcessTree(child.pid) };

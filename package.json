@@ -1,7 +1,9 @@
 {
   "name": "urakle",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
+  "description": "Local browser UI for running and chatting with AI coding agent CLIs (Claude Code, Codex, agy).",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "urakle": "./apps/server/bin/urakle.js"
@@ -9,13 +11,30 @@
   "engines": {
     "node": ">=22.18"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zkareemz/urakle.git"
+  },
+  "homepage": "https://github.com/zkareemz/urakle#readme",
+  "bugs": {
+    "url": "https://github.com/zkareemz/urakle/issues"
+  },
+  "keywords": [
+    "ai",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "agy",
+    "local-ui"
+  ],
   "scripts": {
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "node --conditions=development --test \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\"",
+    "typecheck": "pnpm -r typecheck && tsc -p scripts/tsconfig.json",
+    "test": "node --conditions=development --test \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "dev": "node --conditions=development apps/server/src/dev.ts",
     "dev:ui": "pnpm --filter @urakle/web dev:ui",
-    "start": "pnpm build && exec node apps/server/bin/urakle.js"
+    "start": "pnpm build && node apps/server/bin/urakle.js",
+    "pack:release": "pnpm build && node --conditions=development scripts/pack-release.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

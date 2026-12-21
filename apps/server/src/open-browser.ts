@@ -18,6 +18,7 @@ export type BrowserOpening = {
 export function openerCommand(url: string, platform: NodeJS.Platform): OpenerCommand | undefined {
   if (platform === "darwin") return { command: "open", args: [url] };
   if (platform === "linux") return { command: "xdg-open", args: [url] };
+  if (platform === "win32") return { command: "rundll32", args: ["url.dll,FileProtocolHandler", url] };
   return undefined;
 }
 
@@ -47,5 +48,5 @@ export function openBrowser(
 }
 
 function launchDetached({ command, args }: OpenerCommand): OpenerProcess {
-  return spawn(command, args, { detached: true, stdio: "ignore" });
+  return spawn(command, args, { detached: process.platform !== "win32", stdio: "ignore", windowsHide: true });
 }

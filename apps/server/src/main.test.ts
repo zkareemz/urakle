@@ -270,6 +270,25 @@ test("refuses unknown options", { timeout: testLimitMs }, async () => {
   assert.match(started.output(), /--no-open/);
 });
 
+test("prints version and exits without starting the server", { timeout: testLimitMs }, async () => {
+  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "../../../package.json"), "utf8")) as {
+    version: string;
+  };
+  const started = startMain(makeFolder("app-data"), makeFolder("empty-path"), ["--version"]);
+  server = started.child;
+  const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  assert.equal(code, 0);
+  assert.equal(started.output().trim(), manifest.version);
+});
+
+test("prints usage on --help and exits without starting the server", { timeout: testLimitMs }, async () => {
+  const started = startMain(makeFolder("app-data"), makeFolder("empty-path"), ["--help"]);
+  server = started.child;
+  const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  assert.equal(code, 0);
+  assert.match(started.output(), /^Usage: urakle/);
+});
+
 test("dev mode stops the server and the web dev server on Ctrl+C", { timeout: testLimitMs }, async () => {
   const appDataFolder = makeFolder("app-data");
   const emptyPathFolder = makeFolder("empty-path");

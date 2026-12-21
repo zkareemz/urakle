@@ -11,7 +11,7 @@
 - Profile = agent kind + optional binary path, env vars and extra args (e.g. one user's second Claude account is a profile with its own CLAUDE_CONFIG_DIR).
 - App data (config, sqlite) lives in the OS app-data folder (macOS Application Support, Linux XDG, Windows AppData); overridable by env var.
 - Port configurable; fall back to a free port if busy.
-- Target macOS and Linux first; Windows-specific bits (process-tree kill) isolated in `runner` for later.
+- Target macOS, Linux and Windows; OS-specific process-tree and path handling isolated in `config`, `detect`, `runner` and `server`.
 
 ## Scope decisions
 - Agents supported at start: Claude Code, Codex, agy, each picked per chat.
@@ -50,7 +50,7 @@
 7. `start` builds web, starts server, opens browser.
 
 ## Out of scope
-- Approval UI, git worktrees, ACP, auth, Windows support.
+- Approval UI, git worktrees, ACP, auth.
 
 ## Testing
 - Each package has small automated tests with `node:test` (adapters replay saved agent fixtures, no live agent calls).

@@ -28,6 +28,7 @@ function startWatchdog(): ChildProcess {
     cwd: parse(entryPath).root,
     stdio: ["pipe", "ignore", "ignore"],
     detached: true,
+    windowsHide: true,
   });
   const forget = () => {
     if (watchdog === started) watchdog = undefined;

@@ -41,19 +41,57 @@ Checks use the profile's binary and environment. They omit `extraArgs`, which ca
 
 ## Requirements
 
-- Node.js 22.18 or newer, pnpm
-- macOS or Linux (Windows later)
+- macOS, Linux or Windows
 - At least one supported agent CLI installed and signed in
+- Node.js 22.18 or newer (`install.sh` and `install.ps1` download an isolated Node.js 22 runtime automatically if needed; `pnpm` is only required when building from source)
 
-## Getting started
+## Install
+
+**macOS & Linux (`curl`):**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zkareemz/urakle/main/install.sh | bash
+```
+
+**Homebrew (macOS & Linux):**
+
+```sh
+brew install zkareemz/tap/urakle
+```
+
+**npm / npx (macOS, Linux & Windows, Node.js 22.18+):**
+
+```sh
+npx urakle
+npm install -g urakle
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/zkareemz/urakle/main/install.ps1 | iex
+```
+
+Then start urakle from any terminal:
+
+```sh
+urakle            # starts the server on 127.0.0.1 and opens your browser
+urakle --no-open  # starts the server without opening a browser
+urakle --version  # prints the installed version
+```
+
+`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.1.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
+
+## Building from source
 
 ```sh
 pnpm install
-pnpm start      # builds everything, starts the server and opens the browser
-pnpm dev        # server from the TypeScript sources + web UI with hot reload
+pnpm start        # builds everything, starts the server and opens the browser
+pnpm dev          # server from the TypeScript sources + web UI with hot reload
+pnpm pack:release # builds a self-contained release tarball and Homebrew formula in dist/release/
 ```
 
-`pnpm start` serves the web UI from the server itself (HTTP and WebSocket on `127.0.0.1`) and opens it in your browser at the port really in use. If no browser can be opened (`open` on macOS, `xdg-open` on Linux), it prints the address to open yourself. Add `--no-open` to skip the browser: `pnpm start --no-open`.
+`pnpm start` serves the web UI from the server itself (HTTP and WebSocket on `127.0.0.1`) and opens it in your browser at the port really in use. If no browser can be opened (`open` on macOS, `xdg-open` on Linux, `rundll32` on Windows), it prints the address to open yourself. Add `--no-open` to skip the browser: `pnpm start --no-open`.
 
 `pnpm dev` starts the server and a Vite dev server for the web UI, which forwards the WebSocket to the server; open the address it prints for the web app. Changes to the web app show up without a reload.
 
@@ -133,6 +171,9 @@ packages/
   detect/      finds installed agents
   adapters/    talks to each agent CLI
   store/       chat history (SQLite)
+scripts/       release tarball and Homebrew formula packager
+install.sh     macOS and Linux standalone installer
+install.ps1    Windows PowerShell standalone installer
 ```
 
 ## Docs

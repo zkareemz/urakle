@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { parse } from "node:path";
 import type { System } from "./system.ts";
+import { resolveSpawnTarget } from "./windows-command.ts";
 
 const maxOutputLength = 16 * 1024;
 const versionPattern = /\d+(?:\.\d+)+(?:[-+][\w.+-]+)?/;
@@ -30,11 +31,14 @@ function outputOf(
 ): Promise<string | undefined> {
   return new Promise((resolve) => {
     if (cancelled?.aborted) return resolve(undefined);
-    const child = spawn(command, args, {
-      cwd: parse(command).root,
+    const target = resolveSpawnTarget(command, args, process.platform, env);
+    const child = spawn(target.command, target.args, {
+      cwd: parse(command).root || undefined,
       env,
       stdio: ["ignore", "pipe", "ignore"],
-      detached: true,
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      windowsVerbatimArguments: target.windowsVerbatimArguments,
     });
     child.on("error", () => resolve(undefined));
     if (child.pid === undefined) return resolve(undefined);
@@ -60,8 +64,17 @@ function outputOf(
   });
 }
 
-function killIfRunning({ pid, exitCode, signalCode }: ChildProcess) {
+function killIfRunning(child: ChildProcess) {
+  const { pid, exitCode, signalCode } = child;
   if (pid === undefined || exitCode !== null || signalCode !== null) return;
+  if (process.platform === "win32") {
+    try {
+      spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true }).unref();
+    } catch {
+      child.kill();
+    }
+    return;
+  }
   try {
     process.kill(-pid, "SIGKILL");
   } catch {
