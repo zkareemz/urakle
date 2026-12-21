@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody } from "@urakle/protocol";
+import type { AgentEventBody, JsonValue } from "@urakle/protocol";
 import { createAgyParser } from "./agy-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/agy");
@@ -27,7 +27,7 @@ function error(message: string): AgentEventBody {
   return { type: "error", message };
 }
 
-function call(callId: string, name: string, input: unknown): AgentEventBody {
+function call(callId: string, name: string, input: JsonValue): AgentEventBody {
   return { type: "tool-call", callId, name, input };
 }
 

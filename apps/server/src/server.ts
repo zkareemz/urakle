@@ -19,6 +19,11 @@ export const defaultPort = 4317;
 export const webSocketPath = "/ws";
 
 const host = "127.0.0.1";
+const reloadRequest: ServerMessage = {
+  type: "error",
+  message: "This page is from another version of urakle. Copy any message you have not sent, then reload the page.",
+  reload: true,
+};
 const loopbackHostnames = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export type ServerOptions = {
@@ -33,15 +38,16 @@ export type ServerOptions = {
 export type RunningServer = {
   port: number;
   url: string;
-  close(): Promise<void>;
+  close(): Promise<string[]>;
 };
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  let closing: Promise<void> | undefined;
+  let closing: Promise<string[]> | undefined;
   const clients = new Set<WebSocketConnection>();
+  const compatibleClients = new Set<WebSocketConnection>();
   const broadcast = (message: ServerMessage) => {
     const text = JSON.stringify(message);
-    for (const client of clients) client.send(text);
+    for (const client of compatibleClients) client.send(text);
   };
   const limits = createLimitsMonitor(options.profiles, broadcast, (query) => checkLimits(query, options.protectedFolders));
   const chats = createChatService({ ...options, limits, broadcast });
@@ -54,16 +60,26 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
     if (!isSameLocalOrigin(request)) return rejectUpgrade(socket, 403, "Forbidden");
     const client = acceptWebSocket(request, socket, head);
+    const stopUpdates = () => {
+      compatibleClients.delete(client);
+      if (!compatibleClients.size) limits.pause();
+    };
     clients.add(client);
+    compatibleClients.add(client);
     client.onClose(() => {
       clients.delete(client);
-      if (!clients.size) limits.pause();
+      stopUpdates();
     });
+    const reply = (message: ServerMessage) => client.send(JSON.stringify(message));
+    const chatClient = { reply, drained: async () => (await client.drained()) && compatibleClients.has(client) };
     client.onMessage((text) => {
-      const reply = (message: ServerMessage) => client.send(JSON.stringify(message));
-      const message = parseClientMessage(text);
+      const message = compatibleClients.has(client) ? parseClientMessage(text) : "incompatible";
+      if (message === "incompatible") {
+        stopUpdates();
+        return reply(reloadRequest);
+      }
       if (message === undefined) return reply({ type: "error", message: "Unrecognized message." });
-      chats.handle(message, reply);
+      chats.handle(message, chatClient);
       if (message.type === "hello" && !closing) limits.start();
     });
   });
@@ -79,12 +95,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
 }
 
-async function close(server: Server, clients: Set<WebSocketConnection>): Promise<void> {
+async function close(server: Server, clients: Set<WebSocketConnection>): Promise<string[]> {
   const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-  await stopAll();
+  const stopProblems = await stopAll();
   for (const client of clients) client.close(closeCode.goingAway);
   server.closeAllConnections();
   await closed;
+  return stopProblems;
 }
 
 async function listen(server: Server, port: number): Promise<number> {

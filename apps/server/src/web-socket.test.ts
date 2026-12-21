@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { afterEach, beforeEach, test } from "node:test";
-import { acceptWebSocket } from "./web-socket.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { acceptWebSocket, type WebSocketConnection } from "./web-socket.ts";
 
 const mask = Buffer.from([1, 2, 3, 4]);
 
@@ -100,4 +101,75 @@ test("reads a frame that arrives one byte at a time", async () => {
   const reply = Buffer.from(`echo:${text}`);
   assert.deepEqual(await frames(), Buffer.concat([Buffer.from([0x81, 126, reply.length >> 8, reply.length & 0xff]), reply]));
   socket.destroy();
+});
+
+const mebibyte = 1024 * 1024;
+
+type SilentPage = { socket: Socket; connection: WebSocketConnection; closed(): boolean };
+
+function connectWithoutReading(): Promise<SilentPage> {
+  return new Promise((resolve, reject) => {
+    let accepted: WebSocketConnection | undefined;
+    let closed = false;
+    server.removeAllListeners("upgrade");
+    server.on("upgrade", (incoming, socket, head: Buffer) => {
+      accepted = acceptWebSocket(incoming, socket, head);
+      accepted.onClose(() => (closed = true));
+    });
+    const outgoing = request({
+      host: "127.0.0.1",
+      port,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version": "13",
+      },
+    });
+    outgoing.on("upgrade", (_response, socket) => {
+      socket.on("error", () => {});
+      if (accepted) resolve({ socket, connection: accepted, closed: () => closed });
+      else reject(new Error("The server did not accept the connection"));
+    });
+    outgoing.on("error", reject);
+    outgoing.end();
+  });
+}
+
+test("counts the next message against the unsent limit before writing it to a page that does not read", async () => {
+  const { socket, connection, closed } = await connectWithoutReading();
+  try {
+    connection.send("a".repeat(40 * mebibyte));
+    connection.send("small");
+    await delay(50);
+    assert.equal(closed(), false);
+    connection.send("b".repeat(40 * mebibyte));
+    await delay(50);
+    assert.equal(closed(), true);
+  } finally {
+    socket.destroy();
+  }
+});
+
+test("drained waits until queued messages are written out, and says whether the page is still there", async () => {
+  const reading = await connectWithoutReading();
+  try {
+    reading.connection.send("a".repeat(32 * mebibyte));
+    let drained: boolean | undefined;
+    void reading.connection.drained().then((result) => (drained = result));
+    await delay(50);
+    assert.equal(drained, undefined);
+    reading.socket.resume();
+    await reading.connection.drained();
+    assert.equal(drained, true);
+  } finally {
+    reading.socket.destroy();
+  }
+
+  const leaving = await connectWithoutReading();
+  leaving.connection.send("b".repeat(32 * mebibyte));
+  const leftEarly = leaving.connection.drained();
+  leaving.socket.destroy();
+  assert.equal(await leftEarly, false);
+  assert.equal(await leaving.connection.drained(), false);
 });

@@ -25,6 +25,7 @@ test("shows tool input as readable text", () => {
   assert.equal(formatToolInput("ls"), "ls");
   assert.equal(formatToolInput({ command: "ls" }), '{\n  "command": "ls"\n}');
   assert.equal(formatToolInput(undefined), "undefined");
+  for (const input of [null, false, 0]) assert.equal(formatToolInput(input), String(input));
 });
 
 test("a short error is previewed as it is", () => {

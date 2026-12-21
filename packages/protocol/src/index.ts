@@ -34,29 +34,37 @@ export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
 } & { limits?: AgentLimits };
 
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
 export type AgentEventBody =
   | { type: "session"; sessionId: string }
   | { type: "text-delta"; text: string }
   | { type: "status"; message: string }
   | { type: "text"; text: string; messageId?: string }
   | { type: "text-replaced"; messageIds: string[] }
-  | { type: "tool-call"; callId: string; name: string; input: unknown }
+  | { type: "tool-call"; callId: string; name: string; input?: JsonValue }
   | { type: "tool-result"; callId: string; output: string; isError: boolean }
   | { type: "error"; message: string };
 
 export type ChatEventBody =
   | AgentEventBody
-  | { type: "user"; prompt: string }
+  | { type: "user"; prompt: string; requestId?: string }
   | { type: "turn-end"; reason: "completed" | "stopped"; exitCode: number | null }
   | { type: "turn-end"; reason: "failed"; exitCode: number | null; errorText: string };
 
 export type LiveEventType = "text-delta" | "status";
 
-export type ChatEvent = ChatEventBody & {
+export type StoredEventBody = Exclude<ChatEventBody, { type: LiveEventType }>;
+
+type EventStamp = {
   chatId: string;
   seq: number;
   timestamp: number;
 };
+
+export type ChatEvent = ChatEventBody & EventStamp;
+
+export type StoredEvent = StoredEventBody & EventStamp;
 
 export type Chat = {
   id: string;
@@ -67,17 +75,20 @@ export type Chat = {
   status: "idle" | "running";
 };
 
+export type ProtocolVersion = 2;
+
 export type ClientMessage =
-  | { type: "hello" }
+  | { type: "hello"; version: ProtocolVersion }
   | { type: "list-chats" }
   | { type: "create-chat"; requestId: string; profileId: string; workingFolder: string }
   | { type: "open-chat"; chatId: string }
-  | { type: "send"; chatId: string; prompt: string }
+  | { type: "send"; requestId: string; chatId: string; prompt: string }
   | { type: "stop"; chatId: string };
 
 export type ServerMessage =
   | {
       type: "init";
+      version: ProtocolVersion;
       profiles: ProfileSummary[];
       chats: Chat[];
       defaultWorkingFolder?: string;
@@ -86,6 +97,6 @@ export type ServerMessage =
   | { type: "limits"; profileId: string; limits: AgentLimits }
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
-  | { type: "history"; chatId: string; events: ChatEvent[] }
+  | { type: "history"; chatId: string; events: StoredEvent[]; continues?: true; more?: true }
   | { type: "event"; event: ChatEvent }
-  | { type: "error"; message: string; chatId?: string };
+  | { type: "error"; message: string; chatId?: string; requestId?: string; reload?: true };

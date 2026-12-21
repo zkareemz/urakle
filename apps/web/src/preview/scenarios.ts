@@ -37,7 +37,7 @@ function workspace(): AppState {
   const open = reduce(initialState(), { type: "connection", status: "open" });
   return reduce(open, {
     type: "server",
-    message: { type: "init", profiles, chats: [], defaultWorkingFolder: "/work/atlas" },
+    message: { type: "init", version: 2, profiles, chats: [], defaultWorkingFolder: "/work/atlas" },
   });
 }
 
@@ -154,6 +154,7 @@ const unavailable: AppState = {
 };
 const invalidFolder = { ...empty, notice: { message: "Working folder does not exist." } };
 const disconnected = reduce(running, { type: "connection", status: "closed" });
+const incompatible = reduce(selected, { type: "incompatible" });
 const defaultScenario: Scenario = { id: "conversation", label: "Conversation and tools", state: selected };
 
 export const scenarios: Scenario[] = [
@@ -189,6 +190,7 @@ export const scenarios: Scenario[] = [
   { id: "invalid-folder", label: "Working folder error", state: invalidFolder, initialFormOpen: true },
   { id: "connecting", label: "Connecting", state: initialState() },
   { id: "disconnected", label: "Reconnecting", state: disconnected },
+  { id: "incompatible", label: "Reload needed", state: incompatible, initialDraft: "Can you check this on mobile too?" },
 ];
 
 export function scenarioFor(id: string) {

@@ -1,4 +1,4 @@
-import type { StoredEvent } from "./chat-state.ts";
+import type { StoredEvent } from "@urakle/protocol";
 
 const maxPreviewLines = 5;
 const maxPreviewLength = 600;

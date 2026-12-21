@@ -15,32 +15,46 @@ export function createLineSplitter(maxLineLength: number, { onLine, onSkippedLin
   let unfinishedLine: string[] = [];
   let unfinishedLength = 0;
   let skippingRestOfLine = false;
+  let pendingCarriageReturn = false;
 
-  function takeUnfinishedLine(): string {
-    const line = unfinishedLine.join("");
+  function clearUnfinishedLine() {
     unfinishedLine = [];
     unfinishedLength = 0;
-    return line;
   }
 
   function finishLine() {
+    pendingCarriageReturn = false;
     if (skippingRestOfLine) {
       skippingRestOfLine = false;
       return;
     }
-    const line = takeUnfinishedLine();
-    onLine(line.endsWith("\r") ? line.slice(0, -1) : line);
+    const line = unfinishedLine.join("");
+    clearUnfinishedLine();
+    onLine(line);
   }
 
-  function append(text: string) {
+  function appendContent(text: string) {
     if (!text || skippingRestOfLine) return;
     unfinishedLine.push(text);
     unfinishedLength += text.length;
     if (unfinishedLength > maxLineLength) {
       skippingRestOfLine = true;
-      takeUnfinishedLine();
+      clearUnfinishedLine();
       onSkippedLine();
     }
+  }
+
+  function keepPendingCarriageReturn() {
+    if (!pendingCarriageReturn) return;
+    pendingCarriageReturn = false;
+    appendContent("\r");
+  }
+
+  function append(text: string) {
+    if (!text) return;
+    keepPendingCarriageReturn();
+    pendingCarriageReturn = text.endsWith("\r");
+    appendContent(pendingCarriageReturn ? text.slice(0, -1) : text);
   }
 
   function pushText(text: string) {
@@ -59,6 +73,7 @@ export function createLineSplitter(maxLineLength: number, { onLine, onSkippedLin
     push: (chunk) => pushText(decoder.write(chunk)),
     flush() {
       pushText(decoder.end());
+      keepPendingCarriageReturn();
       if (unfinishedLine.length > 0) finishLine();
     },
   };

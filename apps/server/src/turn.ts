@@ -1,13 +1,16 @@
 import type { AgentAdapter, AgentParser } from "@urakle/adapters";
-import type { AgentEventBody, AgentLimits, Chat, Profile, ServerMessage } from "@urakle/protocol";
+import type { AgentEventBody, AgentLimits, Chat, Profile, ServerMessage, StoredEventBody } from "@urakle/protocol";
 import { run, type RunExit, type RunHandle } from "@urakle/runner";
-import type { Store, StoredEventBody } from "@urakle/store";
+import type { SavedChange, Store } from "@urakle/store";
 import { maskSecrets } from "./mask-secrets.ts";
 
 type TurnEndBody = Extract<StoredEventBody, { type: "turn-end" }>;
 
 const skippedLineMessage =
   "Part of the agent's output is missing here: it was too long for urakle to read.";
+
+const endNotSavedMessage = (reason: string) =>
+  `Could not save how this turn ended: ${reason}. The chat stays running until it is saved; press Stop to try again.`;
 
 const sessionLostMessage =
   "The agent no longer has this conversation. Your next message starts a new one, without the earlier context.";
@@ -18,16 +21,30 @@ export type TurnOptions = {
   profile: Profile;
   adapter: AgentAdapter;
   prompt: string;
+  requestId: string;
   publish(message: ServerMessage): void;
   onLimits(limits: AgentLimits): void;
   onEnd(): void;
+  runCommand?: typeof run;
 };
 
 export type Turn = {
   stop(): Promise<void>;
+  survivedStop(): boolean;
 };
 
-export function startTurn({ store, chat, profile, adapter, prompt, publish, onLimits, onEnd }: TurnOptions): Turn {
+export function startTurn({
+  store,
+  chat,
+  profile,
+  adapter,
+  prompt,
+  requestId,
+  publish,
+  onLimits,
+  onEnd,
+  runCommand = run,
+}: TurnOptions): Turn {
   const chatId = chat.id;
   let sessionId = chat.sessionId;
   let lastSeq = 0;
@@ -38,14 +55,14 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onLi
   const reportedErrors: string[] = [];
   let failure: string | undefined;
   let ended = false;
+  let unsavedEnd: TurnEndBody | undefined;
 
-  record({ type: "user", prompt });
+  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId }));
   try {
-    setStatus("running");
     const command = adapter.buildCommand({ profile, prompt, sessionId });
     agentEnv = command.env;
     parser = adapter.createParser(onLimits);
-    handle = run({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });
+    handle = runCommand({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });
     handle.onLine((line) => guard(() => parser?.push(line).forEach(handleReportedEvent)));
     handle.onSkippedLine(() => guard(() => record({ type: "error", message: skippedLineMessage })));
     handle.onExit(finish);
@@ -53,11 +70,25 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onLi
     const errorText = describe(error);
     queueMicrotask(() => end(failedEnd(null, errorText)));
   }
-  return { stop: async () => handle?.stop() };
+  return { stop, survivedStop };
+
+  async function stop() {
+    if (unsavedEnd !== undefined) {
+      saveEnd(unsavedEnd);
+      if (!survivedStop()) return;
+    }
+    await handle?.stop();
+  }
+
+  function survivedStop() {
+    return handle?.survivedStop() ?? false;
+  }
 
   function finish(exit: RunExit) {
     guard(() => parser?.flush?.({ stoppedByUser: exit.stoppedByUser }).forEach(handleEvent));
     guard(() => forgetLostSession(exit));
+    const { stoppedByUser, spawnError } = exit;
+    if (stoppedByUser && spawnError !== null) attempt(() => record({ type: "error", message: spawnError }));
     end(failure === undefined ? turnEndBody(exit, exitExplanation(exit)) : failedEnd(exit.code, failure));
   }
 
@@ -98,11 +129,12 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onLi
       publish({ type: "event", event: { ...body, chatId, seq: lastSeq, timestamp: Date.now() } });
       return;
     }
-    record(body);
     if (body.type === "session" && body.sessionId !== sessionId) {
+      publishSaved(store.saveSession(chatId, body));
       sessionId = body.sessionId;
-      store.setSessionId(chatId, sessionId);
+      return;
     }
+    record(body);
   }
 
   function record(body: StoredEventBody) {
@@ -111,12 +143,30 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onLi
     publish({ type: "event", event });
   }
 
+  function publishSaved({ event, chat }: SavedChange) {
+    lastSeq = event.seq;
+    publish({ type: "event", event });
+    publish({ type: "chat", chat });
+  }
+
   function end(body: TurnEndBody) {
     if (ended) return;
     ended = true;
-    attempt(() => record(body));
+    saveEnd(body);
+  }
+
+  function saveEnd(body: TurnEndBody) {
+    let saved: SavedChange;
+    try {
+      saved = store.endTurn(chatId, body);
+    } catch (error) {
+      unsavedEnd = body;
+      publish({ type: "error", message: endNotSavedMessage(describe(error)), chatId });
+      return;
+    }
+    unsavedEnd = undefined;
+    publishSaved(saved);
     onEnd();
-    attempt(() => setStatus("idle"));
   }
 
   function attempt(step: () => void) {
@@ -125,12 +175,6 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onLi
     } catch (error) {
       publish({ type: "error", message: describe(error), chatId });
     }
-  }
-
-  function setStatus(status: Chat["status"]) {
-    store.setStatus(chatId, status);
-    const updated = store.getChat(chatId);
-    if (updated) publish({ type: "chat", chat: updated });
   }
 }
 

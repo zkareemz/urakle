@@ -21,8 +21,8 @@ function chat(id: string, status: Chat["status"] = "idle"): Chat {
   return { id, title: "", profileId: "first", workingFolder: `/work/${id}`, status };
 }
 
-function event(chatId: string, seq: number, body: ChatEventBody): ChatEvent {
-  return { ...body, chatId, seq, timestamp: 0 } as ChatEvent;
+function event<Body extends ChatEventBody>(chatId: string, seq: number, body: Body) {
+  return { ...body, chatId, seq, timestamp: 0 };
 }
 
 function apply(state: AppState, ...messages: ServerMessage[]): AppState {
@@ -31,7 +31,7 @@ function apply(state: AppState, ...messages: ServerMessage[]): AppState {
 
 function connected(selectedChatId?: string, chats: Chat[] = [chat("a"), chat("b")]): AppState {
   const opened = reduce(initialState(selectedChatId), { type: "connection", status: "open" });
-  return apply(opened, { type: "init", profiles, chats, defaultWorkingFolder: "/work" });
+  return apply(opened, { type: "init", version: 2, profiles, chats, defaultWorkingFolder: "/work" });
 }
 
 test("init fills profiles, chats and the default working folder", () => {
@@ -51,7 +51,7 @@ test("profile limits update independently of the selected chat and reset on init
   assert.deepEqual(after.profiles[1]?.limits, limits);
   assert.equal(after.selectedChatId, "a");
   assert.equal(after.histories, before.histories);
-  const reloaded = apply(after, { type: "init", profiles, chats: before.chats });
+  const reloaded = apply(after, { type: "init", version: 2, profiles, chats: before.chats });
   assert.equal(reloaded.profiles[1]?.limits, undefined);
 });
 
@@ -65,7 +65,7 @@ test("losing the connection clears readiness until the next init", () => {
   assert.equal(closed.ready, false);
   const reopened = reduce(closed, { type: "connection", status: "open" });
   assert.equal(reopened.ready, false);
-  const again = apply(reopened, { type: "init", profiles, chats: [chat("a")] });
+  const again = apply(reopened, { type: "init", version: 2, profiles, chats: [chat("a")] });
   assert.equal(again.ready, true);
   assert.equal(again.initCount, 2);
   assert.equal(again.defaultWorkingFolder, undefined);
@@ -74,7 +74,7 @@ test("losing the connection clears readiness until the next init", () => {
 test("a new init drops loaded histories so they are reloaded", () => {
   const loaded = apply(connected("a"), { type: "history", chatId: "a", events: [event("a", 1, { type: "user", prompt: "hi" })] });
   assert.ok(loaded.histories.a);
-  const reinit = apply(loaded, { type: "init", profiles, chats: [chat("a")] });
+  const reinit = apply(loaded, { type: "init", version: 2, profiles, chats: [chat("a")] });
   assert.equal(reinit.histories.a, undefined);
 });
 
@@ -196,7 +196,7 @@ test("a new connection forgets live text from the previous one", () => {
     { type: "event", event: event("a", 1, { type: "user", prompt: "hi" }) },
     { type: "event", event: event("a", 1, { type: "text-delta", text: "Hel" }) },
   );
-  const reinit = apply(streaming, { type: "init", profiles, chats: [chat("a", "running")] });
+  const reinit = apply(streaming, { type: "init", version: 2, profiles, chats: [chat("a", "running")] });
   assert.equal(reinit.liveTexts.a, undefined);
   const delta = apply(reinit, { type: "event", event: event("a", 1, { type: "text-delta", text: "lo" }) });
   assert.equal(delta.liveTexts.a, undefined);
@@ -268,7 +268,81 @@ test("a status is shown until the agent makes progress or the turn ends, and is 
   ];
   for (const next of progress) assert.deepEqual(apply(waiting, { type: "event", event: next }).statuses, {});
   assert.deepEqual(apply(waiting, { type: "event", event: event("b", 1, { type: "user", prompt: "hi" }) }).statuses, waiting.statuses);
-  assert.deepEqual(apply(waiting, { type: "init", profiles, chats: [chat("a", "running")] }).statuses, {});
+  assert.deepEqual(apply(waiting, { type: "init", version: 2, profiles, chats: [chat("a", "running")] }).statuses, {});
+});
+
+function sent(state: AppState, requestId = "mine", prompt = "hello"): AppState {
+  return reduce(state, { type: "prompt-sent", chatId: "a", requestId, prompt });
+}
+
+function reconnected(state: AppState): AppState {
+  const closed = reduce(state, { type: "connection", status: "closed" });
+  const reopened = reduce(closed, { type: "connection", status: "open" });
+  return apply(reopened, { type: "init", version: 2, profiles, chats: state.chats });
+}
+
+test("a sent prompt is kept until the server saved that very prompt", () => {
+  const waiting = sent(connected("a"));
+  assert.deepEqual(waiting.submissions.a, { requestId: "mine", prompt: "hello", status: "sending" });
+  const fromOtherTab = apply(waiting, {
+    type: "event",
+    event: event("a", 1, { type: "user", prompt: "hello", requestId: "theirs" }),
+  });
+  assert.deepEqual(fromOtherTab.submissions, waiting.submissions);
+  const accepted = apply(waiting, {
+    type: "event",
+    event: event("a", 1, { type: "user", prompt: "hello", requestId: "mine" }),
+  });
+  assert.deepEqual(accepted.submissions, {});
+});
+
+test("a rejected prompt stays available, also when another chat is open, and can be discarded", () => {
+  const elsewhere = reduce(sent(connected("a")), { type: "select-chat", chatId: "b" });
+  const unrelated = apply(elsewhere, { type: "error", message: "This chat is not running.", chatId: "a" });
+  assert.equal(unrelated.submissions.a?.status, "sending");
+  const rejected = apply(elsewhere, { type: "error", message: "Already running", chatId: "a", requestId: "mine" });
+  assert.deepEqual(rejected.submissions.a, { requestId: "mine", prompt: "hello", status: "not-sent" });
+  assert.equal(visibleNotice(reduce(rejected, { type: "select-chat", chatId: "a" }))?.message, "Already running");
+  assert.deepEqual(reduce(rejected, { type: "discard-submission", chatId: "a" }).submissions, {});
+});
+
+test("after a reconnect, a prompt the server saved is cleared", () => {
+  const state = reconnected(sent(connected("a")));
+  assert.equal(state.submissions.a?.status, "unconfirmed");
+  const events = [event("a", 1, { type: "user", prompt: "hello", requestId: "mine" })];
+  const settled = apply(state, { type: "history", chatId: "a", events });
+  assert.deepEqual(settled.submissions, {});
+  assert.equal(settled.notice, undefined);
+});
+
+test("after a reconnect, a prompt the server never saved is kept and reported until it is accepted", () => {
+  const events = [event("a", 1, { type: "user", prompt: "hello" })];
+  const lost = apply(reconnected(sent(connected("a"))), { type: "history", chatId: "a", events });
+  assert.deepEqual(lost.submissions.a, { requestId: "mine", prompt: "hello", status: "not-sent" });
+  assert.match(visibleNotice(lost)?.message ?? "", /connection was lost/);
+
+  const accepted = apply(sent(lost), {
+    type: "event",
+    event: event("a", 2, { type: "user", prompt: "hello", requestId: "mine" }),
+  });
+  assert.deepEqual(accepted.submissions, {});
+  assert.equal(accepted.notice, undefined);
+});
+
+test("a history that was requested before the prompt was sent does not mark it as lost", () => {
+  const state = apply(sent(connected("a")), { type: "history", chatId: "a", events: [] });
+  assert.equal(state.submissions.a?.status, "sending");
+  assert.equal(state.notice, undefined);
+});
+
+test("an incompatible server blocks sending but keeps chats and prompts until a compatible init", () => {
+  const before = sent(reduce(connected("a"), { type: "create-chat-sent", requestId: "new" }));
+  const blocked = reduce(before, { type: "incompatible" });
+  assert.deepEqual(blocked, { ...before, incompatible: true, ready: false, pendingRequestId: undefined });
+  const recovered = reconnected(blocked);
+  assert.equal(recovered.incompatible, false);
+  assert.equal(recovered.ready, true);
+  assert.equal(recovered.submissions.a?.prompt, "hello");
 });
 
 test("chats are named by title, else by their working folder's name", () => {
@@ -281,4 +355,104 @@ test("profile labels come from init, falling back to the profile id", () => {
   const state = connected();
   assert.equal(profileLabel(state, "second"), "Second agent");
   assert.equal(profileLabel(state, "removed"), "removed");
+});
+
+function texts(chatId: string, firstSeq: number, count: number) {
+  return Array.from({ length: count }, (_, index) => event(chatId, firstSeq + index, { type: "text", text: `part ${index}` }));
+}
+
+test("a history in pages is shown once its last page arrives, and live events meanwhile are neither lost nor doubled", () => {
+  const [one, two, three, four, five, six] = texts("a", 1, 6);
+  assert.ok(one && two && three && four && five && six);
+  const firstPage = apply(connected("a"), { type: "history", chatId: "a", events: [one, two], more: true });
+  assert.equal(firstPage.histories.a, undefined);
+  const during = apply(
+    firstPage,
+    { type: "event", event: five },
+    { type: "history", chatId: "a", events: [three, four, five], continues: true, more: true },
+  );
+  assert.equal(during.histories.a, undefined);
+  const loaded = apply(during, { type: "history", chatId: "a", events: [], continues: true });
+  assert.deepEqual(loaded.histories.a, [one, two, three, four, five]);
+  assert.deepEqual(loaded.loadingHistories, {});
+  const after = apply(loaded, { type: "event", event: five }, { type: "event", event: six });
+  assert.deepEqual(after.histories.a, [one, two, three, four, five, six]);
+});
+
+test("while a loaded history is sent again in pages, the loaded one stays and takes live events", () => {
+  const [one, two] = texts("a", 1, 2);
+  assert.ok(one && two);
+  const loaded = apply(connected("a"), { type: "history", chatId: "a", events: [one] });
+  const reloading = apply(
+    loaded,
+    { type: "history", chatId: "a", events: [one], more: true },
+    { type: "event", event: two },
+  );
+  assert.deepEqual(reloading.histories.a, [one, two]);
+  const reloaded = apply(reloading, { type: "history", chatId: "a", events: [two], continues: true });
+  assert.deepEqual(reloaded.histories.a, [one, two]);
+});
+
+test("a page that continues no started history is ignored, a first page starts over, and init drops unfinished ones", () => {
+  const [one, two] = texts("a", 1, 2);
+  assert.ok(one && two);
+  const state = connected("a");
+  assert.equal(apply(state, { type: "history", chatId: "a", events: [two], continues: true }), state);
+  const restarted = apply(
+    state,
+    { type: "history", chatId: "a", events: [one, two], more: true },
+    { type: "history", chatId: "a", events: [one], more: true },
+    { type: "history", chatId: "a", events: [two], continues: true },
+  );
+  assert.deepEqual(restarted.histories.a, [one, two]);
+  const unfinished = apply(state, { type: "history", chatId: "a", events: [one], more: true });
+  const reinit = apply(unfinished, { type: "init", version: 2, profiles, chats: [chat("a")] });
+  assert.deepEqual(reinit.loadingHistories, {});
+  assert.equal(apply(reinit, { type: "history", chatId: "a", events: [two], continues: true }).histories.a, undefined);
+});
+
+test("a text replaced on a later page than the text itself is still left out", () => {
+  const state = apply(
+    connected("a"),
+    {
+      type: "history",
+      chatId: "a",
+      events: [event("a", 1, { type: "user", prompt: "hi" }), event("a", 2, { type: "text", text: "Half", messageId: "m1" })],
+      more: true,
+    },
+    {
+      type: "history",
+      chatId: "a",
+      events: [
+        event("a", 3, { type: "text-replaced", messageIds: ["m1"] }),
+        event("a", 4, { type: "text", text: "The answer", messageId: "m2" }),
+      ],
+      continues: true,
+    },
+  );
+  assert.deepEqual(
+    withoutReplacedTexts(state.histories.a ?? []).map(({ seq }) => seq),
+    [1, 3, 4],
+  );
+});
+
+test("after a reconnect, a prompt on a page that has not arrived yet is not marked as lost", () => {
+  const waiting = reconnected(sent(connected("a")));
+  const firstPage = apply(waiting, {
+    type: "history",
+    chatId: "a",
+    events: [event("a", 1, { type: "user", prompt: "earlier", requestId: "other" })],
+    more: true,
+  });
+  assert.equal(firstPage.submissions.a?.status, "unconfirmed");
+  assert.equal(firstPage.notice, undefined);
+
+  const mine = event("a", 2, { type: "user", prompt: "hello", requestId: "mine" });
+  const accepted = apply(firstPage, { type: "history", chatId: "a", events: [mine], continues: true });
+  assert.deepEqual(accepted.submissions, {});
+  assert.equal(accepted.notice, undefined);
+
+  const lost = apply(firstPage, { type: "history", chatId: "a", events: [], continues: true });
+  assert.equal(lost.submissions.a?.status, "not-sent");
+  assert.match(visibleNotice(lost)?.message ?? "", /connection was lost/);
 });

@@ -79,8 +79,14 @@ export function Sidebar({ state, creating, onSelect, onNew, onClose }: SidebarPr
       </nav>
       <div className="flex items-center gap-2.5 border-t border-line px-6 py-5 text-xs text-muted" role="status">
         <span className={`size-2 rounded-full ${connected ? "bg-success" : "bg-accent"}`} />
-        {connected ? "Server connected" : state.connection === "closed" ? "Reconnecting…" : "Connecting…"}
+        {connectionText(state)}
       </div>
     </aside>
   );
+}
+
+function connectionText({ connection, incompatible, ready }: AppState): string {
+  if (incompatible) return "Reload needed";
+  if (connection === "open" && ready) return "Server connected";
+  return connection === "closed" ? "Reconnecting…" : "Connecting…";
 }

@@ -9,18 +9,19 @@ None.
 ## Known limits
 - [04] Stop and server shutdown miss a process that moved into its own process group if the process that started it has already exited (e.g. the agent itself ended first): nothing links it to the agent any more.
 - [04] An output line over 32 Mi characters is left out; the chat shows an error in its place.
-- [04] If the server and its watchdog are both force-killed, running agents are left behind.
+- [04] If the server and its watchdog are both force-killed, running agents are left behind. The same happens if the server is force-killed while the watchdog keeps failing to restart, which the terminal reports.
 - [04] Secrets are masked only in the stderr of a failed turn, by variable name and common token formats, so an unusual one can be missed. Replies, tool output and errors the agent reports itself are shown and stored as they are.
-- [06] If the server is force-killed during startup while an agent hangs on its version check, that process keeps running; the watchdog covers only turns.
 - [06] Why a configured profile is not offered is printed only in the terminal, not shown in the browser.
+- [06] A file check stuck on a drive that does not respond cannot be cancelled and takes one of Node's four file threads until urakle ends. With four stuck (e.g. three agents and one `binaryPath` on the same drive), other checks time out too and the page does not load.
 - [07, 12, 13] Retries are shown live, but agy's status cannot say what is wrong. A status stays until the agent shows something new, so it can still be there while the agent is already thinking again. A page loaded during a turn shows a status only when the next one arrives.
-- [04] After a turn, leftover processes are tracked by process group id; in theory an id could be reused, e.g. after a long suspend.
-- [04] On Linux in a container without an init process, Stop takes 7 seconds when the agent had started processes of its own, and each stopped one stays as a zombie until the server ends. With an init process (e.g. `docker run --init`) it is immediate. Server shutdown takes the same 7 seconds. Ten runner tests fail there: nine count zombies as running processes, one expects a normal process group.
+- [04] After a turn, leftover processes are tracked by process group id. Before a signal, urakle checks that the id was not reused: by start time, or because the group was seen at least every 3 seconds. After a longer gap (e.g. a suspend), a group with no process known from before is left alone and reported, even if it is still the agent's.
+- [04] If the process list cannot be read (e.g. `ps` fails or times out) during the first half of Stop's time limit, processes the agent started in other process groups are not stopped. The chat or the terminal says so, and the chat still takes new messages. A replacement watchdog that cannot read the process list leaves the group of an agent that had already exited alone.
+- [04] Processes that Stop could not end are remembered only until urakle ends. After a restart, their chat takes new messages again even if they are still running.
+- [04] On Linux in a container without an init process, each stopped process that the agent had started stays as a zombie until the server ends; with an init process (e.g. `docker run --init`) none stay. Stop and server shutdown count such zombies as ended and should no longer wait 7 seconds for them, but this was not measured in a container. Ten runner tests fail there: nine count zombies as running processes, one expects a normal process group (counted before that change).
 - [07] Thinking text and which sub-agent did what are not shown; the protocol has no events for them.
 - [07] Claude's docs say it can stay open after its reply while background work runs, so a chat can stay "running" after the answer.
 - [07, 10] Text in progress is lost if a Claude turn is stopped and the page refreshed. A page loaded mid-turn shows such text only once complete.
 - [08] `node:sqlite` prints an experimental warning on Node 22.
-- [08] An `undefined` value nested inside a tool call's input is lost when saved. Not expected in practice.
 - [09] Config and installed agents are read once at startup; changes need a restart.
 - [12] A patch that Codex rejects before applying is not shown (see `packages/adapters/fixtures/VERSIONS.md`).
 - [12] Codex warnings are not shown; the protocol has no event for them.
@@ -50,8 +51,7 @@ None.
 - [03] Add "Config file" to `GLOSSARY.md`.
 - [04] Add a test for output that arrives right at the runner's drain time limit; removing that detail in `run.ts` fails no test.
 - [06] The detect tests use `/bin/sleep`, which some systems (e.g. NixOS) do not have.
-- [08] Use SQLite's WAL mode; export an `isStoredEventBody` helper.
+- [08] Use SQLite's WAL mode.
 - [09] Set the chat title from the first prompt; chats are now named after their folder.
-- [09] Hide profiles whose agent has no adapter.
 - [10] Share the WebSocket path `/ws` as one constant in `@urakle/protocol`; server and web each define it.
 - [11] Open the browser from `pnpm dev` too; mention in the README that `pnpm link --global` may first need `pnpm setup`.

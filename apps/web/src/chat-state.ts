@@ -1,13 +1,18 @@
-import type { Chat, ChatEvent, LiveEventType, ProfileSummary, ServerMessage } from "@urakle/protocol";
+import type { Chat, ChatEvent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
-export type StoredEvent = Exclude<ChatEvent, { type: LiveEventType }>;
-
 export type Notice = { message: string; chatId?: string };
+
+export type Submission = {
+  requestId: string;
+  prompt: string;
+  status: "sending" | "unconfirmed" | "not-sent";
+};
 
 export type AppState = {
   connection: ConnectionStatus;
+  incompatible: boolean;
   ready: boolean;
   initCount: number;
   profiles: ProfileSummary[];
@@ -16,22 +21,30 @@ export type AppState = {
   selectedChatId: string | undefined;
   pendingRequestId: string | undefined;
   histories: Record<string, StoredEvent[]>;
+  loadingHistories: Record<string, StoredEvent[]>;
   lastLiveSeqs: Record<string, number>;
   liveTexts: Record<string, string>;
   statuses: Record<string, string>;
+  submissions: Record<string, Submission>;
   notice: Notice | undefined;
 };
 
 export type Action =
   | { type: "connection"; status: ConnectionStatus }
   | { type: "server"; message: ServerMessage }
+  | { type: "incompatible" }
   | { type: "select-chat"; chatId: string | undefined }
   | { type: "create-chat-sent"; requestId: string }
+  | { type: "prompt-sent"; chatId: string; requestId: string; prompt: string }
+  | { type: "discard-submission"; chatId: string }
   | { type: "dismiss-notice" };
+
+const lostPromptMessage = "The connection was lost before your message reached the agent. Send it again if you still want to.";
 
 export function initialState(selectedChatId?: string): AppState {
   return {
     connection: "connecting",
+    incompatible: false,
     ready: false,
     initCount: 0,
     profiles: [],
@@ -40,9 +53,11 @@ export function initialState(selectedChatId?: string): AppState {
     selectedChatId,
     pendingRequestId: undefined,
     histories: {},
+    loadingHistories: {},
     lastLiveSeqs: {},
     liveTexts: {},
     statuses: {},
+    submissions: {},
     notice: undefined,
   };
 }
@@ -55,13 +70,22 @@ export function reduce(state: AppState, action: Action): AppState {
         connection: action.status,
         ready: action.status === "open" && state.ready,
         pendingRequestId: action.status === "open" ? state.pendingRequestId : undefined,
+        submissions: action.status === "open" ? state.submissions : unconfirmed(state.submissions),
       };
     case "server":
       return applyServerMessage(state, action.message);
+    case "incompatible":
+      return { ...state, incompatible: true, ready: false, pendingRequestId: undefined };
     case "select-chat":
       return { ...state, selectedChatId: action.chatId };
     case "create-chat-sent":
       return { ...state, pendingRequestId: action.requestId, notice: undefined };
+    case "prompt-sent": {
+      const { chatId, requestId, prompt } = action;
+      return withSubmission(state, chatId, { requestId, prompt, status: "sending" });
+    }
+    case "discard-submission":
+      return { ...state, submissions: without(state.submissions, action.chatId) };
     case "dismiss-notice":
       return { ...state, notice: undefined };
   }
@@ -72,6 +96,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "init":
       return {
         ...state,
+        incompatible: false,
         ready: true,
         initCount: state.initCount + 1,
         profiles: message.profiles,
@@ -80,6 +105,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         selectedChatId: message.chats.some(({ id }) => id === state.selectedChatId) ? state.selectedChatId : undefined,
         pendingRequestId: undefined,
         histories: {},
+        loadingHistories: {},
         lastLiveSeqs: {},
         liveTexts: {},
         statuses: {},
@@ -99,14 +125,69 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       if (message.requestId !== state.pendingRequestId) return state;
       return { ...state, selectedChatId: message.chatId, pendingRequestId: undefined };
     case "history":
-      return { ...state, histories: { ...state.histories, [message.chatId]: storedEvents(message.events) } };
+      return applyHistoryPage(state, message);
     case "event":
-      return applyEvent(state, message.event);
+      return applyEvent(acceptSubmission(state, message.event), message.event);
     case "error": {
       const notice = message.chatId === undefined ? { message: message.message } : { message: message.message, chatId: message.chatId };
-      return { ...state, notice, pendingRequestId: message.chatId === undefined ? undefined : state.pendingRequestId };
+      const pendingRequestId = message.chatId === undefined ? undefined : state.pendingRequestId;
+      return { ...rejectSubmission(state, message.chatId, message.requestId), notice, pendingRequestId };
     }
   }
+}
+
+function applyHistoryPage(state: AppState, page: Extract<ServerMessage, { type: "history" }>): AppState {
+  const { chatId } = page;
+  const earlierPages = page.continues ? state.loadingHistories[chatId] : [];
+  if (earlierPages === undefined) return state;
+  const events = earlierPages.length === 0 ? page.events : [...earlierPages, ...page.events];
+  if (page.more) return { ...state, loadingHistories: { ...state.loadingHistories, [chatId]: events } };
+  const loaded = {
+    ...state,
+    histories: { ...state.histories, [chatId]: events },
+    loadingHistories: without(state.loadingHistories, chatId),
+  };
+  return reconcileSubmission(loaded, chatId, events);
+}
+
+function withSubmission(state: AppState, chatId: string, submission: Submission): AppState {
+  return { ...state, submissions: { ...state.submissions, [chatId]: submission } };
+}
+
+function unconfirmed(submissions: Record<string, Submission>): Record<string, Submission> {
+  return Object.fromEntries(
+    Object.entries(submissions).map(([chatId, submission]) => [
+      chatId,
+      submission.status === "sending" ? { ...submission, status: "unconfirmed" } : submission,
+    ]),
+  );
+}
+
+function acceptSubmission(state: AppState, event: ChatEvent): AppState {
+  const { chatId } = event;
+  const submission = state.submissions[chatId];
+  if (submission === undefined || event.type !== "user" || event.requestId !== submission.requestId) return state;
+  return {
+    ...state,
+    submissions: without(state.submissions, chatId),
+    notice: state.notice?.chatId === chatId ? undefined : state.notice,
+  };
+}
+
+function rejectSubmission(state: AppState, chatId: string | undefined, requestId: string | undefined): AppState {
+  const submission = chatId === undefined ? undefined : state.submissions[chatId];
+  if (chatId === undefined || submission === undefined || submission.requestId !== requestId) return state;
+  return withSubmission(state, chatId, { ...submission, status: "not-sent" });
+}
+
+function reconcileSubmission(state: AppState, chatId: string, events: StoredEvent[]): AppState {
+  const accepted = events.reduce(acceptSubmission, state);
+  const submission = accepted.submissions[chatId];
+  if (submission?.status !== "unconfirmed") return accepted;
+  return {
+    ...withSubmission(accepted, chatId, { ...submission, status: "not-sent" }),
+    notice: { message: lostPromptMessage, chatId },
+  };
 }
 
 function applyChat(state: AppState, chat: Chat): AppState {
@@ -143,15 +224,11 @@ function applyProgress(state: AppState, event: Exclude<ChatEvent, { type: "statu
   };
 }
 
-function storedEvents(events: ChatEvent[]): StoredEvent[] {
-  return events.filter((event): event is StoredEvent => event.type !== "text-delta" && event.type !== "status");
-}
-
 function markIdle(chats: Chat[], chatId: string): Chat[] {
   return chats.map((chat) => (chat.id === chatId && chat.status !== "idle" ? { ...chat, status: "idle" } : chat));
 }
 
-function without(record: Record<string, string>, key: string): Record<string, string> {
+function without<Value>(record: Record<string, Value>, key: string): Record<string, Value> {
   if (!(key in record)) return record;
   const rest = { ...record };
   delete rest[key];

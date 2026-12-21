@@ -1,6 +1,8 @@
 import { getAdapter } from "@urakle/adapters";
 import type { AgentLimits, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
-import type { Store } from "@urakle/store";
+import type { run } from "@urakle/runner";
+import type { EventPage, PageLimits, Store } from "@urakle/store";
+import { protocolVersion } from "./client-message.ts";
 import type { LimitsMonitor } from "./limits.ts";
 import { startTurn, type Turn } from "./turn.ts";
 import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folder.ts";
@@ -12,13 +14,28 @@ export type ChatServiceOptions = {
   defaultWorkingFolder?: string;
   protectedFolders: string[];
   broadcast(message: ServerMessage): void;
+  runCommand?: typeof run;
+  historyPage?: PageLimits;
 };
 
 export type Reply = (message: ServerMessage) => void;
 
-export type ChatService = {
-  handle(message: ClientMessage, reply: Reply): void;
+export type Client = {
+  reply: Reply;
+  drained(): Promise<boolean>;
 };
+
+export type ChatService = {
+  handle(message: ClientMessage, client: Client): void;
+};
+
+const defaultHistoryPage: PageLimits = { maxEvents: 1000, maxBytes: 1024 * 1024 };
+
+const survivorMessage =
+  "Your message was not sent: the agent from the last turn could not be stopped and is still running. " +
+  "urakle is trying to stop it again. Wait a few seconds, then send your message again.";
+
+type SendMessage = Extract<ClientMessage, { type: "send" }>;
 
 class RequestError extends Error {
   chatId: string | undefined;
@@ -36,22 +53,28 @@ export function createChatService({
   defaultWorkingFolder,
   protectedFolders,
   broadcast,
+  runCommand,
+  historyPage = defaultHistoryPage,
 }: ChatServiceOptions): ChatService {
   const turns = new Map<string, Turn>();
+  const survivors = new Map<string, Turn>();
+  const historyLoads = new WeakMap<Client, Map<string, symbol>>();
 
   return {
-    handle(message, reply) {
+    handle(message, client) {
       try {
-        respond(message, reply);
+        respond(message, client);
       } catch (error) {
         const chatId = error instanceof RequestError ? error.chatId : chatIdOf(message);
         const text = error instanceof Error ? error.message : String(error);
-        reply(chatId === undefined ? { type: "error", message: text } : { type: "error", message: text, chatId });
+        const failure = { type: "error", message: text, ...(chatId !== undefined && { chatId }) } as const;
+        client.reply(message.type === "send" ? { ...failure, requestId: message.requestId } : failure);
       }
     },
   };
 
-  function respond(message: ClientMessage, reply: Reply) {
+  function respond(message: ClientMessage, client: Client) {
+    const { reply } = client;
     switch (message.type) {
       case "hello":
         return reply(initMessage());
@@ -63,9 +86,10 @@ export function createChatService({
         return reply({ type: "chat-created", requestId: message.requestId, chatId: chat.id });
       }
       case "open-chat":
-        return reply({ type: "history", chatId: message.chatId, events: openChat(message.chatId) });
+        requireChat(message.chatId);
+        return sendHistory(message.chatId, client);
       case "send":
-        return send(message.chatId, message.prompt);
+        return send(message, client);
       case "stop":
         return stop(message.chatId);
     }
@@ -73,7 +97,12 @@ export function createChatService({
 
   function initMessage(): ServerMessage {
     const summaries = profiles.map((profile) => summary(profile, limits.get(profile.id)));
-    const init = { type: "init", profiles: summaries, chats: store.listChats() } as const;
+    const init = {
+      type: "init",
+      version: protocolVersion,
+      profiles: summaries,
+      chats: store.listChats(),
+    } as const;
     return defaultWorkingFolder === undefined ? init : { ...init, defaultWorkingFolder };
   }
 
@@ -84,15 +113,38 @@ export function createChatService({
     return store.createChat({ profileId, workingFolder });
   }
 
-  function openChat(chatId: string) {
-    requireChat(chatId);
-    return store.listEvents(chatId);
+  function sendHistory(chatId: string, client: Client) {
+    const loads = historyLoads.get(client) ?? new Map<string, symbol>();
+    historyLoads.set(client, loads);
+    const load = Symbol(chatId);
+    loads.set(chatId, load);
+    const page = store.listEventPage(chatId, 0, historyPage);
+    client.reply(historyMessage(chatId, page, false));
+    if (page.more) void sendRemainingHistory(chatId, client, page, () => loads.get(chatId) === load);
   }
 
-  function send(chatId: string, prompt: string) {
+  async function sendRemainingHistory(chatId: string, client: Client, firstPage: EventPage, isCurrent: () => boolean) {
+    let page = firstPage;
+    try {
+      while (page.more && (await client.drained()) && isCurrent()) {
+        page = store.listEventPage(chatId, page.lastSeq, historyPage);
+        client.reply(historyMessage(chatId, page, true));
+      }
+    } catch (error) {
+      client.reply({ type: "error", message: error instanceof Error ? error.message : String(error), chatId });
+    }
+  }
+
+  function send({ chatId, prompt, requestId }: SendMessage, client: Client) {
     const chat = requireChat(chatId);
+    if (store.hasPrompt(chatId, requestId)) return sendHistory(chatId, client);
     if (turns.has(chatId)) {
       throw new RequestError("This chat is already running. Stop it or wait for it to finish.", chatId);
+    }
+    const survivor = survivingTurn(chatId);
+    if (survivor !== undefined) {
+      void survivor.stop();
+      throw new RequestError(survivorMessage, chatId);
     }
     if (prompt.trim() === "") throw new RequestError("The message is empty.", chatId);
     const profile = requireProfile(chat.profileId, chatId);
@@ -107,10 +159,13 @@ export function createChatService({
       profile,
       adapter,
       prompt,
+      requestId,
       publish: broadcast,
       onLimits: (update) => limits.update(profile.id, update),
+      runCommand,
       onEnd() {
         turns.delete(chatId);
+        if (turn.survivedStop()) survivors.set(chatId, turn);
         void limits.refresh(profile);
       },
     });
@@ -119,9 +174,16 @@ export function createChatService({
 
   function stop(chatId: string) {
     requireChat(chatId);
-    const turn = turns.get(chatId);
+    const turn = turns.get(chatId) ?? survivingTurn(chatId);
     if (turn === undefined) throw new RequestError("This chat is not running.", chatId);
     void turn.stop();
+  }
+
+  function survivingTurn(chatId: string): Turn | undefined {
+    const turn = survivors.get(chatId);
+    if (turn?.survivedStop()) return turn;
+    survivors.delete(chatId);
+    return undefined;
   }
 
   function requireChat(chatId: string): Chat {
@@ -139,6 +201,10 @@ export function createChatService({
 
 function chatIdOf(message: ClientMessage): string | undefined {
   return "chatId" in message ? message.chatId : undefined;
+}
+
+function historyMessage(chatId: string, { events, more }: EventPage, continues: boolean): ServerMessage {
+  return { type: "history", chatId, events, ...(continues && { continues: true }), ...(more && { more: true }) };
 }
 
 function summary({ id, label, agent }: Profile, limits?: AgentLimits): ProfileSummary {

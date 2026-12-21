@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { isStoredEventBody, openSqliteStore } from "@urakle/store";
+import { parseServerMessage } from "../../web/src/server-message.ts";
+
+const readable: Record<string, unknown>[] = [
+  { type: "user", prompt: "hi" },
+  { type: "user", prompt: "", requestId: "mine" },
+  { type: "session", sessionId: "session" },
+  { type: "text", text: "Hello" },
+  { type: "text", text: "", messageId: "first" },
+  { type: "text-replaced", messageIds: [] },
+  { type: "text-replaced", messageIds: ["first", "second"] },
+  { type: "tool-call", callId: "call", name: "Read" },
+  ...[null, false, 0, "", [], {}, { path: null, lines: [0, false] }].map((input) => ({
+    type: "tool-call",
+    callId: "call",
+    name: "Read",
+    input,
+  })),
+  { type: "tool-result", callId: "call", output: "", isError: false },
+  { type: "tool-result", callId: "call", output: "boom", isError: true },
+  { type: "error", message: "" },
+  { type: "turn-end", reason: "completed", exitCode: 0 },
+  { type: "turn-end", reason: "stopped", exitCode: null },
+  { type: "turn-end", reason: "failed", exitCode: 1, errorText: "" },
+  { type: "text", text: "Hello", addedLater: true },
+];
+
+const unreadable: Record<string, unknown>[] = [
+  {},
+  { type: 1 },
+  { type: "toString" },
+  { type: "future-event" },
+  { type: "text-delta", text: "Hi" },
+  { type: "status", message: "Reconnecting" },
+  { type: "user" },
+  { type: "user", prompt: 1 },
+  { type: "user", prompt: "hi", requestId: null },
+  { type: "session" },
+  { type: "text" },
+  { type: "text", text: "Hello", messageId: 1 },
+  { type: "text-replaced", messageIds: "first" },
+  { type: "text-replaced", messageIds: [1] },
+  { type: "tool-call", callId: "call" },
+  { type: "tool-call", name: "Read" },
+  { type: "tool-result", callId: "call", output: "" },
+  { type: "tool-result", callId: "call", output: 1, isError: false },
+  { type: "tool-result", callId: "call", output: "", isError: "no" },
+  { type: "error" },
+  { type: "turn-end", reason: "completed" },
+  { type: "turn-end", reason: "completed", exitCode: "0" },
+  { type: "turn-end", reason: "failed", exitCode: 1 },
+  { type: "turn-end", reason: "unknown", exitCode: 0 },
+];
+
+function shownByBrowser(body: unknown): boolean {
+  const event = { ...(body as object), chatId: "a", seq: 1, timestamp: 0 };
+  const parsed = parseServerMessage(JSON.stringify({ type: "history", chatId: "a", events: [event] }));
+  assert.ok(typeof parsed === "object" && parsed.type === "history");
+  return parsed.events.length === 1;
+}
+
+test("the store and the browser accept the same stored events", () => {
+  for (const body of readable) {
+    assert.deepEqual([isStoredEventBody(body), shownByBrowser(body)], [true, true], JSON.stringify(body));
+  }
+  for (const body of unreadable) {
+    assert.deepEqual([isStoredEventBody(body), shownByBrowser(body)], [false, false], JSON.stringify(body));
+  }
+});
+
+test("the browser shows every event the store reads from a damaged chat, including the flagged ones", () => {
+  const folder = mkdtempSync(join(tmpdir(), "urakle-agreement-"));
+  try {
+    const dbPath = join(folder, "urakle.sqlite");
+    let store = openSqliteStore(dbPath);
+    const chat = store.createChat({ profileId: "agent", workingFolder: folder });
+    store.close();
+    const db = new DatabaseSync(dbPath);
+    const insert = db.prepare("INSERT INTO events (chat_id, seq, timestamp, type, body) VALUES (?, ?, 0, ?, ?)");
+    [...readable, ...unreadable].forEach((body, index) => {
+      const type = typeof body.type === "string" ? body.type : "text";
+      insert.run(chat.id, index + 1, type, JSON.stringify(body));
+    });
+    insert.run(chat.id, readable.length + unreadable.length + 1, "text", "{not json");
+    db.close();
+
+    store = openSqliteStore(dbPath);
+    const events = store.listEvents(chat.id);
+    store.close();
+    const history = { type: "history", chatId: chat.id, events };
+    assert.deepEqual(parseServerMessage(JSON.stringify(history)), JSON.parse(JSON.stringify(history)));
+    const rows = [...readable, ...unreadable];
+    const unshownKinds = ["toString", "future-event", "text-delta", "status"];
+    const shownSeqs = [...rows.keys(), rows.length]
+      .filter((index) => !unshownKinds.includes(String(rows[index]?.type)))
+      .map((index) => index + 1);
+    assert.deepEqual(events.map(({ seq }) => seq), shownSeqs);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

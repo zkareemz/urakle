@@ -1,15 +1,17 @@
-import { loadConfig, paths } from "@urakle/config";
+import { appName, loadConfig, paths } from "@urakle/config";
 import { availableProfiles } from "@urakle/detect";
-import { stopAll } from "@urakle/runner";
-import { openSqliteStore } from "@urakle/store";
+import { onWatchdogMessage, stopAll } from "@urakle/runner";
+import { accessWarnings, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
 import { installFolder, webAppFolder } from "./app-folders.ts";
 import { defaultPort, serverName, startServer, type RunningServer } from "./index.ts";
+import { supportedProfiles } from "./supported-profiles.ts";
 
 export type Companion = { close(): Promise<void> };
 export type AfterStart = (serverUrl: string) => Promise<Companion | undefined>;
 
 const shutdownSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const echoedSignalWindowMs = 1000;
+const exitGraceMs = 1000;
 
 export async function run(afterStart: AfterStart): Promise<void> {
   const shutdown = new AbortController();
@@ -19,10 +21,11 @@ export async function run(afterStart: AfterStart): Promise<void> {
     if (crashing) return;
     crashing = true;
     shutdown.abort();
-    void stopAll().finally(() => process.exit(1));
+    void stopAll().then(printStopProblems).finally(() => (hasPendingFileAccess() ? endBySignal() : process.exit(1)));
   };
   process.on("uncaughtException", stopAgentsAndExit);
   process.on("unhandledRejection", stopAgentsAndExit);
+  onWatchdogMessage((message) => console.error(`${serverName}: ${message}`));
   try {
     await start(afterStart, shutdown);
   } catch (error) {
@@ -34,13 +37,19 @@ export async function run(afterStart: AfterStart): Promise<void> {
 async function start(afterStart: AfterStart, shutdown: AbortController): Promise<void> {
   const { appDataFolder, dbPath } = paths();
   const config = loadConfig();
-  const store = openSqliteStore(dbPath);
+  const store = openStore(dbPath, appDataFolder);
+  for (const warning of accessWarnings(dbPath)) console.error(`${serverName}: ${warning}`);
   let server: RunningServer | undefined;
   let companion: Companion | undefined;
   let stopping: Promise<void> | undefined;
   let lastMessageAt = 0;
   const stop = () =>
-    (stopping ??= Promise.allSettled([server?.close(), companion?.close()]).then(() => store.close()));
+    (stopping ??= Promise.allSettled([server?.close(), companion?.close()])
+      .then(([closed]) => {
+        if (closed.status === "fulfilled") printStopProblems(closed.value);
+        store.close();
+      })
+      .finally(endProcessIfStuck));
   for (const signal of shutdownSignals) {
     process.on(signal, () => {
       const now = performance.now();
@@ -58,7 +67,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   }
 
   try {
-    const { profiles, problems } = await availableProfiles(config.profiles, shutdown.signal);
+    const { profiles, problems } = supportedProfiles(await availableProfiles(config.profiles, shutdown.signal));
     if (shutdown.signal.aborted) return await stop();
     for (const problem of problems) console.error(`${serverName}: ${problem}`);
     server = await startServer({
@@ -71,7 +80,8 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
     });
   } catch (error) {
     await stop();
-    throw error;
+    if (error !== shutdown.signal.reason) throw error;
+    return;
   }
   if (shutdown.signal.aborted) return stop();
   console.log(`${serverName} listening on ${server.url}`);
@@ -83,6 +93,35 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
     throw error;
   }
   if (stopping !== undefined) await companion?.close();
+}
+
+function openStore(dbPath: string, appDataFolder: string): Store {
+  try {
+    return openSqliteStore(dbPath);
+  } catch (error) {
+    if (!(error instanceof DatabaseInUseError)) throw error;
+    throw new Error(
+      `${appName} is already running with the data folder ${appDataFolder} (or another program has its database open). Use that ${appName}, or stop it before starting another.`,
+    );
+  }
+}
+
+function printStopProblems(problems: string[] = []): void {
+  if (problems.length > 0) process.exitCode = 1;
+  for (const problem of problems) console.error(`${serverName}: ${problem}`);
+}
+
+function endProcessIfStuck(): void {
+  setTimeout(endBySignal, exitGraceMs).unref();
+}
+
+function endBySignal(): void {
+  process.removeAllListeners("SIGTERM");
+  process.kill(process.pid, "SIGTERM");
+}
+
+function hasPendingFileAccess(): boolean {
+  return process.getActiveResourcesInfo().some((resource) => resource.startsWith("FSReq"));
 }
 
 function describe(error: unknown): string {

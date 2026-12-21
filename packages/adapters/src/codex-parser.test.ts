@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody } from "@urakle/protocol";
+import type { AgentEventBody, JsonValue } from "@urakle/protocol";
 import { createCodexParser } from "./codex-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/codex");
@@ -23,7 +23,7 @@ function status(message: string): AgentEventBody {
   return { type: "status", message };
 }
 
-function call(callId: string, name: string, input: unknown): AgentEventBody {
+function call(callId: string, name: string, input: JsonValue): AgentEventBody {
   return { type: "tool-call", callId, name, input };
 }
 
@@ -229,6 +229,13 @@ test("a completed tool that was never started still gets its call before its res
     call("item_1", "command_execution", { command: "ls" }),
     result("item_1", "a\n"),
   ]);
+});
+
+test("a tool item without its command or changes gives an empty input", () => {
+  for (const type of ["command_execution", "file_change"]) {
+    const [toolCall] = parseMessages(completed({ id: "item_1", type }));
+    assert.deepEqual(toolCall, call("item_1", type, {}));
+  }
 });
 
 test("a declined command is a failed tool result", () => {

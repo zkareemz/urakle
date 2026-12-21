@@ -169,6 +169,22 @@ test("follows a symlink but reports the path found on PATH", async () => {
   assert.deepEqual(await detect([linked]), { found: true, binaryPath, version: "3.0.0" });
 });
 
+test("a PATH folder reached through a link and .. is the one the system uses", { skip: process.platform === "win32" }, async () => {
+  const lexicalParent = makeFolder("lexical");
+  const physicalParent = makeFolder("physical");
+  const next = makeFolder("next");
+  mkdirSync(join(physicalParent, "child"));
+  symlinkSync(join(physicalParent, "child"), join(lexicalParent, "link"));
+  const throughLink = `${lexicalParent}/link/..`;
+  writeScript(join(lexicalParent, "some-cli"), "echo 1.0.0");
+  const nextBinary = writeScript(join(next, "some-cli"), "echo 3.0.0");
+  assert.deepEqual(await detect([throughLink, next]), { found: true, binaryPath: nextBinary, version: "3.0.0" });
+
+  writeScript(join(physicalParent, "some-cli"), "echo 2.0.0");
+  const binaryPath = `${throughLink}/some-cli`;
+  assert.deepEqual(await detect([throughLink, next]), { found: true, binaryPath, version: "2.0.0" });
+});
+
 test("ignores empty and relative PATH entries", async (t) => {
   writeScript(join(folder, "some-cli"), "echo 1.0.0");
   const previousFolder = process.cwd();
@@ -235,8 +251,7 @@ test("a detection that is already cancelled does not run the binary", async () =
   const recordPath = join(folder, "record");
   writeScript(join(folder, "some-cli"), `echo ran > "${recordPath}"\necho 1.0.0`);
   const system = { platform: "linux", env: { PATH: folder } } as const;
-  const detection = await createCliDetector(agent, { system }).detect(AbortSignal.abort());
-  assert.equal(detection.version, undefined);
+  await assert.rejects(createCliDetector(agent, { system }).detect(AbortSignal.abort()), { name: "AbortError" });
   assert.ok(!existsSync(recordPath));
 });
 

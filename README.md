@@ -95,7 +95,7 @@ pnpm pack:release # builds a self-contained release tarball and Homebrew formula
 
 `pnpm dev` starts the server and a Vite dev server for the web UI, which forwards the WebSocket to the server; open the address it prints for the web app. Changes to the web app show up without a reload.
 
-Stop either with Ctrl+C; running agents are stopped too. They are also stopped if the server crashes or is force-killed.
+Stop either with Ctrl+C; running agents are stopped too. They are also stopped if the server crashes or is force-killed. If something an agent started cannot be stopped within a few seconds, or the process list cannot be read to find everything it started, urakle says so in the terminal and exits with code 1.
 
 ### The `urakle` command
 
@@ -133,6 +133,10 @@ urakle keeps its data (config and chat history) in the OS app-data folder:
 - Windows: `%APPDATA%\urakle`
 - Override with `URAKLE_HOME` (the folder itself, not its parent).
 
+Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder exits with code 1 and says urakle is already running; use the one that is running, or stop it first. Other programs cannot read the database while urakle runs.
+
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create) and its database readable only by you. If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+
 An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
 
 ```json
@@ -150,7 +154,7 @@ An optional `config.json` there can set the port and default working folder, and
 - `defaultWorkingFolder`: absolute path, prefilled for new chats.
 - `profiles`: each needs a unique `id`, a `label` and an `agent`; optional are `binaryPath` (absolute path), `env` (string values) and `extraArgs` (list of strings).
 
-Every detected agent also gets a default profile, with the agent kind as its `id` (e.g. `claude`). A profile of yours with the same `id` replaces it, even if yours is unavailable. Without `binaryPath`, a profile uses the program found on `PATH` for its agent. A profile whose program is missing or is not an executable file is not offered; the reason is printed in the terminal at startup.
+Every detected agent also gets a default profile, with the agent kind as its `id` (e.g. `claude`). A profile of yours with the same `id` replaces it, even if yours is unavailable. Without `binaryPath`, a profile uses the program found on `PATH` for its agent. A profile is not offered if its program is missing or is not an executable file, or if urakle does not support its `agent`; the reason is printed in the terminal at startup. If a drive does not respond, urakle waits up to 15 seconds for the agents on `PATH` and up to 15 more for the programs in your profiles, then starts without the ones it could not check.
 
 Every top-level field is optional. A leading `~/` (or a lone `~`) means your home folder in `defaultWorkingFolder`, `binaryPath` and `env` values; it is left as is everywhere else, including `extraArgs`. Unknown fields and wrong values are errors that name the field.
 

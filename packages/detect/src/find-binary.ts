@@ -11,11 +11,13 @@ export async function findOnPath(
   binaryName: string,
   system: System,
   checkExecutable: ExecutableCheck = isExecutableFile,
+  cancelled?: AbortSignal,
 ): Promise<string | undefined> {
-  if (system.platform === "win32") return findOnWindowsPath(binaryName, system, checkExecutable);
+  if (system.platform === "win32") return findOnWindowsPath(binaryName, system, checkExecutable, cancelled);
   const folders = (system.env.PATH ?? "").split(posix.delimiter).filter((folder) => posix.isAbsolute(folder));
   for (const folder of folders) {
-    const candidate = posix.join(folder, binaryName);
+    const candidate = folder.endsWith(posix.sep) ? `${folder}${binaryName}` : `${folder}${posix.sep}${binaryName}`;
+    cancelled?.throwIfAborted();
     if (await checkExecutable(candidate, system)) return candidate;
   }
   return undefined;
@@ -43,6 +45,7 @@ async function findOnWindowsPath(
   binaryName: string,
   system: System,
   checkExecutable: ExecutableCheck,
+  cancelled: AbortSignal | undefined,
 ): Promise<string | undefined> {
   const rawPath = readWindowsEnv(system.env, "PATH") ?? "";
   const folders = rawPath
@@ -53,6 +56,7 @@ async function findOnWindowsPath(
   for (const folder of folders) {
     for (const extension of extensions) {
       const candidate = win32.join(folder, `${binaryName}${extension}`);
+      cancelled?.throwIfAborted();
       if (await checkExecutable(candidate, system)) return candidate;
     }
   }

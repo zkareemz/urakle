@@ -1,0 +1,507 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, test } from "node:test";
+import type { Chat, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { RunExit, RunHandle } from "@urakle/runner";
+import { openSqliteStore, type PageLimits, type Store } from "@urakle/store";
+import { createChatService, type ChatService, type Client } from "./chat-service.ts";
+import { protocolVersion } from "./client-message.ts";
+import { createLimitsMonitor } from "./limits.ts";
+
+const stopProblem = "Could not stop everything started by agent. Still running: process 10";
+const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
+const [sessionLine = ""] = readFileSync(fixturePath, "utf8").split("\n");
+const fixtureSession = "00000000-0000-4000-8000-000000000001";
+const interruptedText = "The turn was interrupted: urakle stopped before it ended.";
+const injectedError = "injected write failure";
+
+type FakeRun = RunHandle & {
+  stops: number;
+  survives: boolean;
+  line(text: string): void;
+  exit(exit: Partial<RunExit>): void;
+};
+
+let folder: string;
+let dbPath: string;
+let store: Store;
+let service: ChatService;
+let runs: FakeRun[];
+let broadcasts: ServerMessage[];
+let chatId: string;
+
+beforeEach(() => {
+  folder = realpathSync(mkdtempSync(join(tmpdir(), "urakle-chats-")));
+  dbPath = join(folder, "urakle.sqlite");
+  openSqliteStore(dbPath).close();
+  addFailureSwitches();
+  store = openSqliteStore(dbPath);
+  runs = [];
+  startService();
+  chatId = store.createChat({ profileId: "agent", workingFolder: folder }).id;
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+function startService(historyPage?: PageLimits): void {
+  broadcasts = [];
+  const broadcast = (message: ServerMessage) => void broadcasts.push(message);
+  service = createChatService({
+    historyPage,
+    store,
+    profiles: [{ id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") }],
+    limits: createLimitsMonitor([], broadcast, async () => undefined),
+    protectedFolders: [],
+    broadcast,
+    runCommand: () => {
+      const started = fakeRun();
+      runs.push(started);
+      return started;
+    },
+  });
+}
+
+function withDatabase(work: (db: DatabaseSync) => void): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function addFailureSwitches(): void {
+  const fail = `BEGIN SELECT RAISE(ABORT, '${injectedError}'); END;`;
+  withDatabase((db) =>
+    db.exec(`
+      CREATE TRIGGER fail_event BEFORE INSERT ON events
+        WHEN (SELECT title FROM chats WHERE id = NEW.chat_id) = 'fail:' || NEW.type ${fail}
+      CREATE TRIGGER fail_status BEFORE UPDATE OF status ON chats
+        WHEN NEW.title = 'fail:' || NEW.status ${fail}
+      CREATE TRIGGER fail_session_id BEFORE UPDATE OF session_id ON chats
+        WHEN NEW.title = 'fail:session-id' ${fail}
+    `),
+  );
+}
+
+function failWrite(write: string): void {
+  store.setTitle(chatId, `fail:${write}`);
+}
+
+function restart(): void {
+  store.close();
+  const triggers = ["fail_event", "fail_status", "fail_session_id"];
+  withDatabase((db) => db.exec(triggers.map((name) => `DROP TRIGGER IF EXISTS ${name};`).join("\n")));
+  store = openSqliteStore(dbPath);
+  startService();
+}
+
+function fakeRun(): FakeRun {
+  let onExit = (_exit: RunExit) => {};
+  let onLine = (_line: string) => {};
+  const fake: FakeRun = {
+    stops: 0,
+    survives: false,
+    writeInput() {},
+    endInput() {},
+    onLine: (handler) => void (onLine = handler),
+    onSkippedLine() {},
+    onStderr() {},
+    onExit: (handler) => void (onExit = handler),
+    async stop() {
+      fake.stops++;
+      return fake.survives ? stopProblem : null;
+    },
+    survivedStop: () => fake.survives,
+    line: (text) => onLine(text),
+    exit: (exit) => onExit({ code: null, signal: null, stoppedByUser: true, spawnError: null, stderrTail: "", ...exit }),
+  };
+  return fake;
+}
+
+function collectingClient(replies: ServerMessage[]): Client {
+  return { reply: (message) => void replies.push(message), drained: () => Promise.resolve(true) };
+}
+
+function send(requestId: string): ServerMessage[] {
+  const replies: ServerMessage[] = [];
+  service.handle({ type: "send", chatId, requestId, prompt: "hello" }, collectingClient(replies));
+  return replies;
+}
+
+function stop(): ServerMessage[] {
+  const replies: ServerMessage[] = [];
+  service.handle({ type: "stop", chatId }, collectingClient(replies));
+  return replies;
+}
+
+function latestEvents(count: number): Partial<StoredEvent>[] {
+  return bodies(store.listEvents(chatId).slice(-count));
+}
+
+function bodies(events: StoredEvent[]): Partial<StoredEvent>[] {
+  return events.map(({ chatId: _chatId, seq: _seq, timestamp: _timestamp, ...body }) => body);
+}
+
+type View = { status: Chat["status"] | undefined; sessionId: string | undefined; events: StoredEvent[] };
+
+function liveView(start: Chat): View {
+  const view: View = { status: start.status, sessionId: start.sessionId, events: [] };
+  for (const message of broadcasts) {
+    if (message.type === "chat" && message.chat.id === chatId) {
+      view.status = message.chat.status;
+      view.sessionId = message.chat.sessionId;
+    }
+    if (message.type !== "event" || message.event.chatId !== chatId) continue;
+    const { event } = message;
+    if (event.type === "text-delta" || event.type === "status") continue;
+    if (event.seq > (view.events.at(-1)?.seq ?? 0)) view.events.push(event);
+    if (event.type === "turn-end") view.status = "idle";
+  }
+  return view;
+}
+
+function reconnectedView(): View {
+  const replies: ServerMessage[] = [];
+  service.handle({ type: "hello", version: protocolVersion }, collectingClient(replies));
+  service.handle({ type: "open-chat", chatId }, collectingClient(replies));
+  const [init, history] = replies;
+  assert.ok(init?.type === "init" && history?.type === "history");
+  const chat = init.chats.find(({ id }) => id === chatId);
+  return { status: chat?.status, sessionId: chat?.sessionId, events: history.events };
+}
+
+function endsPerPrompt(events: StoredEvent[]): number[] {
+  const counts: number[] = [];
+  for (const { type } of events) {
+    if (type === "user") counts.push(0);
+    if (type === "turn-end") counts.push((counts.pop() ?? 0) + 1);
+  }
+  return counts;
+}
+
+function lastSessionId(events: StoredEvent[]): string | undefined {
+  return events.flatMap((event) => (event.type === "session" ? [event.sessionId] : [])).at(-1);
+}
+
+function reportsInjectedError(messages: ServerMessage[]): boolean {
+  return messages.some(
+    (message) =>
+      (message.type === "error" && message.message.includes(injectedError)) ||
+      (message.type === "event" &&
+        message.event.type === "turn-end" &&
+        message.event.reason === "failed" &&
+        message.event.errorText.includes(injectedError)),
+  );
+}
+
+const interruptedEnd = { type: "turn-end", reason: "failed", exitCode: null, errorText: interruptedText } as const;
+
+test("a stop that left the agent running is shown in the chat, which takes no message until the agent is gone", () => {
+  send("first");
+  const [first] = runs;
+  assert.ok(first);
+  stop();
+  first.survives = true;
+  first.exit({ spawnError: stopProblem });
+  assert.deepEqual(latestEvents(2), [
+    { type: "error", message: stopProblem },
+    { type: "turn-end", reason: "stopped", exitCode: null },
+  ]);
+  assert.equal(store.getChat(chatId)?.status, "idle");
+
+  const [refusal] = send("second");
+  assert.ok(refusal?.type === "error");
+  assert.equal(refusal.requestId, "second");
+  assert.match(refusal.message, /^Your message was not sent: .* still running/);
+  assert.equal(first.stops, 2);
+  assert.deepEqual(stop(), []);
+  assert.equal(first.stops, 3);
+  assert.equal(runs.length, 1);
+  assert.equal(store.hasPrompt(chatId, "second"), false);
+
+  first.survives = false;
+  assert.deepEqual(send("second"), []);
+  assert.equal(runs.length, 2);
+  assert.equal(first.stops, 3);
+});
+
+test("a complete stop adds no error, and a second stop finds nothing running", () => {
+  send("first");
+  stop();
+  runs[0]?.exit({});
+  assert.deepEqual(latestEvents(2).map(({ type }) => type), ["user", "turn-end"]);
+  const [refusal] = stop();
+  assert.equal(refusal?.type === "error" && refusal.message, "This chat is not running.");
+  assert.equal(runs[0]?.stops, 1);
+});
+
+test("a turn that failed with its agent still running also blocks the chat, and its error is not repeated", () => {
+  send("first");
+  const [first] = runs;
+  assert.ok(first);
+  first.survives = true;
+  first.exit({ stoppedByUser: false, spawnError: `No watchdog. ${stopProblem}` });
+  const [prompt, end] = latestEvents(2);
+  assert.equal(prompt?.type, "user");
+  assert.deepEqual(end, { type: "turn-end", reason: "failed", exitCode: null, errorText: `No watchdog. ${stopProblem}` });
+  assert.equal(send("second")[0]?.type, "error");
+});
+
+for (const write of ["user", "running", "session", "session-id", "turn-end", "idle"]) {
+  test(`a failed ${write} write is reported and keeps events and chat in step, live, reconnected and restarted`, () => {
+    failWrite(write);
+    const start = store.getChat(chatId);
+    assert.ok(start);
+    const replies = send("first");
+    runs[0]?.line(sessionLine);
+    runs[0]?.exit({ stoppedByUser: false, code: 0 });
+    assert.ok(reportsInjectedError([...replies, ...broadcasts]), JSON.stringify([...replies, ...broadcasts]));
+
+    const reconnected = reconnectedView();
+    assert.deepEqual(liveView(start), reconnected);
+    assert.equal(reconnected.sessionId, lastSessionId(reconnected.events));
+
+    restart();
+    restart();
+    const restarted = reconnectedView();
+    const recovered = reconnected.status === "running" ? [interruptedEnd] : [];
+    assert.deepEqual(bodies(restarted.events), [...bodies(reconnected.events), ...recovered]);
+    assert.equal(restarted.status, "idle");
+    assert.equal(restarted.sessionId, lastSessionId(restarted.events));
+    assert.deepEqual(
+      endsPerPrompt(restarted.events),
+      restarted.events.filter(({ type }) => type === "user").map(() => 1),
+    );
+  });
+}
+
+test("a turn whose end could not be saved keeps its chat running and blocked until Stop saves the end", () => {
+  send("first");
+  const [first] = runs;
+  assert.ok(first);
+  failWrite("idle");
+  stop();
+  first.survives = true;
+  first.exit({ spawnError: stopProblem });
+  assert.deepEqual(latestEvents(1), [{ type: "error", message: stopProblem }]);
+  assert.equal(store.getChat(chatId)?.status, "running");
+  const notice = broadcasts.find((message) => message.type === "error" && message.message.includes(injectedError));
+  assert.deepEqual(notice, {
+    type: "error",
+    chatId,
+    message: `Could not save how this turn ended: ${injectedError}. The chat stays running until it is saved; press Stop to try again.`,
+  });
+
+  const [refusal] = send("second");
+  assert.match(refusal?.type === "error" ? refusal.message : "", /already running/);
+  stop();
+  assert.equal(store.getChat(chatId)?.status, "running");
+  assert.equal(runs.length, 1);
+
+  store.setTitle(chatId, "");
+  stop();
+  assert.deepEqual(latestEvents(2), [
+    { type: "error", message: stopProblem },
+    { type: "turn-end", reason: "stopped", exitCode: null },
+  ]);
+  assert.equal(store.getChat(chatId)?.status, "idle");
+  assert.equal(endsPerPrompt(store.listEvents(chatId)).join(), "1");
+
+  const [survivorRefusal] = send("second");
+  assert.match(survivorRefusal?.type === "error" ? survivorRefusal.message : "", /still running/);
+  first.survives = false;
+  assert.deepEqual(send("second"), []);
+  assert.equal(runs.length, 2);
+});
+
+test("a turn cut off by a crash gets one failed turn-end on the next start and no more on later ones", () => {
+  send("first");
+  runs[0]?.line(sessionLine);
+  restart();
+  restart();
+  assert.deepEqual(latestEvents(3), [
+    { type: "user", prompt: "hello", requestId: "first" },
+    { type: "session", sessionId: fixtureSession },
+    interruptedEnd,
+  ]);
+  assert.deepEqual(
+    { status: store.getChat(chatId)?.status, sessionId: store.getChat(chatId)?.sessionId },
+    { status: "idle", sessionId: fixtureSession },
+  );
+
+  const [answer] = send("first");
+  assert.equal(answer?.type, "history");
+  assert.equal(runs.length, 1);
+});
+
+test("a chat with damaged events opens, is closed if interrupted, and still takes messages", () => {
+  send("first");
+  runs[0]?.exit({ stoppedByUser: false, code: 0 });
+  store.close();
+  withDatabase((db) => {
+    const insert = db.prepare("INSERT INTO events (chat_id, seq, timestamp, type, body) VALUES (?, ?, 0, ?, ?)");
+    insert.run(chatId, 3, "user", "{not json");
+    insert.run(chatId, 4, "text", JSON.stringify({ type: "error", message: "type differs from its column" }));
+  });
+  store = openSqliteStore(dbPath);
+  startService();
+
+  const unreadable = (seq: number) => ({
+    type: "error",
+    message: `Part of this chat (event ${seq}) could not be read from the database. It is left unchanged there.`,
+  });
+  const opened = reconnectedView();
+  assert.deepEqual(bodies(opened.events), [
+    { type: "user", prompt: "hello", requestId: "first" },
+    { type: "turn-end", reason: "completed", exitCode: 0 },
+    unreadable(3),
+    unreadable(4),
+    interruptedEnd,
+  ]);
+  assert.deepEqual(opened.events.map(({ seq }) => seq), [1, 2, 3, 4, 5]);
+  assert.equal(opened.status, "idle");
+
+  const [answer] = send("first");
+  assert.deepEqual(answer, { type: "history", chatId, events: opened.events });
+  assert.deepEqual(send("second"), []);
+  assert.equal(runs.length, 2);
+  assert.deepEqual(latestEvents(1), [{ type: "user", prompt: "hello", requestId: "second" }]);
+});
+
+type PagedClient = Client & { replies: ServerMessage[]; waiting(): number; release(drained?: boolean): Promise<void> };
+
+function pagedClient(record: (message: ServerMessage) => void = () => {}): PagedClient {
+  const replies: ServerMessage[] = [];
+  const waiters: ((drained: boolean) => void)[] = [];
+  return {
+    replies,
+    reply(message) {
+      replies.push(message);
+      record(message);
+    },
+    drained: () => new Promise((resolve) => waiters.push(resolve)),
+    waiting: () => waiters.length,
+    async release(drained = true) {
+      for (const resolve of waiters.splice(0)) resolve(drained);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+function pages(messages: ServerMessage[]) {
+  return messages.flatMap((message) => {
+    if (message.type !== "history") return [];
+    const { events, continues, more } = message;
+    return [{ seqs: events.map(({ seq }) => seq), ...(continues && { continues }), ...(more && { more }) }];
+  });
+}
+
+function appendTexts(count: number): void {
+  for (let index = 1; index <= count; index++) store.appendEvent(chatId, { type: "text", text: `part ${index}` });
+}
+
+test("a long history is sent in pages, each only after the page before it has been written out", async () => {
+  startService({ maxEvents: 2, maxBytes: 1024 * 1024 });
+  appendTexts(5);
+  const client = pagedClient();
+
+  service.handle({ type: "open-chat", chatId }, client);
+  assert.deepEqual(pages(client.replies), [{ seqs: [1, 2], more: true }]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(client.replies.length, 1);
+  await client.release();
+  await client.release();
+  assert.deepEqual(pages(client.replies), [
+    { seqs: [1, 2], more: true },
+    { seqs: [3, 4], continues: true, more: true },
+    { seqs: [5], continues: true },
+  ]);
+  assert.equal(client.waiting(), 0);
+  const events = client.replies.flatMap((message) => (message.type === "history" ? message.events : []));
+  assert.deepEqual(events, store.listEvents(chatId));
+});
+
+test("events saved while a history is sent are in a later page or arrive live after the last one, each once", async () => {
+  startService({ maxEvents: 2, maxBytes: 1024 * 1024 });
+  appendTexts(3);
+  const client = pagedClient((message) => broadcasts.push(message));
+
+  service.handle({ type: "open-chat", chatId }, client);
+  send("first");
+  await client.release();
+  runs[0]?.line(sessionLine);
+  await client.release();
+  runs[0]?.exit({ stoppedByUser: false, code: 0 });
+
+  const lastPage = broadcasts.findLastIndex((message) => message.type === "history");
+  let loaded: StoredEvent[] = [];
+  for (const message of broadcasts.slice(0, lastPage + 1)) if (message.type === "history") loaded.push(...message.events);
+  const liveBefore = broadcasts.slice(0, lastPage).flatMap((message) => (message.type === "event" ? [message.event] : []));
+  assert.deepEqual(liveBefore.map(({ type }) => type), ["user", "session"]);
+  for (const event of liveBefore) assert.ok(loaded.some(({ seq }) => seq === event.seq), `event ${event.seq}`);
+  for (const message of broadcasts.slice(lastPage + 1)) {
+    if (message.type === "event" && message.event.seq > (loaded.at(-1)?.seq ?? 0)) {
+      loaded = [...loaded, message.event as StoredEvent];
+    }
+  }
+  assert.deepEqual(pages(client.replies).map(({ seqs }) => seqs), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(loaded.map(({ type }) => type), ["text", "text", "text", "user", "session", "turn-end"]);
+  assert.deepEqual(loaded, store.listEvents(chatId));
+});
+
+test("opening a chat again stops the earlier copy of its history for that page, and a closed page gets no more", async () => {
+  startService({ maxEvents: 2, maxBytes: 1024 * 1024 });
+  appendTexts(5);
+  const client = pagedClient();
+
+  service.handle({ type: "open-chat", chatId }, client);
+  service.handle({ type: "open-chat", chatId }, client);
+  assert.equal(client.waiting(), 2);
+  await client.release();
+  assert.equal(client.waiting(), 1);
+  await client.release();
+  assert.deepEqual(pages(client.replies), [
+    { seqs: [1, 2], more: true },
+    { seqs: [1, 2], more: true },
+    { seqs: [3, 4], continues: true, more: true },
+    { seqs: [5], continues: true },
+  ]);
+
+  const closing = pagedClient();
+  service.handle({ type: "open-chat", chatId }, closing);
+  await closing.release(false);
+  assert.deepEqual(pages(closing.replies), [{ seqs: [1, 2], more: true }]);
+  assert.equal(closing.waiting(), 0);
+});
+
+test("a later page that cannot be read is reported for its chat", async () => {
+  appendTexts(3);
+  let reads = 0;
+  const failingStore: Store = {
+    ...store,
+    listEventPage(...args) {
+      if (reads++ > 0) throw new Error("disk read failed");
+      return store.listEventPage(...args);
+    },
+  };
+  const failing = createChatService({
+    store: failingStore,
+    profiles: [],
+    limits: createLimitsMonitor([], () => {}, async () => undefined),
+    protectedFolders: [],
+    broadcast: () => {},
+    historyPage: { maxEvents: 2, maxBytes: 1024 * 1024 },
+  });
+  const client = pagedClient();
+  failing.handle({ type: "open-chat", chatId }, client);
+  await client.release();
+  assert.deepEqual(client.replies.at(-1), { type: "error", message: "disk read failed", chatId });
+  assert.equal(client.waiting(), 0);
+});

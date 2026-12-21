@@ -32,17 +32,19 @@ function setup() {
   const sockets: FakeSocket[] = [];
   const statuses: ConnectionStatus[] = [];
   const messages: ServerMessage[] = [];
+  const incompatible: number[] = [];
   const connection = connect({
     url: "ws://127.0.0.1:1/ws",
     onStatus: (status) => statuses.push(status),
     onMessage: (message) => messages.push(message),
+    onIncompatible: () => incompatible.push(sockets.length),
     createSocket: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
       return socket;
     },
   });
-  return { connection, sockets, statuses, messages };
+  return { connection, sockets, statuses, messages, incompatible };
 }
 
 test("connects to the WebSocket path on the page's own origin", () => {
@@ -59,7 +61,7 @@ test("says hello when the socket opens and passes server messages on", () => {
 
   socket.emit("open");
   assert.deepEqual(statuses, ["connecting", "open"]);
-  assert.deepEqual(socket.sent.map((text) => JSON.parse(text)), [{ type: "hello" }]);
+  assert.deepEqual(socket.sent.map((text) => JSON.parse(text)), [{ type: "hello", version: 2 }]);
 
   socket.emit("message", JSON.stringify({ type: "chats", chats: [] }));
   socket.emit("message", "not json");
@@ -89,7 +91,7 @@ test("reconnects after the socket closes, waiting longer each time", (context) =
   assert.equal(sockets.length, 3);
 
   sockets[2]?.emit("open");
-  assert.deepEqual(sockets[2]?.sent.map((text) => JSON.parse(text)), [{ type: "hello" }]);
+  assert.deepEqual(sockets[2]?.sent.map((text) => JSON.parse(text)), [{ type: "hello", version: 2 }]);
   connection.close();
 });
 
@@ -113,3 +115,38 @@ test("events from a closed connection are ignored", () => {
   assert.deepEqual(sockets[0]?.sent, []);
 });
 
+
+test("an unknown message is skipped and later messages still arrive", () => {
+  const { connection, sockets, messages, incompatible } = setup();
+  sockets[0]?.emit("open");
+  sockets[0]?.emit("message", JSON.stringify({ type: "future-message" }));
+  sockets[0]?.emit("message", JSON.stringify({ type: "chats", chats: [] }));
+  assert.deepEqual(messages, [{ type: "chats", chats: [] }]);
+  assert.deepEqual(incompatible, []);
+  connection.close();
+});
+
+test("a page from this version asks for a reload when it reconnects to a server of another version", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const init = { type: "init", version: 2, profiles: [], chats: [] };
+  const { connection, sockets, messages, incompatible } = setup();
+  sockets[0]?.emit("open");
+  sockets[0]?.emit("message", JSON.stringify(init));
+  assert.deepEqual(messages, [init]);
+
+  sockets[0]?.emit("close");
+  context.mock.timers.tick(500);
+  sockets[1]?.emit("open");
+  sockets[1]?.emit("message", JSON.stringify({ type: "error", message: "Reload the page.", reload: true }));
+  sockets[1]?.emit("message", JSON.stringify({ type: "chats", chats: [] }));
+  assert.deepEqual(messages, [init]);
+  assert.deepEqual(incompatible, [2]);
+
+  sockets[1]?.emit("close");
+  context.mock.timers.tick(500);
+  sockets[2]?.emit("open");
+  sockets[2]?.emit("message", JSON.stringify(init));
+  assert.deepEqual(messages, [init, init]);
+  assert.deepEqual(incompatible, [2]);
+  connection.close();
+});

@@ -14,6 +14,7 @@ export function App() {
       url: webSocketUrl(location.href),
       onStatus: (status) => dispatch({ type: "connection", status }),
       onMessage: (message) => dispatch({ type: "server", message }),
+      onIncompatible: () => dispatch({ type: "incompatible" }),
     });
     connection.current = current;
     return () => current.close();

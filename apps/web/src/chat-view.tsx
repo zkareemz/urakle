@@ -12,10 +12,11 @@ type ChatViewProps = {
   state: AppState;
   initialDraft?: string;
   onSend(prompt: string): boolean;
+  onDiscardSubmission(): void;
   onStop(): void;
 };
 
-export function ChatView({ chat, state, initialDraft, onSend, onStop }: ChatViewProps) {
+export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmission, onStop }: ChatViewProps) {
   const events = state.histories[chat.id];
   const liveText = state.liveTexts[chat.id];
   const status = state.statuses[chat.id];
@@ -105,9 +106,11 @@ export function ChatView({ chat, state, initialDraft, onSend, onStop }: ChatView
         profile={label}
         agent={profile?.agent}
         initialDraft={initialDraft}
+        submission={state.submissions[chat.id]}
         running={running}
         connected={state.connection === "open" && state.ready}
         onSend={onSend}
+        onDiscardSubmission={onDiscardSubmission}
         onStop={onStop}
       />
     </>

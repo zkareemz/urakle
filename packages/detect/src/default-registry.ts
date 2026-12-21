@@ -2,15 +2,17 @@ import type { Profile } from "@urakle/protocol";
 import { createAgyDetector } from "./agy-detector.ts";
 import { createClaudeDetector } from "./claude-detector.ts";
 import { createCodexDetector } from "./codex-detector.ts";
-import { mergeProfiles, type ProfileList } from "./merge-profiles.ts";
+import { mergeProfiles, needsBinaryFromPath, type ProfileList } from "./merge-profiles.ts";
 import { createDetectorRegistry } from "./registry.ts";
 
-export const { registerDetector, detectAll } = createDetectorRegistry();
+const registry = createDetectorRegistry();
+export const { registerDetector, detectAll } = registry;
 
 registerDetector(createClaudeDetector());
 registerDetector(createCodexDetector());
 registerDetector(createAgyDetector());
 
 export async function availableProfiles(userProfiles: Profile[], cancelled?: AbortSignal): Promise<ProfileList> {
-  return mergeProfiles(await detectAll(cancelled), userProfiles);
+  const agents = await registry.findBinaries((kind) => needsBinaryFromPath(kind, userProfiles), cancelled);
+  return mergeProfiles(agents, userProfiles, { cancelled });
 }

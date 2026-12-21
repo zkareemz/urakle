@@ -1,5 +1,6 @@
 import type { ClientMessage, ServerMessage } from "@urakle/protocol";
 import type { ConnectionStatus } from "./chat-state.ts";
+import { parseServerMessage, protocolVersion } from "./server-message.ts";
 
 export const webSocketPath = "/ws";
 
@@ -17,6 +18,7 @@ export type ConnectionOptions = {
   url: string;
   onStatus(status: ConnectionStatus): void;
   onMessage(message: ServerMessage): void;
+  onIncompatible(): void;
   createSocket?: (url: string) => SocketLike;
 };
 
@@ -31,7 +33,13 @@ export function webSocketUrl(pageUrl: string): string {
   return url.toString();
 }
 
-export function connect({ url, onStatus, onMessage, createSocket = openWebSocket }: ConnectionOptions): Connection {
+export function connect({
+  url,
+  onStatus,
+  onMessage,
+  onIncompatible,
+  createSocket = openWebSocket,
+}: ConnectionOptions): Connection {
   let socket: SocketLike | undefined;
   let open = false;
   let closed = false;
@@ -56,18 +64,24 @@ export function connect({ url, onStatus, onMessage, createSocket = openWebSocket
   function start() {
     onStatus("connecting");
     const current = createSocket(url);
+    let compatible = true;
     socket = current;
     current.addEventListener("open", () => {
       if (socket !== current || closed) return;
       open = true;
       retryDelayMs = firstRetryDelayMs;
       onStatus("open");
-      current.send(JSON.stringify({ type: "hello" } satisfies ClientMessage));
+      current.send(JSON.stringify({ type: "hello", version: protocolVersion } satisfies ClientMessage));
     });
     current.addEventListener("message", (event) => {
-      if (socket !== current || closed) return;
+      if (socket !== current || closed || !compatible) return;
       const message = parseServerMessage(event.data);
-      if (message !== undefined) onMessage(message);
+      if (message === "incompatible") {
+        compatible = false;
+        onIncompatible();
+      } else if (message !== undefined) {
+        onMessage(message);
+      }
     });
     current.addEventListener("close", () => {
       if (socket !== current || closed) return;
@@ -81,14 +95,4 @@ export function connect({ url, onStatus, onMessage, createSocket = openWebSocket
 
 function openWebSocket(url: string): SocketLike {
   return new WebSocket(url);
-}
-
-function parseServerMessage(data: unknown): ServerMessage | undefined {
-  if (typeof data !== "string") return undefined;
-  try {
-    const value: unknown = JSON.parse(data);
-    return typeof value === "object" && value !== null && "type" in value ? (value as ServerMessage) : undefined;
-  } catch {
-    return undefined;
-  }
 }

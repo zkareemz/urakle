@@ -1,4 +1,6 @@
-export type JsonObject = Record<string, unknown>;
+import type { JsonValue } from "@urakle/protocol";
+
+export type JsonObject = { [key: string]: JsonValue };
 
 export function parseJsonObject(line: string): JsonObject | undefined {
   try {

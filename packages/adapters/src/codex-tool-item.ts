@@ -1,9 +1,10 @@
+import type { JsonValue } from "@urakle/protocol";
 import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
 import { toolOutputText } from "./tool-output.ts";
 
 export type CodexToolItem = {
   name: string;
-  input: unknown;
+  input: JsonValue;
   isInputKnownAtStart: boolean;
   output: string;
   isError: boolean;
@@ -14,9 +15,9 @@ export function readCodexToolItem(item: JsonObject): CodexToolItem | undefined {
   const common = { isError, isInputKnownAtStart: true };
   switch (item.type) {
     case "command_execution":
-      return { ...common, name: item.type, input: { command: item.command }, output: commandOutput(item) };
+      return { ...common, name: item.type, input: knownField("command", item.command), output: commandOutput(item) };
     case "file_change":
-      return { ...common, name: item.type, input: { changes: item.changes }, output: "" };
+      return { ...common, name: item.type, input: knownField("changes", item.changes), output: "" };
     case "mcp_tool_call":
       return { ...common, name: mcpToolName(item), input: item.arguments ?? {}, output: mcpOutput(item) };
     case "collab_tool_call":
@@ -32,6 +33,10 @@ export function readCodexToolItem(item: JsonObject): CodexToolItem | undefined {
     default:
       return undefined;
   }
+}
+
+function knownField(name: string, value: JsonValue | undefined): JsonObject {
+  return value === undefined ? {} : { [name]: value };
 }
 
 function commandOutput({ aggregated_output: aggregatedOutput, exit_code: exitCode }: JsonObject): string {

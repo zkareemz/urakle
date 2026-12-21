@@ -1,4 +1,5 @@
-import { withoutReplacedTexts, type StoredEvent } from "./chat-state.ts";
+import type { StoredEvent } from "@urakle/protocol";
+import { withoutReplacedTexts } from "./chat-state.ts";
 
 type UserMessage = Extract<StoredEvent, { type: "user" }>;
 type ReplyEvent = Exclude<StoredEvent, { type: "user" | "session" | "text-replaced" }>;

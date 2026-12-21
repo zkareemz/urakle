@@ -6,13 +6,13 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Agent**: An AI coding assistant that urakle drives, e.g. Claude Code, Codex, agy. urakle never calls a model directly; it runs the agent's CLI.
 
-**Agent event**: One thing an agent did during a turn: text, a tool call, a tool result, an error. `AgentEventBody` is the version without chat info (what adapters produce); `ChatEventBody` also covers the events the server makes (`user`, `turn-end`); `ChatEvent` adds `chatId`, `seq` and `timestamp` (what is stored and sent to the browser). The store gives each stored event the next `seq` in its chat.
+**Agent event**: One thing an agent did during a turn: text, a tool call, a tool result, an error. `AgentEventBody` is the version without chat info (what adapters produce); `ChatEventBody` also covers the events the server makes (`user`, `turn-end`); `ChatEvent` adds `chatId`, `seq` and `timestamp` (what is sent to the browser live). `StoredEvent` is a `ChatEvent` without the live-only kinds, `text-delta` and `status` (what is saved and sent as history). The store gives each stored event the next `seq` in its chat.
 
 **Agent kind**: A string id for an agent type, e.g. `claude`, `codex`, `agy`. Open set: adding an agent adds a kind.
 
 **Agent limits**: The percentage used in a profile's short-term and weekly usage windows. A window can include a reset time in milliseconds since the Unix epoch. Some agents report separate windows for each model group. The server keeps the latest readings per profile in memory and sends them separately from chat events.
 
-**App-data folder**: Where urakle keeps its config and database, in the OS-standard location. Overridable with `URAKLE_HOME`.
+**App-data folder**: Where urakle keeps its config and database, in the OS-standard location. Overridable with `URAKLE_HOME`. Created readable only by the user, like the database; an existing one that others can read or change is reported at startup, not changed.
 
 **Auto-approve**: Running an agent with its "skip permissions" option, so it acts without asking. Current default; to be replaced by approval in the browser.
 
@@ -20,11 +20,13 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Chat**: A conversation in the sidebar. Has one profile, one working folder, and one agent session id once started.
 
-**Detector**: Code that checks whether one agent CLI is installed (binary on `PATH`, version). An agent counts as installed even if its version cannot be read. Lives in `@urakle/detect`.
+**Detector**: Code that checks whether one agent CLI is installed (binary on `PATH`) and can run it to read its version. An agent counts as installed even if its version cannot be read. Startup only looks up the binaries that profiles need and runs no agent for its version. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
 
 **Fixture**: Real output captured from an agent CLI and saved to disk, so adapters can be tested without calling the agent.
 
 **Headless mode**: Running an agent CLI without its terminal UI, printing machine-readable JSON instead (e.g. `claude -p --output-format stream-json`).
+
+**History page**: Part of a chat's history as the server sends it when the browser opens the chat: oldest first, up to 1,000 stored events, ending early with the event that reaches 1 MiB, so an event larger than that ends its page. The server reads the next page only after the previous one has been written out to that connection, so a long history neither blocks other chats nor piles up in memory. The browser shows the history once the last page has arrived; events saved meanwhile are in a later page or arrive live after it. Opening the chat again starts the pages over.
 
 **Limits query** — An adapter's command and response parser for reading account limits without a prompt or model turn. It uses the profile's binary and environment. The runner pipes control messages to the CLI only when the query needs them.
 
@@ -32,13 +34,15 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Process group**: A set of processes that can be signalled together. The agent starts in one of its own; a process it starts can move to another.
 
-**Process tree**: The agent process plus everything it started. On macOS and Linux, Stop looks up the agent's descendants and kills every process group they are in; it misses only a process that moved to a group of its own and whose starter has already exited, because nothing links it to the agent any more. On Windows, Stop terminates the agent's tree with `taskkill /T /F`. Anything still running after the agent exits by itself is left alone until the server shuts down.
+**Process tree**: The agent process plus everything it started. On macOS and Linux, Stop looks up the agent's descendants and kills every process group they are in; it misses only a process that moved to a group of its own and whose starter has already exited, because nothing links it to the agent any more. If the process list cannot be read (e.g. `ps` fails or times out), Stop tries again for up to half of its time limit before the first signal; if it still cannot, it stops only the groups it already knows, and the chat and the terminal say that processes in other groups may still be running. The chat still takes new messages then. A group whose agent had already exited when the watchdog learned of it is signaled only after a process list shows it. On Windows, Stop terminates the agent's tree with `taskkill /T /F`. If something is still running after the time limit, the chat shows an error with the process ids and takes no new message until those processes are gone; each attempt to send tries to stop them again. Anything still running after the agent exits by itself is left alone until the server shuts down.
 
 **Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from `config.json`. One from `config.json` replaces a default one with the same id.
 
 **Profile summary**: The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
 
 **Protocol**: The shared types and WebSocket messages between server and web app. Lives in `@urakle/protocol`.
+
+**Protocol version**: The number that `hello` and `init` carry, so that a page and a server of different versions notice it. If the numbers differ, or one is missing, the server answers `hello` with an `error` marked `reload` instead of `init`, and the page asks for a reload. Raise it when a required field or message is added, removed or changes meaning. New optional fields, message types and event types need no new number, because an older page skips what it does not know. The `reload` error must keep its shape in every version.
 
 **Registry**: The list of implementations a package knows about (detectors, adapters). Adding a case means registering one more implementation.
 
@@ -54,7 +58,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Stderr tail**: The last part of what a process wrote to stderr (16 KB by default), kept by the runner to explain a failed turn. The server uses it only if the agent did not end with an error of its own, and masks secrets in it.
 
-**Store**: Saves chats and their events. Interface in `@urakle/store`, first implementation on SQLite.
+**Store**: Saves chats and their events. Interface in `@urakle/store`, first implementation on SQLite. A store owns its database until it is closed or its process ends: opening a second store on the same file, under any path, fails with `DatabaseInUseError`. It saves a prompt together with the chat's running status, a session event together with the chat's session id, and a `turn-end` together with the idle status, so a crash or a failed write never keeps one without the other. On opening, chats left running are set to idle, since no one else can be running them, and each turn left without a `turn-end` gets a failed one saying urakle stopped before it ended. When it reads a chat's events, one it cannot read (not JSON, missing fields, or not the kind it was saved as) becomes an `error` event with the same `seq` saying so, and the saved row stays as it is; events of a kind this version does not know, such as ones saved by a newer urakle, and live-only events are left out.
 
 **Sub-agent**: A helper that an agent starts itself during a turn. Its tool calls and results are shown like the agent's own, because they act on the same working folder; its text is left out, because it is not the agent's reply. Codex and agy report only that a sub-agent was started (Codex also that it was waited for), not its tool calls, so those are not shown.
 
@@ -62,10 +66,10 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Turn**: One message from you and the agent's full response to it. Each turn runs one agent process.
 
-**`turn-end`**: The event that closes every turn, with reason `completed`, `stopped` or `failed` (plus exit code and error text).
+**`turn-end`**: The event that closes every turn, with reason `completed`, `stopped` or `failed` (plus exit code and error text). If it cannot be saved, the chat says so and stays running, and takes no new message; Stop tries to save it again. If urakle stops first, the next start adds it.
 
-**`user` event**: Your message, saved as an event so history shows both sides.
+**`user` event**: Your message, saved as an event so history shows both sides. It carries the `requestId` the browser gave that message, which tells the browser it was accepted; a repeated `requestId` in the same chat never starts a second turn. Events saved by older versions have no `requestId`.
 
-**Watchdog**: A small process the runner starts with the first agent. If the server dies without stopping its agents, e.g. because it was force-killed, the watchdog stops their process trees and then ends itself.
+**Watchdog**: A small process the runner starts with the first agent. If the server dies without stopping its agents, e.g. because it was force-killed, the watchdog stops their process trees and then ends itself. If it cannot be started or told about a new agent, that agent is stopped and its turn fails with the reason; agents that were already running continue. It also keeps covering an agent that Stop could not end, and tries once more when the server ends. If the watchdog itself stops while agents run, a new one is started after a short wait (up to 30 seconds after repeated failures) and told about every agent still running; if it keeps failing, the terminal says so once, and again once a watchdog is running again.
 
 **Working folder**: The folder an agent works in for a chat. Chosen per chat; never the urakle repo or app-data folder, or a folder inside them.

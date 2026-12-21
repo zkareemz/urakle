@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ServerMessage } from "@urakle/protocol";
-import { webSocketPath } from "./index.ts";
+import { pathToFileURL } from "node:url";
+import type { ClientMessage, ServerMessage } from "@urakle/protocol";
+import { openSqliteStore } from "@urakle/store";
+import { protocolVersion } from "./client-message.ts";
+import { serverName, webSocketPath } from "./index.ts";
 
 const waitLimitMs = 20_000;
 const testLimitMs = 60_000;
@@ -71,8 +86,14 @@ function isAlive(pid: number): boolean {
 
 type StartedServer = { child: ChildProcess; output(): string; waitFor(pattern: RegExp): Promise<string> };
 
-function startEntry(entryPath: string, args: string[], appDataFolder: string, pathFolder: string): StartedServer {
-  const child = spawn(process.execPath, ["--conditions=development", entryPath, ...args], {
+function startEntry(
+  entryPath: string,
+  args: string[],
+  appDataFolder: string,
+  pathFolder: string,
+  nodeArgs: string[] = [],
+): StartedServer {
+  const child = spawn(process.execPath, ["--conditions=development", ...nodeArgs, entryPath, ...args], {
     env: { ...process.env, URAKLE_HOME: appDataFolder, PATH: pathFolder },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -93,6 +114,82 @@ function startEntry(entryPath: string, args: string[], appDataFolder: string, pa
 
 function startMain(appDataFolder: string, pathFolder: string, args: string[] = ["--no-open"]): StartedServer {
   return startEntry(mainPath, args, appDataFolder, pathFolder);
+}
+
+type LookupGate = { nodeArgs: string[]; open(): void; reached(): boolean; reset(): void };
+
+function writeLookupGate(binary: string): LookupGate {
+  const script = join(folder, "lookup-gate.mjs");
+  const reachedPath = join(folder, "lookup-reached");
+  const openPath = join(folder, "lookup-open");
+  writeFileSync(
+    script,
+    `import { existsSync, writeFileSync } from "node:fs";
+import promises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
+const { access } = promises;
+promises.access = async (path, mode) => {
+  if (path === ${JSON.stringify(binary)}) {
+    writeFileSync(${JSON.stringify(reachedPath)}, "");
+    while (!existsSync(${JSON.stringify(openPath)})) await delay(20);
+  }
+  return access(path, mode);
+};
+syncBuiltinESMExports();
+`,
+  );
+  return {
+    nodeArgs: ["--import", pathToFileURL(script).href],
+    open: () => writeFileSync(openPath, ""),
+    reached: () => existsSync(reachedPath),
+    reset: () => rmSync(reachedPath),
+  };
+}
+
+function writeEndlessLookup(binary: string, onceReached = ""): { nodeArgs: string[]; reached(): boolean } {
+  const script = join(folder, "endless-lookup.mjs");
+  const reachedPath = join(folder, "lookup-reached");
+  const pipePath = join(folder, "never-written-pipe");
+  execFileSync("mkfifo", [pipePath]);
+  writeFileSync(
+    script,
+    `import { writeFileSync } from "node:fs";
+import promises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+const { access, open } = promises;
+promises.access = async (path, mode) => {
+  if (path !== ${JSON.stringify(binary)}) return access(path, mode);
+  const blocked = open(${JSON.stringify(pipePath)}, "r");
+  writeFileSync(${JSON.stringify(reachedPath)}, "");
+  ${onceReached}
+  await blocked;
+};
+syncBuiltinESMExports();
+`,
+  );
+  return { nodeArgs: ["--import", pathToFileURL(script).href], reached: () => existsSync(reachedPath) };
+}
+
+function denyGroupSignals(): string[] {
+  const script = join(folder, "deny-group-signals.mjs");
+  writeFileSync(
+    script,
+    `const kill = process.kill.bind(process);
+process.kill = (pid, signal) => {
+  if (pid < 0 && signal !== 0) throw Object.assign(new Error("denied"), { code: "EPERM" });
+  return kill(pid, signal);
+};
+`,
+  );
+  return ["--import", pathToFileURL(script).href];
+}
+
+function writeHangingAgent(pathFolder: string): string {
+  const binary = join(pathFolder, "claude");
+  writeFileSync(binary, `#!/bin/sh\necho $$ > "${agentPidPath}"\nexec /bin/sleep 30\n`);
+  chmodSync(binary, 0o755);
+  return binary;
 }
 
 function serverUrl(started: StartedServer): Promise<string> {
@@ -130,11 +227,13 @@ function stillStoppingMessages(started: StartedServer): number {
 
 function makeFolder(name: string): string {
   const path = join(folder, name);
-  mkdirSync(path);
+  mkdirSync(path, { mode: 0o700 });
   return path;
 }
 
-async function startWaitingTurn(url: string, workFolder: string): Promise<void> {
+type Page = { messages: ServerMessage[]; send(message: ClientMessage): void };
+
+async function openPage(url: string): Promise<Page> {
   const socket = new WebSocket(`${url.replace("http", "ws")}${webSocketPath}`);
   const messages: ServerMessage[] = [];
   socket.addEventListener("message", (event) => messages.push(JSON.parse(String(event.data)) as ServerMessage));
@@ -142,9 +241,14 @@ async function startWaitingTurn(url: string, workFolder: string): Promise<void> 
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
-  socket.send(JSON.stringify({ type: "create-chat", requestId: "request", profileId: "stubborn", workingFolder: workFolder }));
+  return { messages, send: (message) => socket.send(JSON.stringify(message)) };
+}
+
+async function startWaitingTurn(url: string, workFolder: string): Promise<void> {
+  const { messages, send } = await openPage(url);
+  send({ type: "create-chat", requestId: "request", profileId: "stubborn", workingFolder: workFolder });
   const chatId = await until(() => messages.find((message) => message.type === "chat")?.chat.id);
-  socket.send(JSON.stringify({ type: "send", chatId, prompt: "wait" }));
+  send({ type: "send", requestId: "prompt", chatId, prompt: "wait" });
   await until(() => messages.find((message) => message.type === "event" && message.event.type === "session"));
 }
 
@@ -202,24 +306,120 @@ test("a second Ctrl+C during shutdown still waits until the agents are killed", 
   assert.equal(isAlive(agentPid), false);
 });
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  test(`${signal} during startup also ends an agent that hangs on its version check`, { timeout: testLimitMs }, async () => {
-    const pathFolder = makeFolder("path");
-    const binary = join(pathFolder, "claude");
-    const pidDraft = `${agentPidPath}.draft`;
-    writeFileSync(binary, `#!/bin/sh\necho $$ > "${pidDraft}"\n/bin/mv "${pidDraft}" "${agentPidPath}"\nexec /bin/sleep 30\n`);
-    chmodSync(binary, 0o755);
+test("shutdown ends with a message and exit code 1 when an agent could not be stopped", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const workFolder = makeFolder("work");
+  const profile = { id: "stubborn", label: "Stubborn agent", agent: "claude", binaryPath: writeStubbornAgent() };
+  writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [profile] }));
+  const started = startEntry(mainPath, ["--no-open"], appDataFolder, makeFolder("empty-path"), denyGroupSignals());
+  server = started.child;
+  const exited = new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  await startWaitingTurn(await serverUrl(started), workFolder);
+  const agentPid = await until(readAgentPid);
 
-    const started = startMain(makeFolder("app-data"), pathFolder);
+  started.child.kill("SIGINT");
+  assert.equal(await withinLimit(exited, "The server did not exit after Ctrl+C"), 1);
+  assert.ok(isAlive(agentPid));
+  const [line, ...others] = started.output().split("\n").filter((text) => text.includes("Could not stop"));
+  assert.ok(line);
+  assert.ok(line.startsWith(`${serverName}: Could not stop everything started by ${profile.binaryPath}. `));
+  assert.match(line, new RegExp(`till running: process (group )?${agentPid}$`));
+  assert.deepEqual(others, []);
+
+  const store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
+  const [chat] = store.listChats();
+  assert.deepEqual(store.listEvents(chat?.id ?? "").map(({ type }) => type), ["user", "session", "error", "turn-end"]);
+  store.close();
+});
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  test(`${signal} while agents are being looked up ends startup before the server listens`, { timeout: testLimitMs }, async () => {
+    const pathFolder = makeFolder("path");
+    const lookup = writeLookupGate(writeHangingAgent(pathFolder));
+    const started = startEntry(mainPath, ["--no-open"], makeFolder("app-data"), pathFolder, lookup.nodeArgs);
     server = started.child;
-    const exited = new Promise<number | null>((resolve) => started.child.once("exit", resolve));
-    const agentPid = await until(readAgentPid);
+    const exited = new Promise<number | null>((resolve) => started.child.once("close", resolve));
+    await until(() => lookup.reached() || undefined);
     started.child.kill(signal);
+    await started.waitFor(/(stopping the agents)/);
+    lookup.open();
     assert.equal(await withinLimit(exited, "The server did not exit"), 0);
-    await until(() => (isAlive(agentPid) ? undefined : true));
     assert.doesNotMatch(started.output(), /listening on/);
+    assert.equal(readAgentPid(), undefined);
   });
 }
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  for (const place of ["on PATH", "in the config"] as const) {
+    test(`${signal} ends urakle while the check of a program ${place} never completes`, { timeout: testLimitMs }, async () => {
+      const appDataFolder = makeFolder("app-data");
+      const pathFolder = makeFolder("path");
+      const binaryPath = writeHangingAgent(place === "on PATH" ? pathFolder : makeFolder("elsewhere"));
+      const work = { id: "work", label: "Work", agent: "claude" };
+      const profile = place === "on PATH" ? work : { ...work, binaryPath };
+      writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [profile] }));
+      const lookup = writeEndlessLookup(binaryPath);
+      const started = startEntry(mainPath, ["--no-open"], appDataFolder, pathFolder, lookup.nodeArgs);
+      server = started.child;
+      const exited = new Promise<string | null>((resolve) => started.child.once("close", (_code, by) => resolve(by)));
+      await until(() => lookup.reached() || undefined);
+      started.child.kill(signal);
+      assert.equal(await withinLimit(exited, "The server did not exit"), "SIGTERM");
+      assert.equal(started.output().replace(/^.*(ExperimentalWarning|--trace-warnings).*\n/gm, ""), `${serverName}: stopping the agents\n`);
+      assert.equal(readAgentPid(), undefined);
+    });
+  }
+}
+
+test("a crash ends urakle while the check of a program never completes", { timeout: testLimitMs }, async () => {
+  const pathFolder = makeFolder("path");
+  const crash = 'setImmediate(() => { throw new Error("test crash"); });';
+  const lookup = writeEndlessLookup(writeHangingAgent(pathFolder), crash);
+  const started = startEntry(mainPath, ["--no-open"], makeFolder("app-data"), pathFolder, lookup.nodeArgs);
+  server = started.child;
+  const exited = new Promise<string | null>((resolve) => started.child.once("close", (_code, by) => resolve(by)));
+  assert.equal(await withinLimit(exited, "The server did not exit"), "SIGTERM");
+  assert.match(started.output(), /crashed: Error: test crash/);
+  assert.doesNotMatch(started.output(), /Looking for|not offered/);
+});
+
+test("a second start with the same data folder exits with a message while the first keeps its chat running", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("empty-path");
+  const profile = { id: "stubborn", label: "Stubborn agent", agent: "claude", binaryPath: writeStubbornAgent() };
+  writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [profile] }));
+  const first = startMain(appDataFolder, pathFolder);
+  server = first.child;
+  const url = await serverUrl(first);
+  await startWaitingTurn(url, makeFolder("work"));
+
+  const second = startMain(appDataFolder, pathFolder);
+  try {
+    const exited = new Promise<number | null>((resolve) => second.child.once("close", resolve));
+    assert.equal(await withinLimit(exited, "The second start did not exit"), 1);
+  } finally {
+    second.child.kill("SIGKILL");
+  }
+  assert.equal(
+    second.output().replace(/^.*(ExperimentalWarning|--trace-warnings).*\n/gm, ""),
+    `${serverName}: urakle is already running with the data folder ${appDataFolder} (or another program has its database open). Use that urakle, or stop it before starting another.\n`,
+  );
+
+  assert.equal(first.child.exitCode, null);
+  const { messages, send } = await openPage(url);
+  send({ type: "hello", version: protocolVersion });
+  const init = await until(() => messages.find((message) => message.type === "init"));
+  assert.deepEqual(init.chats.map(({ status }) => status), ["running"]);
+});
+
+test("starts without launching an installed agent", { timeout: testLimitMs }, async () => {
+  const pathFolder = makeFolder("path");
+  writeHangingAgent(pathFolder);
+  const started = startMain(makeFolder("app-data"), pathFolder);
+  server = started.child;
+  await serverUrl(started);
+  assert.equal(readAgentPid(), undefined);
+});
 
 test("says at startup why a configured profile is not offered", { timeout: testLimitMs }, async () => {
   const appDataFolder = makeFolder("app-data");
@@ -231,6 +431,100 @@ test("says at startup why a configured profile is not offered", { timeout: testL
   await serverUrl(started);
   const reason = await started.waitFor(/Profile "work" is not offered: (.+)/);
   assert.ok(reason.endsWith(binaryPath), reason);
+});
+
+test("a typo in the agent of a replaced default offers neither, and its chats stay readable", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("path");
+  const workingFolder = makeFolder("work");
+  writeHangingAgent(pathFolder);
+  const profile = { id: "claude", label: "Mine", agent: "cluade", binaryPath: writeStubbornAgent() };
+  writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [profile] }));
+  const store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
+  const chat = store.createChat({ profileId: "claude", workingFolder });
+  const events = [
+    store.appendEvent(chat.id, { type: "user", prompt: "hello", requestId: "earlier" }),
+    store.appendEvent(chat.id, { type: "text", text: "Hi." }),
+    store.appendEvent(chat.id, { type: "turn-end", reason: "completed", exitCode: 0 }),
+  ];
+  store.close();
+
+  const started = startMain(appDataFolder, pathFolder);
+  server = started.child;
+  const { messages, send } = await openPage(await serverUrl(started));
+  await started.waitFor(/(Profile .+)\n/);
+  assert.deepEqual(started.output().match(/Profile .+/g), [
+    'Profile "claude" is not offered: urakle does not support the agent "cluade"',
+  ]);
+
+  send({ type: "hello", version: protocolVersion });
+  const init = await until(() => messages.find((message) => message.type === "init"));
+  assert.deepEqual({ profiles: init.profiles, chats: init.chats }, { profiles: [], chats: [chat] });
+
+  send({ type: "open-chat", chatId: chat.id });
+  const history = await until(() => messages.find((message) => message.type === "history"));
+  assert.deepEqual(history.events, events);
+
+  const message = 'The profile "claude" is not available.';
+  send({ type: "send", requestId: "prompt", chatId: chat.id, prompt: "again" });
+  const refusedPrompt = await until(() => messages.find((message) => message.type === "error"));
+  assert.deepEqual(refusedPrompt, { type: "error", message, chatId: chat.id, requestId: "prompt" });
+  send({ type: "create-chat", requestId: "request", profileId: "claude", workingFolder });
+  const refusedChat = await until(() => messages.filter((message) => message.type === "error")[1]);
+  assert.deepEqual(refusedChat, { type: "error", message });
+  send({ type: "open-chat", chatId: chat.id });
+  const unchanged = await until(() => messages.filter((message) => message.type === "history")[1]);
+  assert.deepEqual(unchanged.events, events);
+  assert.equal(readAgentPid(), undefined);
+});
+
+test("a config link whose target is missing stops startup before agents are detected", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("path");
+  const lookup = writeLookupGate(writeHangingAgent(pathFolder));
+  lookup.open();
+  const target = join(folder, "shared-config.json");
+  const configPath = join(appDataFolder, "config.json");
+  writeFileSync(target, "{}");
+  symlinkSync(target, configPath);
+
+  const working = startEntry(mainPath, ["--no-open"], appDataFolder, pathFolder, lookup.nodeArgs);
+  server = working.child;
+  await serverUrl(working);
+  assert.ok(lookup.reached(), "a working config link lets detection look for the agent");
+  const stopped = new Promise((resolve) => working.child.once("exit", resolve));
+  working.child.kill("SIGINT");
+  await withinLimit(stopped, "The server did not exit after Ctrl+C");
+
+  lookup.reset();
+  rmSync(target);
+  const filesBefore = readdirSync(appDataFolder);
+  const broken = startEntry(mainPath, ["--no-open"], appDataFolder, pathFolder, lookup.nodeArgs);
+  server = broken.child;
+  const exited = new Promise<number | null>((resolve) => broken.child.once("close", resolve));
+  assert.equal(await withinLimit(exited, "The server did not exit"), 1);
+  assert.ok(broken.output().includes(`Could not read config ${configPath}: the target of the link ${configPath} is missing.`));
+  assert.equal(lookup.reached(), false);
+  assert.deepEqual(readdirSync(appDataFolder), filesBefore);
+});
+
+test("warns at startup about an app-data folder and database that other users can read, and keeps them as they are", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  chmodSync(appDataFolder, 0o755);
+  const dbPath = join(appDataFolder, "urakle.sqlite");
+  openSqliteStore(dbPath).close();
+  chmodSync(dbPath, 0o644);
+  const started = startMain(appDataFolder, makeFolder("empty-path"));
+  server = started.child;
+  await serverUrl(started);
+  await started.waitFor(/(The database .+)/);
+  const warnings = started.output().split("\n").filter((line) => line.includes("can be read or changed by other users"));
+  const fix = "can be read or changed by other users. To make it private, run: chmod go-rwx";
+  assert.deepEqual(warnings, [
+    `${serverName}: The folder ${appDataFolder}, which holds the chat history, ${fix} '${appDataFolder}'`,
+    `${serverName}: The database ${dbPath}, which holds the chat history, ${fix} '${dbPath}'`,
+  ]);
+  assert.deepEqual([statSync(appDataFolder).mode & 0o777, statSync(dbPath).mode & 0o777], [0o755, 0o644]);
 });
 
 test("opens the browser at the port the server really uses", { timeout: testLimitMs }, async () => {

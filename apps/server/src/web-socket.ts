@@ -21,6 +21,7 @@ export const closeCode = {
 
 export type WebSocketConnection = {
   send(text: string): void;
+  drained(): Promise<boolean>;
   close(code?: number): void;
   onMessage(handler: (text: string) => void): void;
   onClose(handler: () => void): void;
@@ -82,9 +83,12 @@ function createConnection(socket: Duplex, head: Buffer): WebSocketConnection {
   return {
     send(text) {
       if (closing) return;
-      if (socket.writableLength > maxUnsentBytes) return void socket.destroy();
-      socket.write(encodeFrame(opcode.text, Buffer.from(text, "utf8")));
+      const frame = encodeFrame(opcode.text, Buffer.from(text, "utf8"));
+      const unsentBytes = socket.writableLength;
+      if (unsentBytes > 0 && unsentBytes + frame.length > maxUnsentBytes) return void socket.destroy();
+      socket.write(frame);
     },
+    drained,
     close: (code = closeCode.normal) => close(code),
     onMessage: (handler) => void messageHandlers.push(handler),
     onClose(handler) {
@@ -92,6 +96,19 @@ function createConnection(socket: Duplex, head: Buffer): WebSocketConnection {
       else closeHandlers.push(handler);
     },
   };
+
+  function drained(): Promise<boolean> {
+    return new Promise((resolve) => {
+      const settle = () => {
+        socket.off("drain", settle);
+        socket.off("close", settle);
+        setImmediate(() => resolve(!closing));
+      };
+      if (closing || !socket.writableNeedDrain) return settle();
+      socket.on("drain", settle);
+      socket.on("close", settle);
+    });
+  }
 
   function receive(chunk: Buffer) {
     chunks.push(chunk);

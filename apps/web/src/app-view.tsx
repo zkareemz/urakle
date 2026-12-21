@@ -112,6 +112,15 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
             {state.connection === "connecting" ? "Connecting to the server…" : "Lost the connection. Reconnecting…"}
           </div>
         )}
+        {state.incompatible && (
+          <div className="flex shrink-0 items-center gap-3 bg-danger-soft px-5 py-2 text-sm text-danger" role="alert">
+            <CircleAlert size={16} />
+            <span className="flex-1">
+              This page does not match the running urakle server. Copy any message you have not sent, then reload the page.
+            </span>
+            <ActionButton variant="secondary" onPress={() => location.reload()}>Reload</ActionButton>
+          </div>
+        )}
         {notice && (
           <div className="flex max-h-[30dvh] shrink-0 items-center gap-3 overflow-y-auto bg-danger-soft px-5 py-2 text-sm text-danger" role="alert">
             <CircleAlert size={16} />
@@ -154,7 +163,13 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
               initialDraft={initialDraft}
               chat={chat}
               state={state}
-              onSend={(prompt) => send({ type: "send", chatId: chat.id, prompt })}
+              onSend={(prompt) => {
+                const requestId = state.submissions[chat.id]?.requestId ?? crypto.randomUUID();
+                const sent = send({ type: "send", requestId, chatId: chat.id, prompt });
+                if (sent) dispatch({ type: "prompt-sent", chatId: chat.id, requestId, prompt });
+                return sent;
+              }}
+              onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId: chat.id })}
               onStop={() => send({ type: "stop", chatId: chat.id })}
             />
           </div>

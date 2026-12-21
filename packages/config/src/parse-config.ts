@@ -41,11 +41,13 @@ function readProfiles(value: unknown, source: Source): Profile[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw invalid(source, "profiles must be an array");
   const profiles = value.map((entry, index) => readProfile(entry, `profiles[${index}]`, source));
+  const firstIndexById = new Map<string, number>();
   profiles.forEach(({ id }, index) => {
-    const firstIndex = profiles.findIndex((profile) => profile.id === id);
-    if (firstIndex !== index) {
+    const firstIndex = firstIndexById.get(id);
+    if (firstIndex !== undefined) {
       throw invalid(source, `profiles[${index}].id must be unique, but profiles[${firstIndex}].id is the same`);
     }
+    firstIndexById.set(id, index);
   });
   return profiles;
 }
@@ -72,20 +74,30 @@ function readProfile(value: unknown, field: string, source: Source): Profile {
 function readEnv(value: unknown, field: string, source: Source): Record<string, string> {
   if (!isObject(value)) throw invalid(source, `${field} must be an object`);
   return Object.fromEntries(
-    Object.entries(value).map(([name, entry]) => [
-      name,
-      expandHome(readString(entry, `${field}.${name}`, source), `${field}.${name}`, source),
-    ]),
+    Object.entries(value).map(([name, entry], index) => {
+      rejectInvalidEnvName(name, `the name of ${field}[${index}]`, source);
+      const valueField = `${field}.${name}`;
+      return [name, expandHome(readNulFreeString(entry, valueField, source), valueField, source)];
+    }),
   );
+}
+
+function rejectInvalidEnvName(name: string, field: string, source: Source): void {
+  if (name === "") throw invalid(source, `${field} must not be empty`);
+  if (name.includes("=")) throw invalid(source, `${field} must not contain "="`);
+  rejectNul(name, field, source);
+  rejectUnpairedSurrogates(name, field, source);
 }
 
 function readExtraArgs(value: unknown, field: string, source: Source): string[] {
   if (!Array.isArray(value)) throw invalid(source, `${field} must be an array`);
-  return value.map((entry, index) => readString(entry, `${field}[${index}]`, source));
+  return value.map((entry, index) => readNulFreeString(entry, `${field}[${index}]`, source));
 }
 
 function readAbsolutePath(value: unknown, field: string, source: Source): string {
-  const path = expandHome(readText(value, field, source), field, source);
+  const text = readText(value, field, source);
+  rejectNul(text, field, source);
+  const path = expandHome(text, field, source);
   if (!pathStyle(source.system).isAbsolute(path)) {
     throw invalid(source, `${field} must be an absolute path or start with ~/`);
   }
@@ -118,7 +130,24 @@ function readText(value: unknown, field: string, source: Source): string {
 
 function readString(value: unknown, field: string, source: Source): string {
   if (typeof value !== "string") throw invalid(source, `${field} must be a string`);
+  rejectUnpairedSurrogates(value, field, source);
   return value;
+}
+
+function readNulFreeString(value: unknown, field: string, source: Source): string {
+  const text = readString(value, field, source);
+  rejectNul(text, field, source);
+  return text;
+}
+
+function rejectNul(text: string, field: string, source: Source): void {
+  if (text.includes("\0")) throw invalid(source, `${field} must not contain NUL characters`);
+}
+
+function rejectUnpairedSurrogates(text: string, field: string, source: Source): void {
+  if (/\p{Surrogate}/u.test(text)) {
+    throw invalid(source, `${field} must not contain incomplete Unicode characters (unpaired surrogates)`);
+  }
 }
 
 function rejectUnknownFields(value: Fields, known: string[], prefix: string, source: Source): void {

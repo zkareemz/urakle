@@ -1,12 +1,15 @@
-import type { ClientMessage } from "@urakle/protocol";
+import type { ClientMessage, ProtocolVersion } from "@urakle/protocol";
 
 type Fields = Record<string, unknown>;
 
-export function parseClientMessage(text: string): ClientMessage | undefined {
+export const protocolVersion: ProtocolVersion = 2;
+
+export function parseClientMessage(text: string): ClientMessage | "incompatible" | undefined {
   const value = parseJson(text);
   if (!isObject(value)) return undefined;
   switch (value.type) {
     case "hello":
+      return value.version === protocolVersion ? { type: value.type, version: protocolVersion } : "incompatible";
     case "list-chats":
       return { type: value.type };
     case "create-chat":
@@ -22,8 +25,8 @@ export function parseClientMessage(text: string): ClientMessage | undefined {
     case "stop":
       return isString(value.chatId) ? { type: value.type, chatId: value.chatId } : undefined;
     case "send":
-      return isString(value.chatId) && isString(value.prompt)
-        ? { type: value.type, chatId: value.chatId, prompt: value.prompt }
+      return isString(value.requestId) && isString(value.chatId) && isString(value.prompt)
+        ? { type: value.type, requestId: value.requestId, chatId: value.chatId, prompt: value.prompt }
         : undefined;
     default:
       return undefined;

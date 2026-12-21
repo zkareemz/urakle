@@ -3,6 +3,7 @@ import { ArrowUp, Square } from "lucide-react";
 import { Button, TextArea, TextField } from "react-aria-components";
 import type { AgentKind } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
+import type { Submission } from "./chat-state.ts";
 
 type MessageInputProps = {
   agent?: AgentKind;
@@ -10,16 +11,35 @@ type MessageInputProps = {
   running: boolean;
   connected: boolean;
   initialDraft?: string;
+  submission: Submission | undefined;
   onSend(prompt: string): boolean;
+  onDiscardSubmission(): void;
   onStop(): void;
 };
 
-export function MessageInput({ agent, profile, running, connected, initialDraft, onSend, onStop }: MessageInputProps) {
-  const [prompt, setPrompt] = useState(initialDraft ?? "");
-  const canSend = connected && !running && prompt.trim() !== "";
+export function MessageInput({
+  agent,
+  profile,
+  running,
+  connected,
+  initialDraft,
+  submission,
+  onSend,
+  onDiscardSubmission,
+  onStop,
+}: MessageInputProps) {
+  const [draft, setDraft] = useState(initialDraft ?? "");
+  const prompt = submission?.prompt ?? draft;
+  const awaitingServer = submission !== undefined && submission.status !== "not-sent";
+  const canSend = connected && !running && !awaitingServer && prompt.trim() !== "";
 
   const submit = () => {
-    if (canSend && onSend(prompt)) setPrompt("");
+    if (canSend && onSend(prompt)) setDraft("");
+  };
+
+  const edit = (text: string) => {
+    if (submission !== undefined) onDiscardSubmission();
+    setDraft(text);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
@@ -39,7 +59,7 @@ export function MessageInput({ agent, profile, running, connected, initialDraft,
       }}
     >
       <div className="rounded-[22px] border border-outline bg-surface p-3 shadow-composer focus-within:border-muted">
-        <TextField aria-label="Message" value={prompt} onChange={setPrompt}>
+        <TextField aria-label="Message" value={prompt} onChange={edit} isReadOnly={awaitingServer}>
           <TextArea
             className="block min-h-8 max-h-[28dvh] w-full resize-none field-sizing-content px-1.5 py-1 text-base leading-6 outline-none placeholder:text-muted sm:min-h-14 sm:text-[15px]"
             rows={1}

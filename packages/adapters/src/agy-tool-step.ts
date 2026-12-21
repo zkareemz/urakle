@@ -1,3 +1,4 @@
+import type { JsonValue } from "@urakle/protocol";
 import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
 import { toolOutputText } from "./tool-output.ts";
 
@@ -7,7 +8,7 @@ const failedCommandOutput = /^(?:Duration: [^\r\n]+\r?\n)?Command exited with co
 export type AgyToolStep = {
   callId: string;
   name: string;
-  input: unknown;
+  input: JsonValue;
   output: string;
   isError: boolean;
 };

@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatEventBody, LiveEventType } from "@urakle/protocol";
+import type { StoredEventBody } from "@urakle/protocol";
 import { transcript } from "./transcript.ts";
 
-type Body = Exclude<ChatEventBody, { type: LiveEventType }>;
-
-function read(...bodies: Body[]) {
+function read(...bodies: StoredEventBody[]) {
   return transcript(bodies.map((event, index) => ({ ...event, chatId: "a", seq: index + 1, timestamp: 0 })));
 }
 
-const user: Body = { type: "user", prompt: "Check changes" };
-const call: Body = { type: "tool-call", name: "Run", input: "test", callId: "a" };
-const result: Body = { type: "tool-result", output: "Failed", callId: "a", isError: true };
+const user: StoredEventBody = { type: "user", prompt: "Check changes" };
+const call: StoredEventBody = { type: "tool-call", name: "Run", input: "test", callId: "a" };
+const result: StoredEventBody = { type: "tool-result", output: "Failed", callId: "a", isError: true };
 
 test("an adjacent matching result stays with its call, including an error", () => {
   const turns = read(user, call, result, { type: "turn-end", reason: "failed", exitCode: 1, errorText: "Failed" });

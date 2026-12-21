@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ChatEventBody, StoredEventBody } from "@urakle/protocol";
+import { parseServerMessage } from "./server-message.ts";
+
+const chat = { id: "a", title: "", profileId: "first", workingFolder: "/work", status: "idle" };
+const profile = { id: "first", label: "First agent", agent: "kind-a" };
+const init = { type: "init", version: 2, profiles: [profile], chats: [chat] };
+
+function parse(message: unknown) {
+  return parseServerMessage(JSON.stringify(message));
+}
+
+function event(body: Record<string, unknown>, seq = 1) {
+  return { ...body, chatId: "a", seq, timestamp: 0 };
+}
+
+test("text that is not a message, unknown messages and unknown events are skipped", () => {
+  for (const data of [undefined, new ArrayBuffer(1), "not json", "null", "[]", "{}", '{"type":1}']) {
+    assert.equal(parseServerMessage(data), undefined);
+  }
+  for (const type of ["future-message", "toString", "constructor"]) {
+    assert.equal(parse({ type }), undefined);
+    assert.equal(parse({ type: "event", event: event({ type }) }), undefined);
+  }
+});
+
+test("a complete init is accepted, also with limits, a session and fields this page does not know", () => {
+  const limits = {
+    hourly: { hours: 5, usedPercent: 10, resetsAt: 1 },
+    groups: [{ name: "Models", weekly: { usedPercent: 0 } }],
+    reportedAt: 1,
+    refreshFailed: true,
+  };
+  const full = {
+    ...init,
+    profiles: [{ ...profile, limits }],
+    chats: [{ ...chat, sessionId: "session", status: "running" }],
+    defaultWorkingFolder: "/work",
+    addedLater: true,
+  };
+  assert.deepEqual(parse(init), init);
+  assert.deepEqual(parse(full), full);
+});
+
+test("an init that is incomplete or has no or another version is incompatible", () => {
+  for (const field of ["version", "profiles", "chats"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
+  for (const version of [1, 3, "2", null]) assert.equal(parse({ ...init, version }), "incompatible");
+  for (const field of ["id", "title", "profileId", "workingFolder", "status"]) {
+    assert.equal(parse({ ...init, chats: [{ ...chat, [field]: undefined }] }), "incompatible", field);
+  }
+  for (const field of ["id", "label", "agent"]) {
+    assert.equal(parse({ ...init, profiles: [{ ...profile, [field]: undefined }] }), "incompatible", field);
+  }
+});
+
+test("known messages without their required fields are incompatible", () => {
+  for (const type of ["chats", "limits", "chat", "chat-created", "history", "event", "error"]) {
+    assert.equal(parse({ type }), "incompatible", type);
+  }
+  assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
+  assert.equal(parse({ type: "event", event: { type: "text", text: "hi", chatId: "a" } }), "incompatible");
+  assert.equal(parse({ type: "error", message: "Reload the page.", reload: true }), "incompatible");
+});
+
+test("a history page says whether it continues an earlier page and whether more follow", () => {
+  const page = { type: "history", chatId: "a", events: [], continues: true, more: true };
+  assert.deepEqual(parse(page), page);
+  for (const flag of ["continues", "more"]) {
+    for (const value of [false, "yes", 1, null]) assert.equal(parse({ ...page, [flag]: value }), "incompatible", `${flag} ${value}`);
+  }
+});
+
+test("every kind of stored event passes live and in a history, including ones saved by older versions", () => {
+  const bodies: StoredEventBody[] = [
+    { type: "user", prompt: "hi" },
+    { type: "user", prompt: "hi", requestId: "mine" },
+    { type: "session", sessionId: "session" },
+    { type: "text", text: "Hello" },
+    { type: "text", text: "Hello", messageId: "first" },
+    { type: "text-replaced", messageIds: ["first"] },
+    { type: "tool-call", callId: "call", name: "Read" },
+    ...[null, false, 0, "", { path: null, lines: [0, false] }].map(
+      (input) => ({ type: "tool-call", callId: "call", name: "Read", input }) as const,
+    ),
+    { type: "tool-result", callId: "call", output: "", isError: false },
+    { type: "error", message: "" },
+    { type: "turn-end", reason: "completed", exitCode: 0 },
+    { type: "turn-end", reason: "stopped", exitCode: null },
+    { type: "turn-end", reason: "failed", exitCode: null, errorText: "" },
+  ];
+  const events = bodies.map((body, index) => JSON.parse(JSON.stringify(event(body, index + 1))) as unknown);
+  assert.deepEqual(parse({ type: "history", chatId: "a", events }), { type: "history", chatId: "a", events });
+  for (const sent of events) assert.deepEqual(parse({ type: "event", event: sent }), { type: "event", event: sent });
+});
+
+test("text deltas and statuses pass live but are left out of a history", () => {
+  const bodies: ChatEventBody[] = [
+    { type: "text-delta", text: "" },
+    { type: "status", message: "Retrying" },
+  ];
+  const live = bodies.map((body) => event(body, 1));
+  for (const sent of live) assert.deepEqual(parse({ type: "event", event: sent }), { type: "event", event: sent });
+  const stored = [event({ type: "user", prompt: "hi" }, 1), event({ type: "text", text: "Hello" }, 2)];
+  const events = [stored[0], ...live, stored[1]];
+  assert.deepEqual(parse({ type: "history", chatId: "a", events }), { type: "history", chatId: "a", events: stored });
+});
+
+test("a history leaves out events this page cannot read and keeps the rest", () => {
+  const readable = [event({ type: "user", prompt: "hi" }, 1), event({ type: "text", text: "Hello" }, 4)];
+  const events = [readable[0], event({ type: "future-event" }, 2), event({ type: "text" }, 3), readable[1]];
+  assert.deepEqual(parse({ type: "history", chatId: "a", events }), { type: "history", chatId: "a", events: readable });
+});

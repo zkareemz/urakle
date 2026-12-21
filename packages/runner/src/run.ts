@@ -2,11 +2,12 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import { setImmediate as nextLoopTurn } from "node:timers/promises";
+import { describeCleanup } from "./describe-cleanup.ts";
 import { createLineSplitter } from "./line-splitter.ts";
 import { createOutputTail } from "./output-tail.ts";
 import { createProcessTree, defaultStopTimeoutMs, type ProcessTree } from "./process-tree.ts";
-import { describeSpawnError, workingFolderError } from "./spawn-error.ts";
-import { unwatch, watch } from "./watchdog.ts";
+import { describeSpawnError, describeWatchdogError, workingFolderError } from "./spawn-error.ts";
+import { sharedWatchdog, type Watchdog } from "./watchdog.ts";
 import { resolveSpawnTarget } from "./windows-command.ts";
 
 const defaultOutputDrainMs = 1000;
@@ -41,20 +42,31 @@ export type RunHandle = {
   onSkippedLine(handler: () => void): void;
   onStderr(handler: (text: string) => void): void;
   onExit(handler: (exit: RunExit) => void): void;
-  stop(): Promise<void>;
+  stop(): Promise<string | null>;
+  survivedStop(): boolean;
 };
 
 type RunningChild = { child: ChildProcess; pid: number; tree: ProcessTree };
 
 const activeRuns = new Set<RunHandle>();
 
-export async function stopAll(): Promise<void> {
-  while (activeRuns.size > 0) {
-    await Promise.all([...activeRuns].map((handle) => handle.stop()));
+export async function stopAll(): Promise<string[]> {
+  const attempted = new Set<RunHandle>();
+  const problems: string[] = [];
+  for (;;) {
+    const handles = [...activeRuns].filter((handle) => !attempted.has(handle));
+    if (handles.length === 0) return problems;
+    for (const handle of handles) attempted.add(handle);
+    const results = await Promise.all(handles.map((handle) => handle.stop()));
+    problems.push(...results.filter((problem) => problem !== null));
   }
 }
 
-export function run(options: RunOptions): RunHandle {
+export function run(
+  options: RunOptions,
+  watchdog: Watchdog = sharedWatchdog,
+  createTree: typeof createProcessTree = createProcessTree,
+): RunHandle {
   const { stopTimeoutMs = defaultStopTimeoutMs, outputDrainMs = defaultOutputDrainMs } = options;
   const lineHandlers: ((line: string) => void)[] = [];
   const skippedLineHandlers: (() => void)[] = [];
@@ -70,8 +82,10 @@ export function run(options: RunOptions): RunHandle {
   const exitReport = createSignal();
 
   let exit: RunExit | undefined;
-  let stopping: Promise<void> | undefined;
-  let termination: Promise<void> | undefined;
+  let stopping: Promise<string | null> | undefined;
+  let termination: Promise<string | null> | undefined;
+  let stopProblem: string | null = null;
+  let failure: string | null = null;
 
   const handle: RunHandle = {
     writeInput: (text) => void running?.child.stdin?.write(text),
@@ -84,27 +98,50 @@ export function run(options: RunOptions): RunHandle {
       else exitHandlers.push(handler);
     },
     stop: () => (stopping ??= stop()),
+    survivedStop: () => stopProblem !== null && running !== undefined && running.tree.exists(),
   };
 
-  const running = startChild(options, reportSpawnError);
+  const running = startChild(options, reportSpawnError, createTree);
   if (running) {
     activeRuns.add(handle);
-    watch(running.pid);
     void supervise(running);
+    void protect(running);
   }
   return handle;
 
-  async function stop() {
+  async function stop(): Promise<string | null> {
     if (running) {
-      termination = running.tree.terminate(stopTimeoutMs);
+      termination = terminate(running.tree);
       stopRequest.fire();
       await termination;
     }
     await exitReport.fired;
-    forget();
+    if (running?.tree.exists()) stopping = undefined;
+    else forget();
+    return stopProblem;
   }
 
-  async function supervise({ child, tree }: RunningChild) {
+  async function terminate(tree: ProcessTree): Promise<string | null> {
+    stopProblem = describeCleanup(await tree.terminate(stopTimeoutMs), options.command);
+    return stopProblem;
+  }
+
+  async function protect({ child, pid }: RunningChild) {
+    try {
+      await watchdog.watch(pid);
+    } catch (error) {
+      const exitedByItself = child.exitCode !== null || child.signalCode !== null;
+      if (!exitedByItself) abort(describeWatchdogError(error));
+    }
+  }
+
+  function abort(reason: string) {
+    if (stopping || exit) return;
+    failure = reason;
+    void handle.stop();
+  }
+
+  async function supervise({ child, pid, tree }: RunningChild) {
     let code: number | null = null;
     let signal: NodeJS.Signals | null = null;
     const outputClosed = new Promise<void>((resolve) => child.once("close", () => resolve()));
@@ -112,9 +149,13 @@ export function run(options: RunOptions): RunHandle {
       child.once("exit", (exitCode, exitSignal) => {
         code = exitCode;
         signal = exitSignal;
+        tree.leaderExited();
+        watchdog.leaderExited(pid);
+        if (tree.exists()) void tree.rememberProcesses();
         resolve();
       });
     });
+    child.on("error", (error) => abort(describeSpawnError(error, options.command)));
     child.stdout?.on("error", ignorePipeError).on("data", (chunk: Buffer) => {
       if (!exit) stdoutLines.push(chunk);
     });
@@ -133,8 +174,10 @@ export function run(options: RunOptions): RunHandle {
 
     stdoutLines.flush();
     emitStderr(stderrDecoder.end());
-    report({ code, signal, stoppedByUser: termination !== undefined, spawnError: null });
-    letLeftoversKeepOutput(child);
+    const stoppedByUser = termination !== undefined && failure === null;
+    const problems = [failure, stopProblem].filter((problem) => problem !== null);
+    report({ code, signal, stoppedByUser, spawnError: problems.join(". ") || null });
+    letLeftoversRunOn(child);
     forgetOnceGone(tree);
   }
 
@@ -159,13 +202,14 @@ export function run(options: RunOptions): RunHandle {
 
   function forget() {
     activeRuns.delete(handle);
-    if (running) unwatch(running.pid);
+    if (running) watchdog.unwatch(running.pid);
   }
 }
 
 function startChild(
   { command, args, cwd, env, pipeStdin }: RunOptions,
   onSpawnError: (spawnError: string) => void,
+  createTree: typeof createProcessTree,
 ): RunningChild | undefined {
   const knownProblem = workingFolderError(cwd);
   if (knownProblem) {
@@ -184,7 +228,7 @@ function startChild(
       windowsVerbatimArguments: target.windowsVerbatimArguments,
     });
     child.stdin?.on("error", ignorePipeError);
-    if (child.pid !== undefined) return { child, pid: child.pid, tree: createProcessTree(child.pid) };
+    if (child.pid !== undefined) return { child, pid: child.pid, tree: createTree(child.pid, { ownsLeader: true }) };
     child.once("error", (error) => onSpawnError(describeSpawnError(error, command)));
   } catch (error) {
     queueMicrotask(() => onSpawnError(describeSpawnError(error, command)));
@@ -194,7 +238,8 @@ function startChild(
 
 function ignorePipeError() {}
 
-function letLeftoversKeepOutput(child: ChildProcess) {
+function letLeftoversRunOn(child: ChildProcess) {
+  child.unref();
   for (const stream of [child.stdout, child.stderr]) {
     if (stream instanceof Socket) stream.unref();
   }

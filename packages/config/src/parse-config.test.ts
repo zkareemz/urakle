@@ -42,6 +42,11 @@ test("every field is optional", () => {
   assert.deepEqual(parseConfig("{}", linuxSource), { profiles: [] });
 });
 
+test("keeps equals signs in env values and extraArgs", () => {
+  const profile = { ...validProfile, env: { OPTIONS: "a=b=c", PADDED: "=" }, extraArgs: ["--key=a=b", "="] };
+  assert.deepEqual(parseConfig(JSON.stringify({ profiles: [profile] }), linuxSource).profiles, [profile]);
+});
+
 test("expands a leading ~ in env values, binaryPath and defaultWorkingFolder", () => {
   const text = JSON.stringify({
     profiles: [{ ...validProfile, binaryPath: "~/bin/agent", env: { DIR: "~/.agent-work", HOME_DIR: "~" } }],
@@ -102,6 +107,14 @@ test("ignores one leading byte order mark", () => {
   assert.match(errorFrom('\uFEFF\uFEFF{"port":4000}').message, /the file is not valid JSON/);
 });
 
+test("keeps emoji, escaped surrogate pairs and the replacement character", () => {
+  const text = String.raw`{"profiles":[{"id":"😀 \ud83d\ude00 \ufffd �","label":"Work","agent":"some-agent",
+    "env":{"KEY_\ud83d\ude00_�":"\ud83d\ude00�"},"extraArgs":["😀�"]}]}`;
+  assert.deepEqual(parseConfig(text, linuxSource).profiles, [
+    { ...validProfile, id: "😀 😀 \ufffd \ufffd", env: { "KEY_😀_\ufffd": "😀\ufffd" }, extraArgs: ["😀\ufffd"] },
+  ]);
+});
+
 test("accepts Windows absolute paths on Windows", () => {
   const text = JSON.stringify({ defaultWorkingFolder: "D:\\code" });
   assert.equal(parseConfig(text, windowsSource).defaultWorkingFolder, "D:\\code");
@@ -131,12 +144,59 @@ const invalidConfigs: [config: unknown, problem: string][] = [
   ],
   [{ profiles: [{ ...validProfile, env: ["A=b"] }] }, "profiles[0].env must be an object"],
   [{ profiles: [{ ...validProfile, env: { A: "b", LIMIT: 5 } }] }, "profiles[0].env.LIMIT must be a string"],
+  [{ profiles: [{ ...validProfile, env: { "": "value" } }] }, "the name of profiles[0].env[0] must not be empty"],
+  [
+    { profiles: [validProfile, { ...validProfile, id: "home", env: { A: "b", "DIR=second": "value" } }] },
+    'the name of profiles[1].env[1] must not contain "="',
+  ],
+  [{ profiles: [{ ...validProfile, env: { "DIR=second": 5 } }] }, 'the name of profiles[0].env[0] must not contain "="'],
+  [
+    { profiles: [{ ...validProfile, env: { "DIR\0": "value" } }] },
+    "the name of profiles[0].env[0] must not contain NUL characters",
+  ],
+  [{ profiles: [{ ...validProfile, env: { DIR: "a\0b" } }] }, "profiles[0].env.DIR must not contain NUL characters"],
+  [
+    { profiles: [{ ...validProfile, extraArgs: ["--flag", "a\0b"] }] },
+    "profiles[0].extraArgs[1] must not contain NUL characters",
+  ],
+  [
+    { profiles: [{ ...validProfile, binaryPath: "/opt/agent\0" }] },
+    "profiles[0].binaryPath must not contain NUL characters",
+  ],
+  [{ defaultWorkingFolder: "~/code\0" }, "defaultWorkingFolder must not contain NUL characters"],
+  [{ profiles: [{ ...validProfile, id: "work\ud800" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [{ profiles: [{ ...validProfile, id: "\udc00work" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [{ profiles: [{ ...validProfile, id: "\ude00\ud83d" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [{ profiles: [{ ...validProfile, label: "\ud800" }] }, "profiles[0].label must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [{ profiles: [{ ...validProfile, agent: "\ud800" }] }, "profiles[0].agent must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [
+    { profiles: [{ ...validProfile, binaryPath: "/opt/\ud800" }] },
+    "profiles[0].binaryPath must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, env: { DIR: "~/\ud800" } }] },
+    "profiles[0].env.DIR must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, env: { A: "b", "DIR\ud800": "value" } }] },
+    "the name of profiles[0].env[1] must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, extraArgs: ["--flag", "\ud800"] }] },
+    "profiles[0].extraArgs[1] must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [{ defaultWorkingFolder: "/\ud800" }, "defaultWorkingFolder must not contain incomplete Unicode characters (unpaired surrogates)"],
   [{ profiles: [{ ...validProfile, extraArgs: "--flag" }] }, "profiles[0].extraArgs must be an array"],
   [{ profiles: [{ ...validProfile, extraArgs: ["--n", 5] }] }, "profiles[0].extraArgs[1] must be a string"],
   [
     { profiles: [validProfile, { ...validProfile, id: "home" }, validProfile] },
     "profiles[2].id must be unique, but profiles[0].id is the same",
   ],
+  [
+    { profiles: [{ ...validProfile, id: "home" }, validProfile, validProfile, validProfile] },
+    "profiles[2].id must be unique, but profiles[1].id is the same",
+  ],
+  [{ profiles: [validProfile, validProfile, { ...validProfile, label: "" }] }, "profiles[2].label must not be empty"],
 ];
 
 for (const [config, problem] of invalidConfigs) {
@@ -145,6 +205,15 @@ for (const [config, problem] of invalidConfigs) {
     assert.equal(errorFrom(text).message, `Invalid config in /data/urakle/config.json: ${problem}`);
   });
 }
+
+test("a large list of unique ids loads, and a repeat of its first id is reported with both positions", () => {
+  const profiles = Array.from({ length: 10_000 }, (_, index) => ({ ...validProfile, id: `work-${index}` }));
+  assert.deepEqual(parseConfig(JSON.stringify({ profiles }), linuxSource).profiles, profiles);
+  assert.equal(
+    errorFrom(JSON.stringify({ profiles: [...profiles, profiles[0]] })).message,
+    "Invalid config in /data/urakle/config.json: profiles[10000].id must be unique, but profiles[0].id is the same",
+  );
+});
 
 test("rejects malformed JSON with its location when known", () => {
   assert.equal(
@@ -162,5 +231,29 @@ test("errors never reveal env values", () => {
   });
   for (const text of [malformed, unquoted, wrongType]) {
     assert.doesNotMatch(inspect(errorFrom(text)), /secret/);
+  }
+});
+
+test("errors about env names, NULs, unpaired surrogates and paths never reveal their contents", () => {
+  const invalidProfiles = [
+    { env: { "KEY=secret-name": "secret-value" } },
+    { env: { "KEY=secret-name": ["secret-value"] } },
+    { env: { "secret-name\0": "secret-value" } },
+    { env: { "": "secret-value" } },
+    { env: { KEY: "secret-value\0" } },
+    { extraArgs: ["--token=secret-value\0"] },
+    { binaryPath: "/secret-value\0" },
+    { env: { "secret-name\ud800": "secret-value" } },
+    { env: { KEY: "secret-value\ud800" } },
+    { extraArgs: ["--token=secret-value\ud800"] },
+    { binaryPath: "/secret-value\ud800" },
+  ];
+  const configs = [
+    ...invalidProfiles.map((fields) => ({ profiles: [{ ...validProfile, ...fields }] })),
+    { defaultWorkingFolder: "/secret-value\0" },
+    { defaultWorkingFolder: "/secret-value\ud800" },
+  ];
+  for (const config of configs) {
+    assert.doesNotMatch(inspect(errorFrom(JSON.stringify(config))), /secret/);
   }
 });

@@ -71,7 +71,7 @@ test("forwards the page's WebSocket to the server", async () => {
     });
     socket.addEventListener("error", () => reject(new Error("The WebSocket failed")), { once: true });
   });
-  socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "hello" })), { once: true });
+  socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "hello", version: 2 })), { once: true });
   try {
     assert.equal((await first).type, "init");
   } finally {

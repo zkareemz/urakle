@@ -21,6 +21,11 @@ export function describeSpawnError(error: unknown, command: string): string {
   }
 }
 
+export function describeWatchdogError(error: unknown): string {
+  const { code, message } = error as NodeJS.ErrnoException;
+  return `The command was stopped: urakle could not start the watchdog that would end it after a crash (${code ?? message})`;
+}
+
 function isFolder(path: string): boolean {
   try {
     return statSync(path).isDirectory();

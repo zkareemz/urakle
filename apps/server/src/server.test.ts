@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -11,13 +12,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request, createServer, type IncomingMessage } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { getAdapter, registerAdapter, type AgentAdapter, type AgentParser } from "@urakle/adapters";
-import type { ChatEvent, ClientMessage, Profile, ServerMessage } from "@urakle/protocol";
+import type { AgentEventBody, ChatEvent, ClientMessage, Profile, ServerMessage } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { installFolder } from "./app-folders.ts";
 import { startServer, webSocketPath, type RunningServer, type ServerOptions } from "./index.ts";
@@ -31,6 +33,39 @@ const brokenParts = ["createParser", "push", "flush"] as const;
 type BrokenPart = (typeof brokenParts)[number];
 
 for (const part of brokenParts) registerAdapter(brokenAdapter(part));
+
+const toolCall = { type: "tool-call", callId: "call", name: "Tool" } as const;
+const toolCalls: AgentEventBody[] = [
+  toolCall,
+  ...[null, false, 0, "", { path: null, lines: [0, false, { deep: [""] }] }].map((input) => ({ ...toolCall, input })),
+];
+const unsupportedToolCall = { ...toolCall, input: { path: undefined } } as unknown as AgentEventBody;
+
+registerAdapter(adapterSending("tool-calls", { push: toolCalls }));
+registerAdapter(adapterSending("unsupported-push", { push: [unsupportedToolCall] }));
+registerAdapter(adapterSending("unsupported-flush", { flush: [unsupportedToolCall] }));
+
+type SentEvents = { push?: AgentEventBody[]; flush?: AgentEventBody[] };
+
+function adapterSending(kind: string, { push = [], flush = [] }: SentEvents): AgentAdapter {
+  const realAdapter = getAdapter("claude");
+  assert.ok(realAdapter);
+  return {
+    ...realAdapter,
+    kind,
+    createParser() {
+      let isFirstLine = true;
+      return {
+        push() {
+          const events = isFirstLine ? push : [];
+          isFirstLine = false;
+          return events;
+        },
+        flush: () => flush,
+      };
+    },
+  };
+}
 
 function brokenAdapter(part: BrokenPart): AgentAdapter {
   const realAdapter = getAdapter("claude");
@@ -109,7 +144,7 @@ function brokenProfile(part: BrokenPart): Profile {
 async function expectFailedTurn(profileId: string, prompt: string, errorText: RegExp): Promise<ChatEvent[]> {
   const client = await connect();
   const chatId = await createChat(client, profileId);
-  client.send({ type: "send", chatId, prompt });
+  sendPrompt(client, chatId, prompt);
   const events = await client.eventsUntilTurnEnd(chatId);
   const end = events.at(-1);
   assert.equal(end?.type === "turn-end" && end.reason, "failed", JSON.stringify(end));
@@ -249,12 +284,20 @@ async function createChat(client: TestClient, profileId = fakeAgent.id): Promise
   return message.chat.id;
 }
 
+function sendPrompt(client: TestClient, chatId: string, prompt: string, requestId: string = randomUUID()): void {
+  client.send({ type: "send", requestId, chatId, prompt });
+}
+
 async function history(client: TestClient, chatId: string): Promise<ChatEvent[]> {
   client.send({ type: "open-chat", chatId });
-  const message = await client.next((message) => message.type === "history");
-  assert.equal(message.type, "history");
-  assert.equal(message.chatId, chatId);
-  return message.events;
+  const events: ChatEvent[] = [];
+  for (;;) {
+    const message = await client.next((message) => message.type === "history");
+    assert.equal(message.type, "history");
+    assert.equal(message.chatId, chatId);
+    events.push(...message.events);
+    if (!message.more) return events;
+  }
 }
 
 function errorFor(client: TestClient) {
@@ -279,6 +322,37 @@ function httpGet(path: string, headers: Record<string, string> = {}): Promise<In
     outgoing.on("error", reject);
     outgoing.end();
   });
+}
+
+function disconnectWhileSending(message: ClientMessage): Promise<void> {
+  const payload = Buffer.from(JSON.stringify(message));
+  const mask = Buffer.alloc(4);
+  const length = Buffer.from([0x81, 0xfe, payload.length >> 8, payload.length & 0xff]);
+  const frame = Buffer.concat([length, mask, payload]);
+  return new Promise((resolve, reject) => {
+    const outgoing = request({
+      host: "127.0.0.1",
+      port: server.port,
+      path: webSocketPath,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version": "13",
+      },
+    });
+    outgoing.on("upgrade", (_response, socket) => {
+      socket.on("close", () => resolve());
+      socket.resume();
+      socket.end(frame.subarray(0, -1));
+    });
+    outgoing.on("error", reject);
+    outgoing.end();
+  });
+}
+
+function promptIds(events: ChatEvent[]): (string | undefined)[] {
+  return events.flatMap((event) => (event.type === "user" ? [event.requestId] : []));
 }
 
 function upgradeStatus(headers: Record<string, string>): Promise<number | undefined> {
@@ -310,9 +384,10 @@ function upgradeStatus(headers: Record<string, string>): Promise<number | undefi
 
 test("answers hello with profile summaries, chats and the default working folder", async () => {
   const client = await connect();
-  client.send({ type: "hello" });
+  client.send({ type: "hello", version: 2 });
   assert.deepEqual(await client.next(() => true), {
     type: "init",
+    version: 2,
     profiles: [
       { id: "fake", label: "Fake agent", agent: "claude" },
       { id: "missing", label: "Missing agent", agent: "claude" },
@@ -320,6 +395,27 @@ test("answers hello with profile summaries, chats and the default working folder
     chats: [],
     defaultWorkingFolder: workFolder,
   });
+});
+
+test("a page of another version is asked to reload, gets no init or updates and cannot send", async () => {
+  const current = await connect();
+  const chatId = await createChat(current);
+  for (const hello of [{ type: "hello" }, { type: "hello", version: 1 }, { type: "hello", version: 3 }]) {
+    const other = await connect();
+    other.send(hello as unknown as ClientMessage);
+    const answer = await other.next(() => true);
+    assert.equal(answer.type === "error" && answer.reload, true);
+    assert.match(answer.type === "error" ? answer.message : "", /reload the page/);
+
+    await createChat(current);
+    other.send({ type: "send", chatId, prompt: "hello" } as unknown as ClientMessage);
+    assert.deepEqual(await other.next(() => true), answer);
+    sendPrompt(other, chatId, "hello");
+    assert.deepEqual(await other.next(() => true), answer);
+  }
+  assert.deepEqual(store.listEvents(chatId), []);
+  current.send({ type: "hello", version: 2 });
+  await current.next((message) => message.type === "init");
 });
 
 test("an idle limits check uses the profile environment and shares the result with both tabs and reconnects", async () => {
@@ -347,7 +443,7 @@ test("an idle limits check uses the profile environment and shares the result wi
   }));
   await restart({ profiles: [...profiles, missingAgent] });
   const tabs = [await connect(), await connect()];
-  for (const client of tabs) client.send({ type: "hello" });
+  for (const client of tabs) client.send({ type: "hello", version: 2 });
   for (const client of tabs) {
     const init = await client.next(() => true);
     assert.equal(init.type, "init");
@@ -364,7 +460,7 @@ test("an idle limits check uses the profile environment and shares the result wi
     assert.deepEqual(seen, new Set(["12", "57"]));
   }
   const reloaded = await connect();
-  reloaded.send({ type: "hello" });
+  reloaded.send({ type: "hello", version: 2 });
   const init = await reloaded.next(() => true);
   assert.equal(init.type, "init");
   assert.deepEqual(init.profiles.map((profile) => profile.limits?.hourly?.usedPercent), [12, 57, undefined]);
@@ -381,7 +477,7 @@ test("limits reach other clients and reconnects only for the reporting profile",
   const client = await connect();
   const observer = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "hello" });
+  sendPrompt(client, chatId, "hello");
   const message = await observer.next((message) => message.type === "limits");
   assert.equal(message.type, "limits");
   assert.equal(message.profileId, fakeAgent.id);
@@ -389,7 +485,7 @@ test("limits reach other clients and reconnects only for the reporting profile",
   assert.equal(message.limits.weekly?.usedPercent, 50);
   await client.eventsUntilTurnEnd(chatId);
   const reloaded = await connect();
-  reloaded.send({ type: "hello" });
+  reloaded.send({ type: "hello", version: 2 });
   const init = await reloaded.next((message) => message.type === "init");
   assert.equal(init.type, "init");
   const latest = init.profiles[0]?.limits;
@@ -402,7 +498,7 @@ test("limits reach other clients and reconnects only for the reporting profile",
 test("runs a turn, streams its events and keeps the history", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "hello" });
+  sendPrompt(client, chatId, "hello");
 
   const events = await client.eventsUntilTurnEnd(chatId);
   assert.deepEqual(
@@ -431,7 +527,7 @@ test("runs a turn, streams its events and keeps the history", async () => {
 test("marks the chat running during a turn and idle after it", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "hello" });
+  sendPrompt(client, chatId, "hello");
   const running = await client.next((message) => message.type === "chat");
   assert.equal(running.type === "chat" && running.chat.status, "running");
   await client.nextEvent(({ type }) => type === "turn-end");
@@ -443,7 +539,7 @@ test("sends an agent's status live but does not store it", async () => {
   await restart({ profiles: [{ ...fakeAgent, agent: "codex" }] });
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "retry" });
+  sendPrompt(client, chatId, "retry");
   const events = await client.eventsUntilTurnEnd(chatId);
   assert.deepEqual(
     events.map((event) => (event.type === "status" ? event.message : event.type)),
@@ -458,9 +554,9 @@ test("sends an agent's status live but does not store it", async () => {
 test("resumes the agent session on the next turn", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "first" });
+  sendPrompt(client, chatId, "first");
   await client.nextEvent(({ type }) => type === "turn-end");
-  client.send({ type: "send", chatId, prompt: "second" });
+  sendPrompt(client, chatId, "second");
   await client.nextEvent(({ type }) => type === "turn-end");
 
   const [first, second] = loggedArgs();
@@ -473,16 +569,16 @@ test("resumes the agent session on the next turn", async () => {
 test("starts a new session after the agent lost the old one, and says so", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "hello" });
+  sendPrompt(client, chatId, "hello");
   await client.eventsUntilTurnEnd(chatId);
-  client.send({ type: "send", chatId, prompt: "forgotten" });
+  sendPrompt(client, chatId, "forgotten");
   const events = await client.eventsUntilTurnEnd(chatId);
   const errors = events.flatMap((event) => (event.type === "error" ? event.message : []));
   assert.equal(errors.length, 2);
   assert.match(errors[1] ?? "", /no longer has this conversation/);
   assert.equal(store.getChat(chatId)?.sessionId, undefined);
 
-  client.send({ type: "send", chatId, prompt: "hello again" });
+  sendPrompt(client, chatId, "hello again");
   await client.eventsUntilTurnEnd(chatId);
   assert.deepEqual(
     loggedArgs().map((args) => args.includes("--resume")),
@@ -495,7 +591,7 @@ test("keeps the session when a follow-up turn fails for another reason", async (
   const client = await connect();
   const chatId = await createChat(client);
   for (const prompt of ["hello", "crash"]) {
-    client.send({ type: "send", chatId, prompt });
+    sendPrompt(client, chatId, prompt);
     await client.eventsUntilTurnEnd(chatId);
   }
   assert.equal(store.getChat(chatId)?.sessionId, fixtureSession);
@@ -504,10 +600,10 @@ test("keeps the session when a follow-up turn fails for another reason", async (
 test("stops a running turn and rejects a second send meanwhile", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "wait" });
+  sendPrompt(client, chatId, "wait");
   await client.nextEvent(({ type }) => type === "session");
 
-  client.send({ type: "send", chatId, prompt: "again" });
+  sendPrompt(client, chatId, "again");
   const rejected = await errorFor(client);
   assert.equal(rejected.type === "error" && rejected.chatId, chatId);
   assert.match(rejected.type === "error" ? rejected.message : "", /already running/);
@@ -523,10 +619,92 @@ test("stops a running turn and rejects a second send meanwhile", async () => {
   assert.equal(loggedArgs().length, 1);
 });
 
+test("a prompt from a second tab is rejected with its own id while the first tab's turn runs, and can be retried", async () => {
+  const [first, second] = [await connect(), await connect()];
+  const chatId = await createChat(first);
+  sendPrompt(first, chatId, "wait", "from-first");
+  sendPrompt(second, chatId, "hello", "from-second");
+  const rejected = await errorFor(second);
+  assert.equal(rejected.type === "error" && rejected.requestId, "from-second");
+  assert.equal(rejected.type === "error" && rejected.chatId, chatId);
+  assert.deepEqual(promptIds(store.listEvents(chatId)), ["from-first"]);
+
+  first.send({ type: "stop", chatId });
+  await second.nextEvent(({ type }) => type === "turn-end");
+  sendPrompt(second, chatId, "hello", "from-second");
+  await second.eventsUntilTurnEnd(chatId);
+  assert.deepEqual(promptIds(store.listEvents(chatId)), ["from-first", "from-second"]);
+});
+
+test("a prompt cut off by a disconnect is not in the history and runs once when sent again", async () => {
+  const chatId = await createChat(await connect());
+  const prompt = "hello ".repeat(30);
+  await disconnectWhileSending({ type: "send", requestId: "cut-off", chatId, prompt });
+
+  const reconnected = await connect();
+  assert.deepEqual(await history(reconnected, chatId), []);
+  sendPrompt(reconnected, chatId, prompt, "cut-off");
+  await reconnected.eventsUntilTurnEnd(chatId);
+  assert.deepEqual(promptIds(store.listEvents(chatId)), ["cut-off"]);
+  assert.equal(loggedArgs().length, 1);
+});
+
+test("a prompt accepted before a disconnect is in the history and never runs again, also after a restart", async () => {
+  const observer = await connect();
+  const sender = await connect();
+  const chatId = await createChat(observer);
+  sendPrompt(sender, chatId, "wait", "accepted");
+  await observer.nextEvent(({ type }) => type === "session");
+  sender.close();
+
+  const reconnected = await connect();
+  assert.deepEqual(promptIds(await history(reconnected, chatId)), ["accepted"]);
+  sendPrompt(reconnected, chatId, "wait", "accepted");
+  const whileRunning = await reconnected.next(({ type }) => type === "history" || type === "error");
+  assert.deepEqual(whileRunning.type === "history" && promptIds(whileRunning.events), ["accepted"]);
+
+  await server.close();
+  store.close();
+  store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
+  server = await start();
+  const afterRestart = await connect();
+  sendPrompt(afterRestart, chatId, "wait", "accepted");
+  const answer = await afterRestart.next(() => true);
+  assert.deepEqual(answer, { type: "history", chatId, events: store.listEvents(chatId) });
+  assert.deepEqual(promptIds(store.listEvents(chatId)), ["accepted"]);
+  assert.equal(loggedArgs().length, 1);
+});
+
+test("two prompts with the same text and different ids both run", async () => {
+  const client = await connect();
+  const chatId = await createChat(client);
+  for (const requestId of ["one", "two"]) {
+    sendPrompt(client, chatId, "hello", requestId);
+    await client.eventsUntilTurnEnd(chatId);
+  }
+  assert.deepEqual(promptIds(store.listEvents(chatId)), ["one", "two"]);
+  assert.deepEqual(loggedArgs().map((args) => args.at(-1)), ["hello", "hello"]);
+});
+
+test("a prompt that could not be saved is rejected with its id and starts no agent", async () => {
+  const failingStore: Store = {
+    ...store,
+    beginTurn: () => {
+      throw new Error("disk full");
+    },
+  };
+  await restart({ store: failingStore });
+  const client = await connect();
+  const chatId = await createChat(client);
+  sendPrompt(client, chatId, "hello", "unsaved");
+  assert.deepEqual(await errorFor(client), { type: "error", message: "disk full", chatId, requestId: "unsaved" });
+  assert.equal(existsSync(argsLog), false);
+});
+
 test("stopping a turn while its first line is half written adds no error", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "half a line" });
+  sendPrompt(client, chatId, "half a line");
   await client.nextEvent(({ type }) => type === "user");
   const deadline = Date.now() + waitLimitMs;
   while (!existsSync(argsLog) || loggedArgs().at(-1)?.[0] !== "written") {
@@ -544,7 +722,7 @@ test("stopping a turn while its first line is half written adds no error", async
 test("fails the turn with a readable message when the profile's binary is missing", async () => {
   const client = await connect();
   const chatId = await createChat(client, missingAgent.id);
-  client.send({ type: "send", chatId, prompt: "hello" });
+  sendPrompt(client, chatId, "hello");
   const events = await client.eventsUntilTurnEnd(chatId);
   assert.deepEqual(
     events.map(({ type }) => type),
@@ -560,7 +738,7 @@ test("fails the turn with a readable message when the profile's binary is missin
 test("fails the turn with the exit code and stderr when the agent exits with an error", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "crash" });
+  sendPrompt(client, chatId, "crash");
   const end = await client.nextEvent(({ type }) => type === "turn-end");
   assert.deepEqual(
     { reason: end.type === "turn-end" && end.reason, exitCode: end.type === "turn-end" && end.exitCode },
@@ -601,7 +779,7 @@ test("leaves out stderr lines that the adapter knows never explain a failure", a
 test("shows an error in place of an output line that is too long to read", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "huge reply" });
+  sendPrompt(client, chatId, "huge reply");
   const events = await client.eventsUntilTurnEnd(chatId);
   assert.deepEqual(
     events.map(({ type }) => type),
@@ -615,7 +793,7 @@ test("shows an error in place of an output line that is too long to read", async
 test("stops running agents when the server closes", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  client.send({ type: "send", chatId, prompt: "wait" });
+  sendPrompt(client, chatId, "wait");
   await client.nextEvent(({ type }) => type === "session");
   await server.close();
   const end = store.listEvents(chatId).at(-1);
@@ -658,7 +836,7 @@ test("carries messages larger than 64 KiB both ways", async () => {
   const client = await connect();
   const chatId = await createChat(client);
   const prompt = "x".repeat(70_000);
-  client.send({ type: "send", chatId, prompt });
+  sendPrompt(client, chatId, prompt);
   const user = await client.nextEvent(({ type }) => type === "user");
   assert.equal(user.type === "user" && user.prompt, prompt);
   await client.nextEvent(({ type }) => type === "turn-end");
@@ -737,6 +915,34 @@ test("fails the turn when the parser throws at the end of the output", async () 
   assert.ok(events.some(({ type }) => type === "text"));
 });
 
+test("tool-call inputs reach the page the same live and in the history", async () => {
+  await restart({ profiles: [{ ...fakeAgent, agent: "tool-calls" }] });
+  const client = await connect();
+  const chatId = await createChat(client);
+  sendPrompt(client, chatId, "hello");
+  const events = await client.eventsUntilTurnEnd(chatId);
+  assert.deepEqual(
+    events.slice(1, -1).map(({ chatId, seq, timestamp, ...body }) => body),
+    toolCalls,
+  );
+  assert.deepEqual(await history(client, chatId), events);
+});
+
+test("a tool-call input that cannot be saved fails the turn, stops the agent and leaves the chat usable", async () => {
+  await restart({
+    profiles: ["push", "flush"].map((part) => ({ ...fakeAgent, id: part, agent: `unsupported-${part}` })),
+  });
+  for (const [part, prompt] of [["push", "wait"], ["flush", "hello"]] as const) {
+    const events = await expectFailedTurn(part, prompt, /internal error: The input of the tool call "Tool" cannot be saved/);
+    assert.deepEqual(events.map(({ type }) => type), ["user", "turn-end"]);
+    const chatId = events[0]!.chatId;
+    const client = await connect();
+    assert.deepEqual(await history(client, chatId), events);
+    sendPrompt(client, chatId, prompt);
+    assert.equal((await client.eventsUntilTurnEnd(chatId)).length, 2);
+  }
+});
+
 test("fails the turn when the adapter cannot create a parser", async () => {
   await restart({ profiles: [brokenProfile("createParser")] });
   const events = await expectFailedTurn("broken-createParser", "hello", /^createParser failed$/);
@@ -750,9 +956,8 @@ test("fails the turn when the adapter cannot create a parser", async () => {
 test("fails the turn and stops the agent when saving an event fails", async () => {
   const failingStore: Store = {
     ...store,
-    appendEvent: (chatId, body) => {
-      if (body.type === "session") throw new Error("disk full");
-      return store.appendEvent(chatId, body);
+    saveSession: () => {
+      throw new Error("disk full");
     },
   };
   await restart({ store: failingStore });
@@ -774,7 +979,7 @@ test("refuses the install folder and symlinks into protected folders", async () 
 test("refuses to send in a chat whose working folder is protected", async () => {
   const client = await connect();
   const chat = store.createChat({ profileId: fakeAgent.id, workingFolder: appDataFolder });
-  client.send({ type: "send", chatId: chat.id, prompt: "hello" });
+  sendPrompt(client, chat.id, "hello");
   const message = await errorFor(client);
   assert.equal(message.type === "error" && message.chatId, chat.id);
   assert.match(message.type === "error" ? message.message : "", /app-data folder/);
@@ -787,4 +992,178 @@ test("answers 500 when a web app file cannot be read", { skip: process.getuid?.(
   writeFileSync(locked, "export {};");
   chmodSync(locked, 0o000);
   assert.equal((await httpGet("/locked.js")).statusCode, 500);
+});
+
+const mebibyte = 1024 * 1024;
+const pageByteLimit = mebibyte;
+
+function countingReads(counts: { events: number }): Store {
+  return {
+    ...store,
+    listEvents(chatId) {
+      const events = store.listEvents(chatId);
+      counts.events += events.length;
+      return events;
+    },
+    listEventPage(...args) {
+      const page = store.listEventPage(...args);
+      counts.events += page.events.length;
+      return page;
+    },
+  };
+}
+
+async function seedTexts(count: number, text: string): Promise<string> {
+  const dbPath = join(appDataFolder, "urakle.sqlite");
+  const chatId = store.createChat({ profileId: fakeAgent.id, workingFolder: workFolder }).id;
+  await server.close();
+  store.close();
+  const db = new DatabaseSync(dbPath);
+  try {
+    const insert = db.prepare("INSERT INTO events (chat_id, seq, timestamp, type, body) VALUES (?, ?, ?, 'text', ?)");
+    db.exec("BEGIN");
+    for (let seq = 1; seq <= count; seq++) insert.run(chatId, seq, seq, JSON.stringify({ type: "text", text }));
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+  store = openSqliteStore(dbPath);
+  server = await start();
+  return chatId;
+}
+
+function serverMessages(socket: Socket): () => ServerMessage[] {
+  let received = Buffer.alloc(0);
+  const messages: ServerMessage[] = [];
+  socket.on("data", (chunk: Buffer) => {
+    received = Buffer.concat([received, chunk]);
+    for (;;) {
+      const shortLength = received[1];
+      if (shortLength === undefined) return;
+      const headerSize = shortLength === 127 ? 10 : shortLength === 126 ? 4 : 2;
+      if (received.length < headerSize) return;
+      const length =
+        shortLength === 127 ? Number(received.readBigUInt64BE(2)) : shortLength === 126 ? received.readUInt16BE(2) : shortLength;
+      if (received.length < headerSize + length) return;
+      messages.push(JSON.parse(received.subarray(headerSize, headerSize + length).toString("utf8")) as ServerMessage);
+      received = received.subarray(headerSize + length);
+    }
+  });
+  return () => messages;
+}
+
+function connectWithoutReading(): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({
+      host: "127.0.0.1",
+      port: server.port,
+      path: webSocketPath,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version": "13",
+      },
+    });
+    outgoing.on("upgrade", (_response, socket) => resolve(socket));
+    outgoing.on("error", reject);
+    outgoing.end();
+  });
+}
+
+function maskedFrame(message: ClientMessage): Buffer {
+  const payload = Buffer.from(JSON.stringify(message));
+  return Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), Buffer.alloc(4), payload]);
+}
+
+test("a large history is sent in pages of bounded size, with other work running between them", async (context) => {
+  const chatId = await seedTexts(10_000, "x".repeat(1024));
+
+  let started = performance.now();
+  const fullText = JSON.stringify({ type: "history", chatId, events: store.listEvents(chatId) });
+  const fullMs = performance.now() - started;
+  let longestPageMs = 0;
+  for (let page = { lastSeq: 0, more: true }; page.more; ) {
+    started = performance.now();
+    const read = store.listEventPage(chatId, page.lastSeq, { maxEvents: 1000, maxBytes: pageByteLimit });
+    JSON.stringify({ type: "history", chatId, events: read.events, more: true });
+    longestPageMs = Math.max(longestPageMs, performance.now() - started);
+    page = read;
+  }
+
+  const socket = new WebSocket(`ws://127.0.0.1:${server.port}${webSocketPath}`);
+  await new Promise((resolve) => socket.addEventListener("open", resolve, { once: true }));
+  const frameSizes: number[] = [];
+  const events: ChatEvent[] = [];
+  let ticksDuringReplay = 0;
+  let longestBlockMs = 0;
+  let lastTick = performance.now();
+  const ticker = setInterval(() => {
+    const now = performance.now();
+    longestBlockMs = Math.max(longestBlockMs, now - lastTick);
+    lastTick = now;
+    if (frameSizes.length > 0) ticksDuringReplay++;
+  }, 1);
+  started = performance.now();
+  const replayed = new Promise<void>((resolve) => {
+    socket.addEventListener("message", ({ data }) => {
+      const text = String(data);
+      const message = JSON.parse(text) as ServerMessage;
+      if (message.type !== "history") return;
+      frameSizes.push(Buffer.byteLength(text));
+      events.push(...message.events);
+      if (!message.more) resolve();
+    });
+  });
+  socket.send(JSON.stringify({ type: "open-chat", chatId } satisfies ClientMessage));
+  await replayed;
+  const replayMs = performance.now() - started;
+  clearInterval(ticker);
+  socket.close();
+
+  context.diagnostic(
+    `full read and serialize: ${fullMs.toFixed(1)} ms for ${Buffer.byteLength(fullText)} bytes; ` +
+      `longest page read and serialize: ${longestPageMs.toFixed(1)} ms; replay over the socket: ${replayMs.toFixed(0)} ms ` +
+      `in ${frameSizes.length} frames of at most ${Math.max(...frameSizes)} bytes; ` +
+      `longest event-loop block during replay (server and test client): ${longestBlockMs.toFixed(1)} ms`,
+  );
+  assert.ok(frameSizes.length >= 10, String(frameSizes.length));
+  assert.ok(Math.max(...frameSizes) < pageByteLimit * 1.25, String(Math.max(...frameSizes)));
+  assert.ok(ticksDuringReplay > 0);
+  assert.deepEqual(events, store.listEvents(chatId));
+});
+
+test("a page that does not read holds back its history, while another chat streams and stops, then gets all of it in order", async (context) => {
+  const bigChatId = await seedTexts(600, "y".repeat(100 * 1024));
+  const reads = { events: 0 };
+  await restart({ store: countingReads(reads) });
+
+  const slow = await connectWithoutReading();
+  slow.write(maskedFrame({ type: "open-chat", chatId: bigChatId }));
+  await delay(300);
+  const readWhileStalled = reads.events;
+
+  const client = await connect();
+  const chatId = await createChat(client);
+  sendPrompt(client, chatId, "wait");
+  await client.nextEvent(({ type }) => type === "session");
+  const stopped = performance.now();
+  client.send({ type: "stop", chatId });
+  const end = await client.nextEvent(({ type }) => type === "turn-end");
+  const stopMs = performance.now() - stopped;
+  assert.equal(end.type === "turn-end" && end.reason, "stopped");
+  context.diagnostic(`events read while the page did not read: ${readWhileStalled} of 600; stop took ${stopMs.toFixed(0)} ms`);
+  assert.ok(readWhileStalled < 300, `${readWhileStalled} of 600 events read while the page did not read`);
+  assert.equal(reads.events, readWhileStalled);
+
+  const messages = serverMessages(slow);
+  const deadline = Date.now() + waitLimitMs;
+  const isLastPage = (message: ServerMessage) => message.type === "history" && !message.more;
+  while (!messages().some(isLastPage) && Date.now() < deadline) await delay(20);
+  slow.destroy();
+  const pages = messages().filter((message) => message.type === "history");
+  const seqs = pages.flatMap((message) => (message.type === "history" ? message.events.map(({ seq }) => seq) : []));
+  assert.deepEqual(seqs, Array.from({ length: 600 }, (_, index) => index + 1));
+  assert.ok(pages.length > 1);
+  assert.ok(stopMs < 5_000, `${stopMs} ms`);
 });
