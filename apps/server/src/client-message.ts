@@ -1,0 +1,47 @@
+import type { ClientMessage } from "@urakle/protocol";
+
+type Fields = Record<string, unknown>;
+
+export function parseClientMessage(text: string): ClientMessage | undefined {
+  const value = parseJson(text);
+  if (!isObject(value)) return undefined;
+  switch (value.type) {
+    case "hello":
+    case "list-chats":
+      return { type: value.type };
+    case "create-chat":
+      return isString(value.requestId) && isString(value.profileId) && isString(value.workingFolder)
+        ? {
+            type: value.type,
+            requestId: value.requestId,
+            profileId: value.profileId,
+            workingFolder: value.workingFolder,
+          }
+        : undefined;
+    case "open-chat":
+    case "stop":
+      return isString(value.chatId) ? { type: value.type, chatId: value.chatId } : undefined;
+    case "send":
+      return isString(value.chatId) && isString(value.prompt)
+        ? { type: value.type, chatId: value.chatId, prompt: value.prompt }
+        : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function isObject(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}

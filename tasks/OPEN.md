@@ -1,0 +1,56 @@
+# Open issues
+
+Leftovers from finished tasks. Add new ones when a task closes; remove an item when it is fixed or decided.
+The number in brackets is the task that found it.
+
+## Bugs and gaps
+None.
+
+## Known limits
+- [04] Windows is not supported yet. It needs a process-tree kill in `runner`, a browser opener in `apps/server/src/open-browser.ts`, and a `start` script without `exec`.
+- [04] Stop and server shutdown miss a process that moved into its own process group if the process that started it has already exited (e.g. the agent itself ended first): nothing links it to the agent any more.
+- [04] An output line over 32 Mi characters is left out; the chat shows an error in its place.
+- [04] If the server and its watchdog are both force-killed, running agents are left behind.
+- [04] Secrets are masked only in the stderr of a failed turn, by variable name and common token formats, so an unusual one can be missed. Replies, tool output and errors the agent reports itself are shown and stored as they are.
+- [06] If the server is force-killed during startup while an agent hangs on its version check, that process keeps running; the watchdog covers only turns.
+- [06] Why a configured profile is not offered is printed only in the terminal, not shown in the browser.
+- [07, 12, 13] Retries are shown live, but agy's status cannot say what is wrong. A status stays until the agent shows something new, so it can still be there while the agent is already thinking again. A page loaded during a turn shows a status only when the next one arrives.
+- [04] After a turn, leftover processes are tracked by process group id; in theory an id could be reused, e.g. after a long suspend.
+- [04] On Linux in a container without an init process, Stop takes 7 seconds when the agent had started processes of its own, and each stopped one stays as a zombie until the server ends. With an init process (e.g. `docker run --init`) it is immediate. Server shutdown takes the same 7 seconds. Ten runner tests fail there: nine count zombies as running processes, one expects a normal process group.
+- [07] Thinking text and which sub-agent did what are not shown; the protocol has no events for them.
+- [07] Claude's docs say it can stay open after its reply while background work runs, so a chat can stay "running" after the answer.
+- [07, 10] Text in progress is lost if a Claude turn is stopped and the page refreshed. A page loaded mid-turn shows such text only once complete.
+- [08] `node:sqlite` prints an experimental warning on Node 22.
+- [08] An `undefined` value nested inside a tool call's input is lost when saved. Not expected in practice.
+- [09] Config and installed agents are read once at startup; changes need a restart.
+- [12] A patch that Codex rejects before applying is not shown (see `packages/adapters/fixtures/VERSIONS.md`).
+- [12] Codex warnings are not shown; the protocol has no event for them.
+- [12] Codex tool call ids are unique only within a turn. Nothing uses them yet; pairing calls with results must be done per turn.
+- [12] If an agent's output format changes, the "did not understand" error comes only when the turn shows nothing at all. If tool calls are still shown but the reply text is not understood, the reply is missing without an error (all three agents).
+- [12] The same change in Claude's output is also missed if its `init` message changes too while another known message, such as `rate_limit_event`, stays the same.
+- [12, 13] Codex and agy report little about sub-agents: Codex that one was started and waited for, agy only its start.
+- [13] agy reports only the path for file writes and edits, not the change.
+- [13] A slash command that agy answers with nothing leaves a blank completed turn.
+
+## Not tested
+- [01, 04] On Linux (Debian 13, arm64, Node 22.18) the checks, the server, Stop, server shutdown and the watchdog work, but only with a stand-in agent: no real agent CLI was run there, nor was opening a desktop browser tried.
+- [07] Hiding a text that Claude replaced (`supersedes`) was tested with lines written from Claude's own field description, because the case could not be captured. An error that Claude replaces stays visible.
+
+## Choices to confirm
+- [02] A separate `@urakle/type` package for all types was asked for before task 01 but never settled; `@urakle/protocol` holds the shared types today.
+- [02] The browser receives only each profile's id, label and agent.
+- [03] A profile's `binaryPath` must be a full path or start with `~/`. Unknown config fields are errors, so an older urakle rejects a config with newer fields.
+- [09] Default port 4317, listening on `127.0.0.1` only; chat updates go to every connected page.
+- [13] Chat messages can reach agy commands that may change the user's agy setup (`/config`, `/plugin`, `/model`, `/permissions`). None were run.
+
+## Suggestions
+- [01] Clean `dist` before builds, because old files stay there; pin the pnpm version in `package.json`.
+- [02] Add created/updated times to `Chat`, to sort the sidebar by recent activity.
+- [03] Add "Config file" to `GLOSSARY.md`.
+- [04] Add a test for output that arrives right at the runner's drain time limit; removing that detail in `run.ts` fails no test.
+- [06] The detect tests use `/bin/sleep`, which some systems (e.g. NixOS) do not have.
+- [08] Use SQLite's WAL mode; export an `isStoredEventBody` helper.
+- [09] Set the chat title from the first prompt; chats are now named after their folder.
+- [09] Hide profiles whose agent has no adapter.
+- [10] Share the WebSocket path `/ws` as one constant in `@urakle/protocol`; server and web each define it.
+- [11] Open the browser from `pnpm dev` too; mention in the README that `pnpm link --global` may first need `pnpm setup`.

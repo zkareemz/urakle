@@ -1,0 +1,34 @@
+import type { AgentAdapter } from "./adapter.ts";
+import { createCodexParser } from "./codex-parser.ts";
+import { isUsableSessionId } from "./session-id.ts";
+
+const binaryName = "codex";
+const jsonOutputArg = "--json";
+const skipChecksArgs = ["--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"];
+const readFromStdinPrompt = "-";
+
+export const codexAdapter: AgentAdapter = {
+  kind: "codex",
+  capabilities: { resume: true, liveTokens: false, skipPermissions: true },
+  irrelevantStderrLines: [/^Reading additional input from stdin\b/],
+  buildCommand({ profile, prompt, sessionId }) {
+    const extraArgsEndedByOwnFlag = [...(profile.extraArgs ?? []), jsonOutputArg];
+    const turnArgs = sessionId === undefined ? skipChecksArgs : ["resume", ...skipChecksArgs, resumableId(sessionId)];
+    return {
+      command: profile.binaryPath ?? binaryName,
+      args: ["exec", ...extraArgsEndedByOwnFlag, ...turnArgs, "--", literalPrompt(prompt)],
+      env: { ...profile.env },
+    };
+  },
+  createParser: createCodexParser,
+  isSessionNotFound: (failureText, sessionId) => failureText.includes(`no rollout found for thread id ${sessionId}`),
+};
+
+function resumableId(sessionId: string): string {
+  if (!isUsableSessionId(sessionId)) throw new Error(`Cannot resume Codex: invalid session id "${sessionId}"`);
+  return sessionId;
+}
+
+function literalPrompt(prompt: string): string {
+  return prompt === readFromStdinPrompt ? ` ${prompt}` : prompt;
+}

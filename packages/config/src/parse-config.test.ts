@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { inspect } from "node:util";
+import { test } from "node:test";
+import { ConfigError } from "./index.ts";
+import { parseConfig } from "./parse-config.ts";
+
+const linuxSource = {
+  configPath: "/data/urakle/config.json",
+  system: { platform: "linux", env: {}, homeFolder: "/home/tester" },
+} as const;
+
+const windowsSource = {
+  configPath: "D:\\urakle\\config.json",
+  system: { platform: "win32", env: {}, homeFolder: "C:\\Users\\tester" },
+} as const;
+
+const validProfile = { id: "work", label: "Work", agent: "some-agent" };
+
+function errorFrom(text: string): ConfigError {
+  try {
+    parseConfig(text, linuxSource);
+  } catch (error) {
+    assert.ok(error instanceof ConfigError);
+    return error;
+  }
+  assert.fail("expected parseConfig to throw");
+}
+
+test("reads every field", () => {
+  const config = {
+    profiles: [
+      { ...validProfile, binaryPath: "/opt/agent", env: { TOKEN: "abc", EMPTY: "" }, extraArgs: ["--flag", ""] },
+      { ...validProfile, id: "home" },
+    ],
+    defaultWorkingFolder: "/work",
+    port: 4000,
+  };
+  assert.deepEqual(parseConfig(JSON.stringify(config), linuxSource), config);
+});
+
+test("every field is optional", () => {
+  assert.deepEqual(parseConfig("{}", linuxSource), { profiles: [] });
+});
+
+test("expands a leading ~ in env values, binaryPath and defaultWorkingFolder", () => {
+  const text = JSON.stringify({
+    profiles: [{ ...validProfile, binaryPath: "~/bin/agent", env: { DIR: "~/.agent-work", HOME_DIR: "~" } }],
+    defaultWorkingFolder: "~/code",
+  });
+  const onLinux = parseConfig(text, linuxSource);
+  assert.equal(onLinux.profiles[0]?.binaryPath, "/home/tester/bin/agent");
+  assert.deepEqual(onLinux.profiles[0]?.env, { DIR: "/home/tester/.agent-work", HOME_DIR: "/home/tester" });
+  assert.equal(onLinux.defaultWorkingFolder, "/home/tester/code");
+
+  const onWindows = parseConfig(text, windowsSource);
+  assert.equal(onWindows.profiles[0]?.binaryPath, "C:\\Users\\tester\\bin/agent");
+  assert.deepEqual(onWindows.profiles[0]?.env, {
+    DIR: "C:\\Users\\tester\\.agent-work",
+    HOME_DIR: "C:\\Users\\tester",
+  });
+  assert.equal(onWindows.defaultWorkingFolder, "C:\\Users\\tester\\code");
+});
+
+test("expands ~\\ only on Windows", () => {
+  const text = JSON.stringify({ profiles: [{ ...validProfile, env: { DIR: "~\\work" } }] });
+  assert.equal(parseConfig(text, windowsSource).profiles[0]?.env?.DIR, "C:\\Users\\tester\\work");
+  assert.equal(parseConfig(text, linuxSource).profiles[0]?.env?.DIR, "~\\work");
+});
+
+test("leaves any other ~ and all extraArgs untouched", () => {
+  const profile = { ...validProfile, env: { A: "~other/x", B: "/a/~/b", C: "$HOME/x" }, extraArgs: ["~/x", "~"] };
+  assert.deepEqual(parseConfig(JSON.stringify({ profiles: [profile] }), linuxSource).profiles, [profile]);
+});
+
+test("changes only the leading ~/ of a value", () => {
+  const env = { LIST: "~/a:https://h/x", PARENT: "~/a/../b", SLASHES: "~/a//b/" };
+  const text = JSON.stringify({ profiles: [{ ...validProfile, env }] });
+  assert.deepEqual(parseConfig(text, linuxSource).profiles[0]?.env, {
+    LIST: "/home/tester/a:https://h/x",
+    PARENT: "/home/tester/a/../b",
+    SLASHES: "/home/tester/a//b/",
+  });
+  const rootHome = { ...linuxSource, system: { ...linuxSource.system, homeFolder: "/" } };
+  assert.equal(parseConfig(text, rootHome).profiles[0]?.env?.PARENT, "/a/../b");
+});
+
+test("~ without a usable home folder names the field, not its value", () => {
+  const text = JSON.stringify({ profiles: [{ ...validProfile, env: { DIR: "~/secret-value" } }] });
+  for (const homeFolder of [undefined, "", "home/tester"]) {
+    const source = { ...linuxSource, system: { ...linuxSource.system, homeFolder } };
+    assert.throws(() => parseConfig(text, source), {
+      name: "ConfigError",
+      message:
+        "Invalid config in /data/urakle/config.json: profiles[0].env.DIR starts with ~, but the home folder (HOME) is missing or not an absolute path. Fix it or write the full path",
+    });
+    assert.deepEqual(parseConfig('{"defaultWorkingFolder":"/work"}', source).defaultWorkingFolder, "/work");
+  }
+});
+
+test("ignores one leading byte order mark", () => {
+  assert.deepEqual(parseConfig('\uFEFF{"port":4000}', linuxSource), { profiles: [], port: 4000 });
+  assert.match(errorFrom('\uFEFF\uFEFF{"port":4000}').message, /the file is not valid JSON/);
+});
+
+test("accepts Windows absolute paths on Windows", () => {
+  const text = JSON.stringify({ defaultWorkingFolder: "D:\\code" });
+  assert.equal(parseConfig(text, windowsSource).defaultWorkingFolder, "D:\\code");
+});
+
+const invalidConfigs: [config: unknown, problem: string][] = [
+  [[], "the file must contain a JSON object"],
+  [null, "the file must contain a JSON object"],
+  [{ prot: 1 }, "prot is not a known field (expected one of: profiles, defaultWorkingFolder, port)"],
+  [{ port: "4000" }, "port must be a whole number from 1 to 65535"],
+  [{ port: 0 }, "port must be a whole number from 1 to 65535"],
+  [{ port: 65536 }, "port must be a whole number from 1 to 65535"],
+  [{ port: 80.5 }, "port must be a whole number from 1 to 65535"],
+  [{ port: null }, "port must be a whole number from 1 to 65535"],
+  [{ defaultWorkingFolder: 1 }, "defaultWorkingFolder must be a string"],
+  [{ defaultWorkingFolder: "" }, "defaultWorkingFolder must not be empty"],
+  [{ defaultWorkingFolder: "code" }, "defaultWorkingFolder must be an absolute path or start with ~/"],
+  [{ profiles: {} }, "profiles must be an array"],
+  [{ profiles: ["work"] }, "profiles[0] must be an object"],
+  [{ profiles: [validProfile, { ...validProfile, id: undefined }] }, "profiles[1].id is required"],
+  [{ profiles: [{ ...validProfile, label: " " }] }, "profiles[0].label must not be empty"],
+  [{ profiles: [{ ...validProfile, agent: 7 }] }, "profiles[0].agent must be a string"],
+  [{ profiles: [{ ...validProfile, binaryPath: "agent" }] }, "profiles[0].binaryPath must be an absolute path or start with ~/"],
+  [
+    { profiles: [{ ...validProfile, args: [] }] },
+    "profiles[0].args is not a known field (expected one of: id, label, agent, binaryPath, env, extraArgs)",
+  ],
+  [{ profiles: [{ ...validProfile, env: ["A=b"] }] }, "profiles[0].env must be an object"],
+  [{ profiles: [{ ...validProfile, env: { A: "b", LIMIT: 5 } }] }, "profiles[0].env.LIMIT must be a string"],
+  [{ profiles: [{ ...validProfile, extraArgs: "--flag" }] }, "profiles[0].extraArgs must be an array"],
+  [{ profiles: [{ ...validProfile, extraArgs: ["--n", 5] }] }, "profiles[0].extraArgs[1] must be a string"],
+  [
+    { profiles: [validProfile, { ...validProfile, id: "home" }, validProfile] },
+    "profiles[2].id must be unique, but profiles[0].id is the same",
+  ],
+];
+
+for (const [config, problem] of invalidConfigs) {
+  const text = JSON.stringify(config);
+  test(`rejects ${text}`, () => {
+    assert.equal(errorFrom(text).message, `Invalid config in /data/urakle/config.json: ${problem}`);
+  });
+}
+
+test("rejects malformed JSON with its location when known", () => {
+  assert.equal(
+    errorFrom('{\n  "port": 4000,\n}').message,
+    "Invalid config in /data/urakle/config.json: the file is not valid JSON (line 3 column 1)",
+  );
+  assert.match(errorFrom("").message, /the file is not valid JSON/);
+});
+
+test("errors never reveal env values", () => {
+  const malformed = '{"profiles":[{"env":{"KEY":"secret-value" "B":secret-value}}]}';
+  const unquoted = '{"KEY":secret-value}';
+  const wrongType = JSON.stringify({
+    profiles: [{ ...validProfile, env: { KEY: ["secret-value"], OTHER: "secret-value" } }],
+  });
+  for (const text of [malformed, unquoted, wrongType]) {
+    assert.doesNotMatch(inspect(errorFrom(text)), /secret/);
+  }
+});

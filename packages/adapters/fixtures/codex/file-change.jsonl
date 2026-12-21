@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000005"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll apply all three changes in one patch.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"file_change","changes":[{"path":"/home/user/project/b.txt","kind":"update"},{"path":"/home/user/project/c.txt","kind":"delete"},{"path":"/home/user/project/d.txt","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"file_change","changes":[{"path":"/home/user/project/b.txt","kind":"update"},{"path":"/home/user/project/c.txt","kind":"delete"},{"path":"/home/user/project/d.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"done","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":23000,"cached_input_tokens":20921,"cache_write_input_tokens":0,"output_tokens":77,"reasoning_output_tokens":0}}

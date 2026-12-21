@@ -1,0 +1,6 @@
+{"event":"init","conversation_id":"00000000-0000-4000-8000-000000000010","init":{"cwd":"/home/user/project","tools":["list_dir","run_command","view_file","write_to_file"],"permission_mode":"always-proceed"}}
+{"event":"step_update","step_update":{"conversation_id":"00000000-0000-4000-8000-000000000010","step_index":0,"state":"DONE","step_type":"user_input"}}
+{"event":"step_update","step_update":{"conversation_id":"00000000-0000-4000-8000-000000000010","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"For eighty"}}
+{"event":"step_update","step_update":{"conversation_id":"00000000-0000-4000-8000-000000000010","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"-three years, the granit"}}
+{"event":"step_update","step_update":{"conversation_id":"00000000-0000-4000-8000-000000000010","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"e spine of Marrow Point "}}
+{"event":"result","result":{"conversation_id":"00000000-0000-4000-8000-000000000010","status":"ERROR","response":"For eighty-three years, the granite spine of Marrow Point ","error":"interrupted","duration_seconds":3.462945,"num_turns":1,"usage":{"input_tokens":12058,"output_tokens":20,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":12078},"finished_reason":"interrupted"}}

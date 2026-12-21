@@ -13,6 +13,7 @@ Pure translation: builds the command and parses output. Does not spawn (that's `
 - Registry: `registerAdapter()`, `getAdapter(kind)`.
 - Claude adapter: skip-permissions flag, live tokens, `--resume <id>` on follow-ups, prompt safe when it starts with `-`.
 - Unknown or malformed lines are ignored without crashing.
+- If a turn produced output but none of it was recognized, `flush()` returns an `error` event saying the CLI's output format may have changed.
 
 ## Done when
 - Tests replay the Claude fixtures through `createParser()` and check the event list, including no duplicated final text.

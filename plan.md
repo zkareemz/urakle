@@ -58,5 +58,5 @@
 - Task breakdown and per-task checks live in `tasks/`.
 
 ## Risks
-- Each CLI's JSON shape differs and can change between versions; adapters check versions and fail clearly.
+- Each CLI's JSON shape differs and can change between versions; adapters report a clear error when they recognize nothing in a turn's output (no version checks).
 - Auto-approve lets agents edit and run anything in the chosen folder.

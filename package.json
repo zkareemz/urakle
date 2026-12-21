@@ -1,0 +1,23 @@
+{
+  "name": "urakle",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "urakle": "./apps/server/bin/urakle.js"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "node --conditions=development --test \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\"",
+    "dev": "node --conditions=development apps/server/src/dev.ts",
+    "start": "pnpm build && exec node apps/server/bin/urakle.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}

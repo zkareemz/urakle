@@ -1,0 +1,11 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000007"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll call `sample lookup` once and won’t retry.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"mcp_tool_call","server":"sample","tool":"lookup","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"sample","tool":"lookup","arguments":{},"result":null,"error":{"message":"tool call error: tool call failed for `sample/lookup`\n\nCaused by:\n    Mcp error: -32000: lookup is down"},"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"done","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":34636,"cached_input_tokens":32486,"cache_write_input_tokens":0,"output_tokens":68,"reasoning_output_tokens":0}}

@@ -1,0 +1,191 @@
+import type { AgentEventBody } from "@urakle/protocol";
+import type { AgentParser } from "./adapter.ts";
+import { claudeRetryMessage } from "./claude-retry.ts";
+import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
+import { createLineParser } from "./line-parser.ts";
+import { isUsableSessionId } from "./session-id.ts";
+import { toolOutputText } from "./tool-output.ts";
+
+const blockTypesNotShown = new Set<unknown>(["thinking", "redacted_thinking"]);
+
+export function createClaudeParser(): AgentParser {
+  const sentTexts = new Map<string, string | undefined>();
+  let sentSessionId: string | undefined;
+  let errorsAwaitingResult: string[] = [];
+  let hasTurnStarted = false;
+  let hasShownSomething = false;
+  let hasUnrecognizedReply = false;
+
+  const lineParser = createLineParser("Claude Code", (line) => {
+    const message = parseJsonObject(line);
+    switch (message?.type) {
+      case "system":
+        return readSystemMessage(message);
+      case "stream_event":
+        return readTextDelta(message);
+      case "assistant":
+        return isFromSubAgent(message) ? readToolCalls(message) : readAssistant(message);
+      case "user":
+        return contentBlocks(message).flatMap(readToolResult);
+      case "result":
+        return readResult(message);
+      case "rate_limit_event":
+        return [];
+      default:
+        if (message !== undefined && hasTurnStarted) hasUnrecognizedReply = true;
+        return undefined;
+    }
+  });
+
+  return {
+    push(line) {
+      const events = lineParser.push(line);
+      if (events.some(isVisible)) hasShownSomething = true;
+      return events;
+    },
+    flush(outcome) {
+      const events = lineParser.flush?.(outcome) ?? [];
+      return outcome?.stoppedByUser ? events : [...events, ...readMissingReply()];
+    },
+  };
+
+  function readMissingReply(): AgentEventBody[] {
+    if (hasShownSomething || !hasUnrecognizedReply) return [];
+    hasUnrecognizedReply = false;
+    const message = "urakle did not understand Claude Code's reply. Its output format may have changed.";
+    return [{ type: "error", message }];
+  }
+
+  function readSystemMessage(message: JsonObject): AgentEventBody[] {
+    if (message.subtype === "api_retry") return [{ type: "status", message: claudeRetryMessage(message) }];
+    return message.subtype === "init" ? readSession(message) : [];
+  }
+
+  function readSession({ session_id: sessionId }: JsonObject): AgentEventBody[] {
+    hasTurnStarted = true;
+    if (!isUsableSessionId(sessionId) || sessionId === sentSessionId) return [];
+    sentSessionId = sessionId;
+    return [{ type: "session", sessionId }];
+  }
+
+  function readAssistant(message: JsonObject): AgentEventBody[] {
+    const { error, uuid } = message;
+    if (!isContentRecognized(message)) hasUnrecognizedReply = true;
+    const replaced = readReplacedMessages(message);
+    if (!isNonEmptyString(error)) {
+      errorsAwaitingResult = [];
+      const messageId = isNonEmptyString(uuid) ? uuid : undefined;
+      return [...replaced, ...readBlocks(message, (text) => sendText(text, messageId))];
+    }
+    const events = [...replaced, ...readBlocks(message, sendAssistantError)];
+    const isDescribed = events.some(({ type }) => type === "error");
+    return isDescribed ? events : [...events, ...sendAssistantError(`Claude Code reported an error (${error})`)];
+  }
+
+  function readReplacedMessages({ supersedes }: JsonObject): AgentEventBody[] {
+    const messageIds = Array.isArray(supersedes) ? supersedes.filter(isNonEmptyString) : [];
+    if (messageIds.length === 0) return [];
+    for (const [text, messageId] of sentTexts) {
+      if (messageId !== undefined && messageIds.includes(messageId)) sentTexts.delete(text);
+    }
+    return [{ type: "text-replaced", messageIds }];
+  }
+
+  function readResult(message: JsonObject): AgentEventBody[] {
+    const reportedErrors = errorsAwaitingResult;
+    errorsAwaitingResult = [];
+    return isFailedResult(message) ? readFailure(message, reportedErrors) : readResultText(message, reportedErrors);
+  }
+
+  function readResultText({ result }: JsonObject, reportedErrors: string[]): AgentEventBody[] {
+    if (typeof result !== "string") hasUnrecognizedReply = true;
+    if (!isNonEmptyString(result) || sentTexts.has(result) || reportedErrors.includes(result)) return [];
+    return sendText(result);
+  }
+
+  function sendText(text: string, messageId?: string): AgentEventBody[] {
+    sentTexts.set(text, messageId);
+    return [messageId === undefined ? { type: "text", text } : { type: "text", text, messageId }];
+  }
+
+  function sendAssistantError(message: string): AgentEventBody[] {
+    errorsAwaitingResult.push(message);
+    return [{ type: "error", message }];
+  }
+}
+
+function isVisible({ type }: AgentEventBody): boolean {
+  return type === "text" || type === "tool-call" || type === "tool-result" || type === "error";
+}
+
+function isContentRecognized({ message }: JsonObject): boolean {
+  const content = isJsonObject(message) ? message.content : undefined;
+  return Array.isArray(content) && content.every((block) => isJsonObject(block) && isBlockRecognized(block));
+}
+
+function isBlockRecognized(block: JsonObject): boolean {
+  if (block.type === "text") return typeof block.text === "string";
+  if (block.type === "tool_use") return readToolCall(block).length > 0;
+  return blockTypesNotShown.has(block.type);
+}
+
+function readFailure(message: JsonObject, reportedErrors: string[]): AgentEventBody[] {
+  const details = failureDetails(message);
+  const subtype = errorSubtype(message);
+  const newDetails = details.filter((detail) => !reportedErrors.includes(detail));
+  if (newDetails.length > 0) return [{ type: "error", message: newDetails.join("\n") }];
+  const isRepeated = reportedErrors.length > 0 && (details.length > 0 || subtype === undefined);
+  if (isRepeated) return [];
+  return [{ type: "error", message: `Claude Code ended the turn with an error (${subtype ?? "no details given"})` }];
+}
+
+function readBlocks(message: JsonObject, readText: (text: string) => AgentEventBody[]): AgentEventBody[] {
+  return contentBlocks(message).flatMap((block) => {
+    if (block.type === "tool_use") return readToolCall(block);
+    return block.type === "text" && isNonEmptyString(block.text) ? readText(block.text) : [];
+  });
+}
+
+function readToolCalls(message: JsonObject): AgentEventBody[] {
+  return readBlocks(message, () => []);
+}
+
+function readTextDelta(message: JsonObject): AgentEventBody[] {
+  const { event } = message;
+  if (isFromSubAgent(message) || !isJsonObject(event) || event.type !== "content_block_delta") return [];
+  const { delta } = event;
+  if (!isJsonObject(delta) || delta.type !== "text_delta" || !isNonEmptyString(delta.text)) return [];
+  return [{ type: "text-delta", text: delta.text }];
+}
+
+function readToolCall({ id: callId, name, input }: JsonObject): AgentEventBody[] {
+  if (!isNonEmptyString(callId) || !isNonEmptyString(name)) return [];
+  return [{ type: "tool-call", callId, name, input: input ?? {} }];
+}
+
+function readToolResult(block: JsonObject): AgentEventBody[] {
+  const { type, tool_use_id: callId, content, is_error: isError } = block;
+  if (type !== "tool_result" || !isNonEmptyString(callId)) return [];
+  return [{ type: "tool-result", callId, output: toolOutputText(content), isError: isError === true }];
+}
+
+function isFailedResult(message: JsonObject): boolean {
+  return message.is_error === true || errorSubtype(message) !== undefined;
+}
+
+function failureDetails({ result, errors }: JsonObject): string[] {
+  return [result, ...(Array.isArray(errors) ? errors : [])].filter(isNonEmptyString);
+}
+
+function errorSubtype({ subtype }: JsonObject): string | undefined {
+  return typeof subtype === "string" && subtype.startsWith("error") ? subtype : undefined;
+}
+
+function contentBlocks({ message }: JsonObject): JsonObject[] {
+  const content = isJsonObject(message) ? message.content : undefined;
+  return Array.isArray(content) ? content.filter(isJsonObject) : [];
+}
+
+function isFromSubAgent({ parent_tool_use_id: parentCallId }: JsonObject): boolean {
+  return isNonEmptyString(parentCallId);
+}

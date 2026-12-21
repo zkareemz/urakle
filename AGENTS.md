@@ -47,8 +47,9 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 - Fixtures and commits must not contain personal data (home paths, account ids, tokens, emails).
 - Do not add dependencies without a clear reason; prefer Node built-ins.
 
-## Commands (planned; update when task 01 lands)
+## Commands
 - `pnpm install`
-- `pnpm -r typecheck`
-- `pnpm test`
-- `pnpm dev` / `pnpm start`
+- `pnpm -r typecheck` (or `pnpm typecheck`)
+- `pnpm test`; one file: `node --conditions=development --test <file>`
+- `pnpm build`
+- `pnpm dev` (server from TypeScript sources + Vite dev server with hot reload) / `pnpm start` (build, then server, opens the browser; `--no-open` skips it)

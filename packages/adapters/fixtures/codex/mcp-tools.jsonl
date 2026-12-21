@@ -1,0 +1,13 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000006"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll call `lookup` first, then `broken` once.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"mcp_tool_call","server":"sample","tool":"lookup","arguments":{"word":"one"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"sample","tool":"lookup","arguments":{"word":"one"},"result":{"content":[{"type":"text","text":"found one"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"sample","tool":"broken","arguments":{"word":"two"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"sample","tool":"broken","arguments":{"word":"two"},"result":{"content":[{"type":"text","text":"it broke"}],"structured_content":null},"error":null,"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_5","type":"agent_message","text":"done","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":34847,"cached_input_tokens":32572,"cache_write_input_tokens":0,"output_tokens":93,"reasoning_output_tokens":0}}

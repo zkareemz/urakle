@@ -1,0 +1,25 @@
+{
+  "name": "@urakle/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "development": "./src/index.ts",
+    "default": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@urakle/adapters": "workspace:*",
+    "@urakle/config": "workspace:*",
+    "@urakle/detect": "workspace:*",
+    "@urakle/protocol": "workspace:*",
+    "@urakle/runner": "workspace:*",
+    "@urakle/store": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}

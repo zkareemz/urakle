@@ -5,19 +5,21 @@ Do them in order; each task lists what it depends on and when it counts as done.
 
 Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 
-- [ ] 01 — Workspace scaffold
-- [ ] 02 — `@urakle/protocol`
-- [ ] 03 — `@urakle/config`
-- [ ] 04 — `@urakle/runner`
-- [ ] 05 — Capture agent JSON samples (fixtures)
-- [ ] 06 — `@urakle/detect` + Claude detector
-- [ ] 07 — `@urakle/adapters` + Claude adapter
-- [ ] 08 — `@urakle/store`
-- [ ] 09 — Server app
-- [ ] 10 — Web app
-- [ ] 11 — `urakle` start command + end-to-end check with Claude (checkpoint)
-- [ ] 12 — Codex detector + adapter
-- [ ] 13 — agy detector + adapter
+- [x] 01 — Workspace scaffold
+- [x] 02 — `@urakle/protocol`
+- [x] 03 — `@urakle/config`
+- [x] 04 — `@urakle/runner`
+- [x] 05 — Capture agent JSON samples (fixtures)
+- [x] 06 — `@urakle/detect` + Claude detector
+- [x] 07 — `@urakle/adapters` + Claude adapter
+- [x] 08 — `@urakle/store`
+- [x] 09 — Server app
+- [x] 10 — Web app
+- [x] 11 — `urakle` start command + end-to-end check with Claude (checkpoint)
+- [x] 12 — Codex detector + adapter
+- [x] 13 — agy detector + adapter
+
+Leftovers from finished tasks are in [`OPEN.md`](OPEN.md).
 
 ## Rules for every task
 - Follow the "Product rules" in `../plan.md`: nothing specific to one user or machine in code.
