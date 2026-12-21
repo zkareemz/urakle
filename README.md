@@ -172,6 +172,7 @@ packages/
   adapters/    talks to each agent CLI
   store/       chat history (SQLite)
 scripts/       release tarball and Homebrew formula packager
+docs/          GitHub Pages site
 install.sh     macOS and Linux standalone installer
 install.ps1    Windows PowerShell standalone installer
 ```
