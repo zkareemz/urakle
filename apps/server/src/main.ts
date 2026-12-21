@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { appName } from "@urakle/config";
-import { openBrowser } from "./open-browser.ts";
-import { run } from "./run.ts";
 
 const usage = `Usage: ${appName} [--no-open] [--version] [--help]`;
 const manifestUrl = new URL("../../../package.json", import.meta.url);
@@ -15,6 +13,7 @@ if (action?.kind === "help") {
 } else if (action?.kind === "version") {
   console.log(readPackageVersion());
 } else if (action?.kind === "run") {
+  const [{ openBrowser }, { run }] = await Promise.all([import("./open-browser.ts"), import("./run.ts")]);
   await run(async (serverUrl) => {
     if (action.open) openBrowser(serverUrl);
     return undefined;
