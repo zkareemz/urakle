@@ -16,16 +16,40 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 
 - The server finds which agents are installed and lists them in the UI.
 - Each chat runs one agent in a working folder you choose. Replies, tool calls and results stream into the page live. Expand a tool to inspect its input and output.
+- In **New chat**, select **Choose folder** or **Change** to open the system folder picker on the computer running urakle. Cancelling keeps the current folder. If the picker is unavailable, enter an absolute path. On Linux the picker uses Zenity or KDialog.
+- The chat header shows the title, working folder, agent icon, model, effort, running status and server connection. The sidebar shows server uptime next to the Settings gear. Settings opens an empty page for now.
+- In **New chat**, choose a **Model** and **Effort** for the selected agent. The message box and conversation history show your choices. They apply to the entire chat, including follow-ups.
+- Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
+- Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. Stop ends the running turn.
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
+- To delete a chat, open it and select the trash icon in its header. Stop any running turn first. Confirm **Delete chat** to permanently remove the chat and its history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
+
+### Models and effort levels
+
+New chat preselects the model and effort defaults reported by the CLI. Changing the agent resets both fields. Changing the model resets effort to that model’s default. When a default is unknown, leave the field at its default setting to use the profile or CLI configuration. Fields without choices are disabled. You can still create a chat.
+
+The server checks the combination against the selected profile before creating the chat. Each explicit setting, including a preselected value, overrides the corresponding profile argument. Other arguments are preserved. Claude Code and agy use `--model` and `--effort`. Codex uses `--model` and [`-c model_reasoning_effort`](https://developers.openai.com/codex/config-reference/).
+
+SQLite stores the chosen model ID and effort on the chat and with each user message in the event log. A saved alias can resolve to a different model later. If the CLI chooses a default or falls back to another model, the history still describes the requested settings. Existing chats without saved choices keep using their profile configuration. No new terminal or file logs are written.
+
+The first browser connection waits for urakle to check all profiles in parallel. Each check runs in a temporary folder with a 15-second timeout and uses the profile's binary and environment. As with limits, it omits turn-specific `extraArgs`. The CLI may contact its provider. Discovery sends no user prompt and starts no model turn.
+
+| CLI | Where the options come from |
+| --- | --- |
+| Claude Code | The stream-json `initialize` control response includes [model aliases, resolved names and supported effort levels](https://code.claude.com/docs/en/agent-sdk/typescript#modelinfo). |
+| Codex | The app server's [`model/list`](https://developers.openai.com/codex/app-server/#list-models-modellist) returns visible models, their reasoning efforts and defaults. |
+| agy | [`agy models`](https://antigravity.google/docs/models/) lists variants. urakle groups variants when the ID suffix and label agree on an [effort level](https://antigravity.google/docs/cli/commands/effort/). Other entries keep their full IDs. |
+
+Tabs share checks. The server includes the results in each profile's `init` summary and caches them in memory until restart. If a check fails or returns no usable models, the profile remains available and the next connection retries it. Missing effort levels stay unspecified.
 
 ### Agent limits
 
 The right panel shows each profile's short-term and weekly limits as a percentage used. On smaller screens, open it with the gauge button in the header.
 
-The limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels. The static preview includes OpenCode as an example. Running OpenCode still requires a detector and adapter.
+The sidebar, limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels. The static preview includes OpenCode as an example. Running OpenCode still requires a detector and adapter.
 
 urakle checks account limits when the first browser connects, every two minutes while connected and after turns. Tabs share a check. Checks for a profile are at least 30 seconds apart and skip recent live readings. Each check runs in a temporary folder with a 15-second timeout. The CLI may contact its provider, but the check sends no prompt and starts no model turn.
 
@@ -80,7 +104,7 @@ urakle --no-open  # starts the server without opening a browser
 urakle --version  # prints the installed version
 ```
 
-`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.1.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
+`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.2.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
 
 ## Building from source
 
@@ -112,13 +136,15 @@ pnpm build      # emits dist/ in every package
 
 Packages export two entry points: `src/index.ts` under the `development` condition (used by `dev`, `test` and the type checker) and `dist/index.js` by default (used by `start`). In development Node runs the TypeScript sources directly, so there is no extra tool.
 
-Vite builds the React web app into `apps/web/dist`, which the server serves. In `apps/web/src`, `app.tsx` handles the connection and `app-view.tsx` renders the shared layout. The UI uses React Aria Components and Tailwind CSS. Shared controls live in `ui.tsx` and theme colors in `styles.css` follow the system light or dark setting. The app bundles Inter and Lucide icons locally.
+Vite builds the React web app into `apps/web/dist`, which the server serves. In `apps/web/src`, `app.tsx` handles the connection and `app-view.tsx` renders the shared layout. The UI uses React Aria Components and Tailwind CSS. Shared controls live in `ui.tsx` and the Tailwind Slate palette in `styles.css` follows the system light or dark setting. The app bundles Inter and Lucide icons locally.
+
+The web app loads [Streamdown](https://streamdown.ai/) when it displays agent text. Its code plugin uses Shiki for syntax highlighting. User messages, tool details and errors keep their plain text formatting.
 
 ### Static UI preview
 
-Run `pnpm dev:ui` from the repository root and open the local address Vite prints. It renders the same React components with hot reload and synthetic data. No urakle server, app data or installed agent is needed.
+Run `pnpm dev:ui` from the repository root and open the local address Vite prints. It renders the same React components with hot reload and synthetic data. The model and effort labels are examples. No urakle server, app data or installed agent is needed.
 
-Use the toolbar to switch scenarios or bookmark a state such as `/#streaming`, `/#failed` or `/#no-agents`. Open `/#limits` to see sample usage including full, empty and unavailable readings. Each scenario stays in place until you change it. Select chats, expand tool results and edit drafts locally. **Create chat**, **Send** and **Stop** have no effect. **Reset** restores the scenario.
+Use the toolbar to switch scenarios or bookmark a state such as `/#streaming`, `/#failed` or `/#no-agents`. Open `/#markdown` to try code copying and see a formatted answer, or `/#streaming` to see a partially written reply. Open `/#limits` to see sample usage including full, empty and unavailable readings. Each scenario stays in place until you change it. Select chats, expand tool results and edit drafts locally. **Create chat**, **Send** and **Stop** have no effect. **Reset** restores the scenario.
 
 For screenshots, choose **Hide toolbar** or open a link such as `/#long/clean`. Press Escape to bring the toolbar back.
 

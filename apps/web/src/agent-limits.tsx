@@ -13,11 +13,11 @@ type LimitsProps = {
 export function LimitsDrawer(props: LimitsProps) {
   return (
     <DialogTrigger>
-      <ActionButton variant="icon" aria-label="Show agent limits" className="ml-auto">
+      <ActionButton variant="icon" aria-label="Show agent limits">
         <Gauge size={19} />
       </ActionButton>
       <ModalOverlay isDismissable className="fixed inset-0 z-10 flex justify-end bg-black/25">
-        <Modal className="h-full w-80 max-w-full bg-surface shadow-xl">
+        <Modal className="h-full w-80 max-w-full bg-panel shadow-xl">
           <Dialog aria-label="Agent limits" className="h-full outline-none">
             {({ close }) => <AgentLimitsPanel {...props} onClose={close} drawer />}
           </Dialog>
@@ -54,7 +54,7 @@ export function AgentLimitsPanel({ profiles, ready, onClose, drawer }: LimitsPro
   }, [profiles, now]);
 
   return (
-    <aside aria-label="Agent limits" className="flex h-full w-full shrink-0 flex-col border-l border-line bg-surface">
+    <aside aria-label="Agent limits" className="flex h-full w-full shrink-0 flex-col border-l border-line bg-panel">
       <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
         <Gauge size={18} className="text-muted" />
         <h2 className="flex-1 text-[15px] font-semibold tracking-tight">Agent limits</h2>
@@ -111,7 +111,7 @@ function LimitRow({ name, period, usage, now }: LimitRowProps) {
     );
   }
   const value = Math.round(usage.usedPercent);
-  const color = value >= 100 ? "bg-danger" : value >= 80 ? "bg-accent" : "bg-success";
+  const color = value >= 100 ? "bg-danger" : value >= 80 ? "bg-amber-500" : "bg-success";
   return (
     <Meter aria-label={`${name} ${period} limit used`} value={value} className="space-y-2 text-xs">
       <div className="flex items-center justify-between">

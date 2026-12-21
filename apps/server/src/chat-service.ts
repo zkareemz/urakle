@@ -1,5 +1,5 @@
 import { getAdapter } from "@urakle/adapters";
-import type { AgentLimits, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
+import type { AgentLimits, AgentModel, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
 import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
 import { protocolVersion } from "./client-message.ts";
@@ -10,6 +10,7 @@ import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folde
 export type ChatServiceOptions = {
   store: Store;
   limits: LimitsMonitor;
+  models?: ReadonlyMap<string, AgentModel[]>;
   profiles: Profile[];
   defaultWorkingFolder?: string;
   protectedFolders: string[];
@@ -49,6 +50,7 @@ class RequestError extends Error {
 export function createChatService({
   store,
   limits,
+  models,
   profiles,
   defaultWorkingFolder,
   protectedFolders,
@@ -56,6 +58,7 @@ export function createChatService({
   runCommand,
   historyPage = defaultHistoryPage,
 }: ChatServiceOptions): ChatService {
+  const serverStartedAt = Date.now();
   const turns = new Map<string, Turn>();
   const survivors = new Map<string, Turn>();
   const historyLoads = new WeakMap<Client, Map<string, symbol>>();
@@ -81,13 +84,21 @@ export function createChatService({
       case "list-chats":
         return reply({ type: "chats", chats: store.listChats() });
       case "create-chat": {
-        const chat = createChat(message.profileId, message.workingFolder);
+        const chat = createChat(message);
         broadcast({ type: "chat", chat });
         return reply({ type: "chat-created", requestId: message.requestId, chatId: chat.id });
       }
       case "open-chat":
         requireChat(message.chatId);
         return sendHistory(message.chatId, client);
+      case "delete-chat": {
+        const { chatId } = message;
+        if (turns.has(chatId) || survivingTurn(chatId)) {
+          throw new RequestError("Stop the running chat before deleting it.", chatId);
+        }
+        store.deleteChat(chatId);
+        return broadcast({ type: "chat-deleted", chatId });
+      }
       case "send":
         return send(message, client);
       case "stop":
@@ -96,21 +107,30 @@ export function createChatService({
   }
 
   function initMessage(): ServerMessage {
-    const summaries = profiles.map((profile) => summary(profile, limits.get(profile.id)));
+    const summaries = profiles.map((profile) => summary(profile, limits.get(profile.id), models?.get(profile.id)));
     const init = {
       type: "init",
       version: protocolVersion,
+      serverStartedAt,
+      folderPicker: true,
       profiles: summaries,
       chats: store.listChats(),
     } as const;
     return defaultWorkingFolder === undefined ? init : { ...init, defaultWorkingFolder };
   }
 
-  function createChat(profileId: string, workingFolder: string): Chat {
+  function createChat({ profileId, workingFolder, model, effort }: Extract<ClientMessage, { type: "create-chat" }>): Chat {
     requireProfile(profileId);
+    const option = models?.get(profileId)?.find(({ id }) => id === model);
+    if (model !== undefined && (!option || !usableOption(model))) {
+      throw new RequestError("Choose an available model for this profile.");
+    }
+    if (effort !== undefined && (!option?.effortLevels?.includes(effort) || !usableOption(effort))) {
+      throw new RequestError("Choose an available effort level for this model.");
+    }
     const problem = newWorkingFolderProblem(workingFolder, protectedFolders);
     if (problem !== undefined) throw new RequestError(problem);
-    return store.createChat({ profileId, workingFolder });
+    return store.createChat({ profileId, workingFolder, model, effort });
   }
 
   function sendHistory(chatId: string, client: Client) {
@@ -127,6 +147,7 @@ export function createChatService({
     let page = firstPage;
     try {
       while (page.more && (await client.drained()) && isCurrent()) {
+        if (!store.getChat(chatId)) return;
         page = store.listEventPage(chatId, page.lastSeq, historyPage);
         client.reply(historyMessage(chatId, page, true));
       }
@@ -199,6 +220,10 @@ export function createChatService({
   }
 }
 
+function usableOption(value: string) {
+  return value.trim() !== "" && !value.startsWith("-") && !value.includes("\0");
+}
+
 function chatIdOf(message: ClientMessage): string | undefined {
   return "chatId" in message ? message.chatId : undefined;
 }
@@ -207,6 +232,6 @@ function historyMessage(chatId: string, { events, more }: EventPage, continues: 
   return { type: "history", chatId, events, ...(continues && { continues: true }), ...(more && { more: true }) };
 }
 
-function summary({ id, label, agent }: Profile, limits?: AgentLimits): ProfileSummary {
-  return limits ? { id, label, agent, limits } : { id, label, agent };
+function summary({ id, label, agent }: Profile, limits?: AgentLimits, models?: AgentModel[]): ProfileSummary {
+  return { id, label, agent, ...(limits && { limits }), ...(models && { models }) };
 }

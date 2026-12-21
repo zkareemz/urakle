@@ -12,14 +12,25 @@ export type Scenario = {
 const profiles: ProfileSummary[] = [
   {
     id: "default", label: "Claude Code", agent: "claude",
+    models: [
+      { id: "opus", label: "Opus 4.6", effortLevels: ["low", "medium", "high", "max"], isDefault: true },
+      { id: "sonnet", label: "Sonnet", effortLevels: ["low", "medium", "high"] },
+    ],
     limits: { hourly: { hours: 5, usedPercent: 32 }, weekly: { usedPercent: 61 } },
   },
   {
     id: "review", label: "Codex", agent: "codex",
+    models: [
+      { id: "gpt-5.4", label: "GPT-5.4", effortLevels: ["low", "medium", "high"], defaultEffort: "high", isDefault: true },
+    ],
     limits: { hourly: { hours: 5, usedPercent: 84 }, weekly: { usedPercent: 46 } },
   },
   {
     id: "research", label: "Antigravity", agent: "agy",
+    models: [
+      { id: "gemini-4-neon", label: "Gemini Neon", effortLevels: ["high", "xhigh", "medium", "low"] },
+      { id: "gemini-pro-orchestrator", label: "Orchestrator (Carbon)" },
+    ],
     limits: {
       groups: [
         { name: "Gemini Models", hourly: { hours: 5, usedPercent: 18 }, weekly: { usedPercent: 25 } },
@@ -37,7 +48,15 @@ function workspace(): AppState {
   const open = reduce(initialState(), { type: "connection", status: "open" });
   return reduce(open, {
     type: "server",
-    message: { type: "init", version: 2, profiles, chats: [], defaultWorkingFolder: "/work/atlas" },
+    message: {
+      type: "init",
+      version: 2,
+      profiles,
+      chats: [],
+      serverStartedAt: Date.now() - 5_025_000,
+      folderPicker: true,
+      defaultWorkingFolder: "/work/atlas",
+    },
   });
 }
 
@@ -48,7 +67,8 @@ function addChat(state: AppState, chat: Chat, events: ChatEventBody[]): AppState
   let seq = 0;
   for (const body of events) {
     if (body.type !== "text-delta" && body.type !== "status") seq++;
-    const event = { ...body, chatId, seq, timestamp: Date.UTC(2026, 0, 1, 12, 0, seq) };
+    const selection = body.type === "user" ? { model: chat.model, effort: chat.effort } : {};
+    const event = { ...body, ...selection, chatId, seq, timestamp: Date.UTC(2026, 0, 1, 12, 0, seq) };
     state = reduce(state, { type: "server", message: { type: "event", event } });
   }
   return state;
@@ -59,6 +79,8 @@ const project: Chat = {
   title: "Keep search filters on refresh",
   workingFolder: "/work/atlas",
   profileId: "default",
+  model: "opus",
+  effort: "medium",
   status: "idle",
 };
 
@@ -87,13 +109,15 @@ const review: Chat = {
   id: "review",
   title: "Review keyboard navigation",
   profileId: "review",
+  model: "gpt-5.4",
+  effort: "high",
   status: "running",
 };
 const reviewing = addChat(blank, review, [
   { type: "user", prompt: "Check tab order and focus when closing the settings dialog." },
   { type: "text", text: "I’ll trace where focus moves after the dialog closes." },
-  { type: "text-delta", text: "The close button removes the dialog, " },
-  { type: "text-delta", text: "but focus currently returns to" },
+  { type: "text-delta", text: "The **close button** removes the dialog, " },
+  { type: "text-delta", text: "but focus currently returns to **the first" },
 ]);
 
 function projectChat(events: ChatEventBody[], status: Chat["status"] = "idle"): AppState {
@@ -101,6 +125,36 @@ function projectChat(events: ChatEventBody[], status: Chat["status"] = "idle"): 
 }
 
 const selected = projectChat(conversation);
+const markdown = projectChat([
+  { type: "user", prompt: "How do I keep the filters when I refresh?" },
+  {
+    type: "text",
+    text: [
+      "## Save filters in the URL",
+      "",
+      "Use **one query parameter per filter**. Read it with `URLSearchParams` when the page loads.",
+      "",
+      "1. Read the current URL.",
+      "2. Update the filter and save it without reloading the page.",
+      "",
+      "```ts",
+      "function setFilter(key: string, value: string) {",
+      "  const url = new URL(location.href);",
+      "  url.searchParams.set(key, value);",
+      '  history.replaceState(null, "", url);',
+      "}",
+      "```",
+      "",
+      "| Action | Result |",
+      "| --- | --- |",
+      "| Refresh | Restores the selected filters |",
+      "| Share the link | Opens the same filtered view |",
+      "",
+      "> Use `pushState` if each change should create a Back button entry.",
+    ].join("\n"),
+  },
+  completed,
+]);
 const running = projectChat([
   { type: "user", prompt: "Run the full test suite." },
   { type: "tool-call", name: "Run", callId: "suite", input: "pnpm test" },
@@ -159,6 +213,7 @@ const defaultScenario: Scenario = { id: "conversation", label: "Conversation and
 
 export const scenarios: Scenario[] = [
   defaultScenario,
+  { id: "markdown", label: "Markdown and code", state: markdown },
   {
     id: "limits",
     label: "Agent limits",

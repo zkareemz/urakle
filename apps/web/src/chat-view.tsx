@@ -3,8 +3,9 @@ import { LoaderCircle, MessagesSquare } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import type { AppState } from "./chat-state.ts";
-import { EventItem } from "./event-item.tsx";
+import { AgentText, EventItem } from "./event-item.tsx";
 import { MessageInput } from "./message-input.tsx";
+import { selectionLabel } from "./model-selection.ts";
 import { transcript } from "./transcript.ts";
 
 type ChatViewProps = {
@@ -25,6 +26,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
   const label = profile?.label ?? chat.profileId;
   const turns = useMemo(() => transcript(events ?? []), [events]);
   const history = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const latestPrompt = turns.at(-1)?.user?.seq;
 
@@ -35,6 +37,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
       if (following.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(element);
+    if (content.current) observer.observe(content.current);
     return () => observer.disconnect();
   }, []);
 
@@ -61,7 +64,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
           following.current = scrollHeight - scrollTop - clientHeight < 32;
         }}
       >
-        <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-4 py-5 text-[15px] leading-6 wrap-anywhere sm:gap-7 sm:px-6 sm:py-7">
+        <div ref={content} className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-4 py-5 text-[15px] leading-6 wrap-anywhere sm:gap-7 sm:px-6 sm:py-7">
           {events === undefined && <p className="m-auto text-sm text-muted">Loading history…</p>}
           {events?.length === 0 && !running && (
             <div className="m-auto flex flex-col items-center gap-3 text-center">
@@ -81,19 +84,22 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
                 )}
                 {(reply.length > 0 || active) && (
                   <div className="space-y-3">
-                    <div className="flex items-center gap-2 text-sm font-semibold">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
                       <AgentLogo agent={profile?.agent} />{label}
+                      {user?.model && (
+                        <span className="text-xs font-normal text-muted" title={user.model}>
+                          {selectionLabel(user, profile?.models)}
+                        </span>
+                      )}
                     </div>
                     {reply.map(({ event, result }) => <EventItem key={event.seq} event={event} result={result} />)}
-                    {active && liveText !== undefined && (
-                      <p className="whitespace-pre-wrap after:ml-0.5 after:inline-block after:h-4 after:w-1.5 after:bg-accent after:align-middle">{liveText}</p>
-                    )}
+                    {active && liveText !== undefined && <AgentText text={liveText} streaming />}
                   </div>
                 )}
               </div>
             );
           })}
-          {turns.length === 0 && liveText && <p className="whitespace-pre-wrap">{liveText}</p>}
+          {turns.length === 0 && liveText && <AgentText text={liveText} streaming />}
           {(status || (running && !liveText && events)) && (
             <div role="status" className="flex items-center gap-2 text-sm text-muted">
               <LoaderCircle size={15} className="motion-safe:animate-spin" />
@@ -106,6 +112,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
         profile={label}
         agent={profile?.agent}
         initialDraft={initialDraft}
+        selection={selectionLabel(chat, profile?.models)}
         submission={state.submissions[chat.id]}
         running={running}
         connected={state.connection === "open" && state.ready}

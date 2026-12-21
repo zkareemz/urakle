@@ -213,3 +213,11 @@ The files under `limits/` contain extracts from account responses captured with 
 - Claude Code received a stream-json `control_request` with subtype `get_usage` and `skip_behaviors: true`. The session reported zero API time and cost and an empty model usage map. The control response uses percentages and ISO reset times. The live `rate_limit_event` uses fractions and Unix seconds.
 - Codex received `initialize`, then `initialized` and `account/rateLimits/read` on app-server stdio. No thread or turn was started. Durations are in minutes and resets are Unix seconds.
 - `agy usage --json` reported zero turns and zero tokens. The structured buckets give fractions remaining. A full bucket can omit its reset time.
+
+## Models and effort levels
+
+The files under `models/` are extracts from the same CLI versions on 2026-12-22. Checks ran in temporary folders without a user prompt. Only sample model entries and the fields used for discovery are retained.
+
+- Claude Code received a stream-json `initialize` control request in safe mode with session persistence disabled. The response includes model aliases, resolved names and supported effort levels.
+- Codex received `initialize`, `initialized` and `model/list` with empty parameters on app-server stdio. No thread or turn was started.
+- `agy models` produced tab-separated IDs and labels. Its help lists no JSON option. The separate read-only `/model` report showed zero turns and tokens but covered only the active model.

@@ -15,6 +15,8 @@ type ChatRow = {
   profile_id: string;
   working_folder: string;
   session_id: string | null;
+  model: string | null;
+  effort: string | null;
   status: Chat["status"];
 };
 
@@ -27,7 +29,7 @@ type AppendedRow = {
 
 type EventRow = AppendedRow & { type: string };
 
-const chatColumns = "id, title, profile_id, working_folder, session_id, status";
+const chatColumns = "id, title, profile_id, working_folder, session_id, status, model, effort";
 const insertEventSql = `INSERT INTO events (chat_id, seq, timestamp, type, body)
   SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM events WHERE chat_id = ?
   RETURNING chat_id, seq, timestamp, body`;
@@ -105,10 +107,11 @@ function isBusy(error: unknown): boolean {
 
 function createSqliteStore(db: DatabaseSync): Store {
   const insertChat = db.prepare(
-    `INSERT INTO chats (${chatColumns}, created_at) VALUES (?, ?, ?, ?, NULL, 'idle', ?)`,
+    `INSERT INTO chats (${chatColumns}, created_at) VALUES (?, ?, ?, ?, NULL, 'idle', ?, ?, ?) RETURNING ${chatColumns}`,
   );
   const selectChats = db.prepare(`SELECT ${chatColumns} FROM chats ORDER BY created_at DESC, rowid DESC`);
   const selectChat = db.prepare(`SELECT ${chatColumns} FROM chats WHERE id = ?`);
+  const deleteIdleChat = db.prepare("DELETE FROM chats WHERE id = ? AND status = 'idle'");
   const updateSessionId = db.prepare("UPDATE chats SET session_id = ? WHERE id = ?");
   const updateTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ?");
   const updateStatus = db.prepare("UPDATE chats SET status = ? WHERE id = ?");
@@ -172,13 +175,17 @@ function createSqliteStore(db: DatabaseSync): Store {
     });
 
   return {
-    createChat({ profileId, workingFolder, title = "" }) {
-      const id = randomUUID();
-      insertChat.run(id, title, profileId, workingFolder, Date.now());
-      return { id, title, profileId, workingFolder, status: "idle" };
+    createChat({ profileId, workingFolder, model, effort, title = "" }) {
+      const row = insertChat.get(randomUUID(), title, profileId, workingFolder, model ?? null, effort ?? null, Date.now());
+      return toChat(row as ChatRow);
     },
     listChats: () => selectChats.all().map((row) => toChat(row as ChatRow)),
     getChat,
+    deleteChat(chatId) {
+      if (deleteIdleChat.run(chatId).changes) return;
+      if (!getChat(chatId)) throw unknownChat(chatId);
+      throw new Error("Stop the running chat before deleting it.");
+    },
     setSessionId(chatId, sessionId) {
       requireChanged(updateSessionId.run(sessionId ?? null, chatId).changes, chatId);
     },
@@ -221,7 +228,10 @@ function toChat(row: ChatRow): Chat {
     workingFolder: row.working_folder,
     status: row.status,
   };
-  return row.session_id === null ? chat : { ...chat, sessionId: row.session_id };
+  if (row.model !== null) chat.model = row.model;
+  if (row.effort !== null) chat.effort = row.effort;
+  if (row.session_id !== null) chat.sessionId = row.session_id;
+  return chat;
 }
 
 function readEvent(row: EventRow): StoredEvent[] {

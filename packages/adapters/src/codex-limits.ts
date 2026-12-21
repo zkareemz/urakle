@@ -1,29 +1,13 @@
 import type { AgentLimits, LimitWindows, Profile } from "@urakle/protocol";
 import type { LimitsQuery } from "./adapter.ts";
-import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
+import { codexQuery } from "./codex-query.ts";
+import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
 import { usageWindow } from "./usage-window.ts";
 
 export function codexLimitsQuery(profile: Profile): LimitsQuery {
-  const clientInfo = { name: "urakle", version: "0.0.0" };
-  let initialized = false;
-  return {
-    command: profile.binaryPath ?? "codex",
-    args: ["app-server", "--listen", "stdio://"],
-    env: { ...profile.env },
-    initialInput: JSON.stringify({ method: "initialize", id: 1, params: { clientInfo } }),
-    read(line) {
-      const message = parseJsonObject(line);
-      if (!initialized && message?.id === 1) {
-        if (!isJsonObject(message.result)) return { limits: {} };
-        initialized = true;
-        const ready = JSON.stringify({ method: "initialized" });
-        const read = JSON.stringify({ method: "account/rateLimits/read", id: 2 });
-        return { input: ready + "\n" + read };
-      }
-      if (!initialized || message?.id !== 2) return;
-      return { limits: isJsonObject(message.result) ? readLimits(message.result) : {} };
-    },
-  };
+  return codexQuery(profile, "account/rateLimits/read", (result) => ({
+    limits: result ? readLimits(result) : {},
+  }));
 }
 
 function readLimits({ rateLimits, rateLimitsByLimitId }: JsonObject): AgentLimits {

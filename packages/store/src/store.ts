@@ -1,6 +1,6 @@
-import type { Chat, StoredEvent, StoredEventBody } from "@urakle/protocol";
+import type { Chat, ModelSelection, StoredEvent, StoredEventBody } from "@urakle/protocol";
 
-export type NewChat = {
+export type NewChat = ModelSelection & {
   profileId: string;
   workingFolder: string;
   title?: string;
@@ -18,6 +18,7 @@ export type EventPage = { events: StoredEvent[]; lastSeq: number; more: boolean 
 
 export type Store = {
   createChat(chat: NewChat): Chat;
+  deleteChat(chatId: string): void;
   listChats(): Chat[];
   getChat(chatId: string): Chat | undefined;
   setSessionId(chatId: string, sessionId: string | undefined): void;

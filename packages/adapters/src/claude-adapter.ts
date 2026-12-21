@@ -1,6 +1,8 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
 import { claudeLimitsQuery } from "./claude-limits.ts";
+import { claudeModelsQuery } from "./claude-models.ts";
 import { createClaudeParser } from "./claude-parser.ts";
+import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
 
 const binaryName = "claude";
@@ -11,8 +13,11 @@ export const claudeAdapter: AgentAdapter = {
   kind: "claude",
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: claudeLimitsQuery,
-  buildCommand({ profile, prompt, sessionId }) {
-    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...(profile.extraArgs ?? [])];
+  createModelsQuery: claudeModelsQuery,
+  buildCommand(request) {
+    const { profile, prompt, sessionId } = request;
+    const { options: selection, extra } = modelArgs(request);
+    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection, ...extra];
     return {
       command: profile.binaryPath ?? binaryName,
       args: [...options, "--", prompt],

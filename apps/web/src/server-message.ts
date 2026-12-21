@@ -6,15 +6,20 @@ type FieldsCheck = (fields: Fields) => boolean;
 export const protocolVersion: ProtocolVersion = 2;
 
 const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
-  init: ({ version, profiles, chats, defaultWorkingFolder }) =>
+  init: ({ version, profiles, chats, defaultWorkingFolder, serverStartedAt, folderPicker }) =>
     version === protocolVersion &&
     isListOf(profiles, isProfile) &&
     isListOf(chats, isChat) &&
+    isOptional(folderPicker, isTrue) &&
+    isOptional(serverStartedAt, isNumber) &&
     isOptional(defaultWorkingFolder, isString),
+  "folder-picked": ({ requestId, folder, unavailable }) =>
+    isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue),
   chats: ({ chats }) => isListOf(chats, isChat),
   limits: ({ profileId, limits }) => isString(profileId) && isLimits(limits),
   chat: ({ chat }) => isChat(chat),
   "chat-created": ({ requestId, chatId }) => isString(requestId) && isString(chatId),
+  "chat-deleted": ({ chatId }) => isString(chatId),
   history: ({ chatId, events, continues, more }) =>
     isString(chatId) && Array.isArray(events) && isOptional(continues, isTrue) && isOptional(more, isTrue),
   event: ({ event }) => isChatEvent(event),
@@ -30,7 +35,8 @@ const storedEventChecks: Record<StoredEvent["type"], FieldsCheck> = {
   "tool-result": ({ callId, output, isError }) =>
     isString(callId) && isString(output) && typeof isError === "boolean",
   error: ({ message }) => isString(message),
-  user: ({ prompt, requestId }) => isString(prompt) && isOptional(requestId, isString),
+  user: ({ prompt, requestId, model, effort }) =>
+    isString(prompt) && isOptional(requestId, isString) && isOptional(model, isString) && isOptional(effort, isString),
   "turn-end": ({ reason, exitCode, errorText }) =>
     (exitCode === null || isNumber(exitCode)) &&
     (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
@@ -81,6 +87,8 @@ function isChat(value: unknown): boolean {
     isString(value.title) &&
     isString(value.profileId) &&
     isString(value.workingFolder) &&
+    isOptional(value.model, isString) &&
+    isOptional(value.effort, isString) &&
     isOptional(value.sessionId, isString) &&
     (value.status === "idle" || value.status === "running")
   );
@@ -92,7 +100,20 @@ function isProfile(value: unknown): boolean {
     isString(value.id) &&
     isString(value.label) &&
     isString(value.agent) &&
-    isOptional(value.limits, isLimits)
+    isOptional(value.limits, isLimits) &&
+    isOptional(value.models, (models) => isListOf(models, isModel))
+  );
+}
+
+function isModel(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isString(value.label) &&
+    isOptional(value.resolvedModel, isString) &&
+    isOptional(value.effortLevels, (levels) => isListOf(levels, isString)) &&
+    isOptional(value.defaultEffort, isString) &&
+    isOptional(value.isDefault, (flag) => typeof flag === "boolean")
   );
 }
 

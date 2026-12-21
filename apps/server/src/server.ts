@@ -5,7 +5,10 @@ import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import { createChatService } from "./chat-service.ts";
 import { parseClientMessage } from "./client-message.ts";
-import { checkLimits, createLimitsMonitor } from "./limits.ts";
+import { pickFolder } from "./folder-picker.ts";
+import { createLimitsMonitor } from "./limits.ts";
+import { createModelDiscovery } from "./models.ts";
+import { runProfileQuery } from "./profile-query.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import {
   acceptWebSocket,
@@ -33,6 +36,7 @@ export type ServerOptions = {
   webFolder: string;
   protectedFolders: string[];
   defaultWorkingFolder?: string;
+  chooseFolder?: (signal: AbortSignal) => Promise<string | undefined>;
 };
 
 export type RunningServer = {
@@ -43,14 +47,21 @@ export type RunningServer = {
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   let closing: Promise<string[]> | undefined;
+  const chooseFolder = options.chooseFolder ?? pickFolder;
+  let activePicker: AbortController | undefined;
   const clients = new Set<WebSocketConnection>();
   const compatibleClients = new Set<WebSocketConnection>();
   const broadcast = (message: ServerMessage) => {
     const text = JSON.stringify(message);
     for (const client of compatibleClients) client.send(text);
   };
-  const limits = createLimitsMonitor(options.profiles, broadcast, (query) => checkLimits(query, options.protectedFolders));
-  const chats = createChatService({ ...options, limits, broadcast });
+  const limits = createLimitsMonitor(options.profiles, broadcast, async (query) =>
+    (await runProfileQuery(query, options.protectedFolders))?.limits,
+  );
+  const models = createModelDiscovery(options.profiles, async (query) =>
+    (await runProfileQuery(query, options.protectedFolders))?.models,
+  );
+  const chats = createChatService({ ...options, limits, models: models.results, broadcast });
   const server = createServer(serveStaticFiles(options.webFolder));
 
   server.on("upgrade", (request, socket, head: Buffer) => {
@@ -60,7 +71,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
     if (!isSameLocalOrigin(request)) return rejectUpgrade(socket, 403, "Forbidden");
     const client = acceptWebSocket(request, socket, head);
+    const connection = new AbortController();
     const stopUpdates = () => {
+      connection.abort();
       compatibleClients.delete(client);
       if (!compatibleClients.size) limits.pause();
     };
@@ -72,13 +85,34 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
     const reply = (message: ServerMessage) => client.send(JSON.stringify(message));
     const chatClient = { reply, drained: async () => (await client.drained()) && compatibleClients.has(client) };
-    client.onMessage((text) => {
-      const message = compatibleClients.has(client) ? parseClientMessage(text) : "incompatible";
+    let initializing: Promise<void> | undefined;
+    client.onMessage(async (text) => {
+      const message = connection.signal.aborted ? "incompatible" : parseClientMessage(text);
       if (message === "incompatible") {
         stopUpdates();
         return reply(reloadRequest);
       }
+      if (message?.type === "hello" && !closing) {
+        compatibleClients.delete(client);
+        initializing = models.load();
+      }
+      if (initializing) {
+        await initializing;
+        if (closing || connection.signal.aborted) return;
+        initializing = undefined;
+        compatibleClients.add(client);
+      }
       if (message === undefined) return reply({ type: "error", message: "Unrecognized message." });
+      if (message.type === "pick-folder") {
+        const { requestId } = message;
+        if (closing || activePicker) return reply({ type: "folder-picked", requestId, unavailable: true });
+        activePicker = connection;
+        void chooseFolder(connection.signal).then(
+          (folder) => reply({ type: "folder-picked", requestId, folder }),
+          () => reply({ type: "folder-picked", requestId, unavailable: true }),
+        ).finally(() => { activePicker = undefined; });
+        return;
+      }
       chats.handle(message, chatClient);
       if (message.type === "hello" && !closing) limits.start();
     });
@@ -89,6 +123,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     port,
     url: `http://${host}:${port}`,
     close() {
+      activePicker?.abort();
       limits.pause();
       return closing ??= close(server, clients);
     },

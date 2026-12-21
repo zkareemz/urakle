@@ -57,9 +57,10 @@ export function startTurn({
   let ended = false;
   let unsavedEnd: TurnEndBody | undefined;
 
-  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId }));
+  const { model, effort } = chat;
+  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort }));
   try {
-    const command = adapter.buildCommand({ profile, prompt, sessionId });
+    const command = adapter.buildCommand({ profile, prompt, sessionId, model, effort });
     agentEnv = command.env;
     parser = adapter.createParser(onLimits);
     handle = runCommand({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });

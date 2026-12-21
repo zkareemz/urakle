@@ -9,7 +9,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { ChatEventBody, JsonValue, StoredEventBody } from "@urakle/protocol";
 import { openSqliteStore, type EventPage, type PageLimits, type Store } from "./index.ts";
-import { migrations, schemaVersion } from "./migrations.ts";
+import { migrate, migrations, schemaVersion } from "./migrations.ts";
 
 let folder: string;
 let dbPath: string;
@@ -87,6 +87,44 @@ afterEach(async () => {
 });
 
 const newChat = { profileId: "some-profile", workingFolder: "/work/folder" };
+
+test("deleting an idle chat removes its events and preserves other chats across restart", () => {
+  const store = open();
+  const chat = store.createChat(newChat);
+  const other = store.createChat(newChat);
+  const kept = store.appendEvent(other.id, { type: "text", text: "keep" });
+  store.beginTurn(chat.id, { type: "user", prompt: "hello", requestId: "one" });
+  assert.throws(() => store.deleteChat(chat.id), /running/);
+  assert.ok(store.hasPrompt(chat.id, "one"));
+  store.saveSession(chat.id, { type: "session", sessionId: "sample" });
+  store.endTurn(chat.id, { type: "turn-end", reason: "completed", exitCode: 0 });
+  store.deleteChat(chat.id);
+  assert.throws(() => store.deleteChat(chat.id), /Unknown chat/);
+  const next = reopen(store);
+  assert.equal(next.getChat(chat.id), undefined);
+  assert.deepEqual(next.listEvents(chat.id), []);
+  assert.deepEqual(next.listChats(), [other]);
+  assert.deepEqual(next.listEvents(other.id), [kept]);
+});
+
+test("upgrades chats without model settings and retains new settings across restarts", () => {
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  migrate(db, migrations.slice(0, 1));
+  db.exec("INSERT INTO chats VALUES ('old', 'Older chat', 'p', '/work', 'session', 'idle', 0)");
+  db.close();
+  const store = open();
+  const old = store.getChat("old");
+  assert.deepEqual(old, {
+    id: "old", title: "Older chat", profileId: "p", workingFolder: "/work", sessionId: "session", status: "idle",
+  });
+  const chat = store.createChat({ ...newChat, model: "custom", effort: "medium" });
+  const modelOnly = store.createChat({ ...newChat, model: "fixed" });
+  const next = reopen(store);
+  assert.deepEqual(next.listChats(), [modelOnly, chat, old]);
+  assert.equal(next.getChat(chat.id)?.effort, "medium");
+  assert.equal(next.getChat(modelOnly.id)?.model, "fixed");
+});
 
 test("creates the parent folder of the database", () => {
   open();

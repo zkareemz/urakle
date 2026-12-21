@@ -15,8 +15,8 @@
   gap: 8px;
   padding: 6px 12px;
   font: 13px system-ui, sans-serif;
-  background: #20242e;
-  color: #f7f8ff;
+  background: var(--color-slate-900);
+  color: var(--color-slate-50);
   color-scheme: dark;
 }
 
@@ -25,9 +25,9 @@
 }
 
 .preview-bar :is(select, button) {
-  border: 1px solid #596171;
+  border: 1px solid var(--color-slate-600);
   border-radius: 5px;
-  background: #303644;
+  background: var(--color-slate-800);
   color: inherit;
   padding: 4px 8px;
 }

@@ -43,6 +43,16 @@ test("a complete init is accepted, also with limits, a session and fields this p
   assert.deepEqual(parse(full), full);
 });
 
+test("init accepts model metadata with optional effort levels and rejects malformed entries", () => {
+  const model = { id: "sample", label: "Sample" };
+  const models = [model, { ...model, id: "other", effortLevels: ["low"], defaultEffort: "low", isDefault: true }];
+  const message = { ...init, profiles: [{ ...profile, models }] };
+  assert.deepEqual(parse(message), message);
+  for (const invalid of [{}, { ...model, effortLevels: [2] }, { ...model, isDefault: "yes" }]) {
+    assert.equal(parse({ ...init, profiles: [{ ...profile, models: [invalid] }] }), "incompatible");
+  }
+});
+
 test("an init that is incomplete or has no or another version is incompatible", () => {
   for (const field of ["version", "profiles", "chats"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
   for (const version of [1, 3, "2", null]) assert.equal(parse({ ...init, version }), "incompatible");
@@ -54,8 +64,18 @@ test("an init that is incomplete or has no or another version is incompatible", 
   }
 });
 
+test("folder choices and server startup information are validated", () => {
+  const full = { ...init, serverStartedAt: 123, folderPicker: true };
+  assert.deepEqual(parse(full), full);
+  assert.equal(parse({ ...full, serverStartedAt: "yesterday" }), "incompatible");
+  const picked = { type: "folder-picked", requestId: "pick", folder: "/work" };
+  assert.deepEqual(parse(picked), picked);
+  assert.equal(parse({ ...picked, folder: 42 }), "incompatible");
+  assert.equal(parse({ ...picked, requestId: undefined }), "incompatible");
+});
+
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["chats", "limits", "chat", "chat-created", "history", "event", "error"]) {
+  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");

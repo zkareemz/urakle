@@ -11,7 +11,8 @@ const bodyChecks: Record<StoredEventBody["type"], FieldsCheck> = {
   "tool-result": ({ callId, output, isError }) =>
     isString(callId) && isString(output) && typeof isError === "boolean",
   error: ({ message }) => isString(message),
-  user: ({ prompt, requestId }) => isString(prompt) && isOptional(requestId, isString),
+  user: ({ prompt, requestId, model, effort }) =>
+    isString(prompt) && isOptional(requestId, isString) && isOptional(model, isString) && isOptional(effort, isString),
   "turn-end": ({ reason, exitCode, errorText }) =>
     (exitCode === null || typeof exitCode === "number") &&
     (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),

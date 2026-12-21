@@ -1,13 +1,23 @@
-import { memo, useState } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import { Check, ChevronDown, CircleAlert, CircleStop, Terminal, X } from "lucide-react";
 import { Button } from "react-aria-components";
 import { formatToolInput, previewOf, turnEndText } from "./event-text.ts";
 import type { ReplyItem } from "./transcript.ts";
 
+const Markdown = lazy(() => import("./agent-markdown.ts").then(({ AgentMarkdown }) => ({ default: AgentMarkdown })));
+
+export function AgentText({ text, streaming }: { text: string; streaming?: boolean }) {
+  return (
+    <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
+      <Markdown text={text} streaming={streaming} />
+    </Suspense>
+  );
+}
+
 export const EventItem = memo(function EventItem({ event, result }: ReplyItem) {
   switch (event.type) {
     case "text":
-      return <p className="whitespace-pre-wrap">{event.text}</p>;
+      return <AgentText text={event.text} />;
     case "tool-call":
       return <ToolDetails name={event.name} input={event.input} result={result} />;
     case "tool-result":

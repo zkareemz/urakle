@@ -15,6 +15,9 @@ export type AppState = {
   incompatible: boolean;
   ready: boolean;
   initCount: number;
+  serverStartedAt?: number;
+  folderPicker?: boolean;
+  folderResult?: Extract<ServerMessage, { type: "folder-picked" }>;
   profiles: ProfileSummary[];
   defaultWorkingFolder: string | undefined;
   chats: Chat[];
@@ -93,16 +96,22 @@ export function reduce(state: AppState, action: Action): AppState {
 
 function applyServerMessage(state: AppState, message: ServerMessage): AppState {
   switch (message.type) {
-    case "init":
+    case "init": {
+      const chatIds = new Set(message.chats.map(({ id }) => id));
       return {
         ...state,
         incompatible: false,
         ready: true,
         initCount: state.initCount + 1,
+        serverStartedAt: message.serverStartedAt,
+        folderPicker: message.folderPicker,
+        folderResult: undefined,
         profiles: message.profiles,
         defaultWorkingFolder: message.defaultWorkingFolder,
         chats: message.chats,
-        selectedChatId: message.chats.some(({ id }) => id === state.selectedChatId) ? state.selectedChatId : undefined,
+        selectedChatId: state.selectedChatId && chatIds.has(state.selectedChatId) ? state.selectedChatId : undefined,
+        submissions: Object.fromEntries(Object.entries(state.submissions).filter(([id]) => chatIds.has(id))),
+        notice: state.notice?.chatId && !chatIds.has(state.notice.chatId) ? undefined : state.notice,
         pendingRequestId: undefined,
         histories: {},
         loadingHistories: {},
@@ -110,6 +119,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         liveTexts: {},
         statuses: {},
       };
+    }
+    case "folder-picked":
+      return { ...state, folderResult: message };
     case "chats":
       return { ...state, chats: message.chats };
     case "limits":
@@ -124,6 +136,21 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "chat-created":
       if (message.requestId !== state.pendingRequestId) return state;
       return { ...state, selectedChatId: message.chatId, pendingRequestId: undefined };
+    case "chat-deleted": {
+      const { chatId } = message;
+      return {
+        ...state,
+        chats: state.chats.filter(({ id }) => id !== chatId),
+        selectedChatId: state.selectedChatId === chatId ? undefined : state.selectedChatId,
+        histories: without(state.histories, chatId),
+        loadingHistories: without(state.loadingHistories, chatId),
+        lastLiveSeqs: without(state.lastLiveSeqs, chatId),
+        liveTexts: without(state.liveTexts, chatId),
+        statuses: without(state.statuses, chatId),
+        submissions: without(state.submissions, chatId),
+        notice: state.notice?.chatId === chatId ? undefined : state.notice,
+      };
+    }
     case "history":
       return applyHistoryPage(state, message);
     case "event":

@@ -1,6 +1,8 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
 import { agyLimitsQuery } from "./agy-limits.ts";
+import { agyModelsQuery } from "./agy-models.ts";
 import { createAgyParser } from "./agy-parser.ts";
+import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
 
 const binaryName = "agy";
@@ -12,11 +14,14 @@ export const agyAdapter: AgentAdapter = {
   kind: "agy",
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: agyLimitsQuery,
-  buildCommand({ profile, prompt, sessionId }) {
-    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId)];
+  createModelsQuery: agyModelsQuery,
+  buildCommand(request) {
+    const { profile, prompt, sessionId } = request;
+    const { options: selection, extra } = modelArgs(request, "go");
+    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection];
     return {
       command: profile.binaryPath ?? binaryName,
-      args: [...options, "-p", literalPrompt(prompt), ...(profile.extraArgs ?? [])],
+      args: [...options, "-p", literalPrompt(prompt), ...extra],
       env: { ...profile.env },
     };
   },

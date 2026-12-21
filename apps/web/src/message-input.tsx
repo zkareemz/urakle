@@ -11,6 +11,7 @@ type MessageInputProps = {
   running: boolean;
   connected: boolean;
   initialDraft?: string;
+  selection: string;
   submission: Submission | undefined;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
@@ -23,6 +24,7 @@ export function MessageInput({
   running,
   connected,
   initialDraft,
+  selection,
   submission,
   onSend,
   onDiscardSubmission,
@@ -66,9 +68,12 @@ export function MessageInput({
             placeholder={running ? "Write a follow-up…" : "Message the agent…"}
           />
         </TextField>
-        <div className="mt-2 flex items-center gap-2 pl-1.5">
+        <div className="@container mt-2 flex items-center gap-2 pl-1.5">
           <AgentLogo agent={agent} size={18} />
-          <span className="mr-auto truncate text-[13px] font-medium text-muted">{profile}</span>
+          <div className="mr-auto flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted sm:text-[13px]" title={profile}>
+            <span className="sr-only">{profile}</span>
+            <span className="wrap-anywhere">{selection}</span>
+          </div>
           {running ? (
             <Button
               className="flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-surface data-disabled:opacity-40"
@@ -79,11 +84,11 @@ export function MessageInput({
             </Button>
           ) : (
             <>
-              <span className="mr-1 hidden text-xs text-muted sm:block">Shift + Enter for a new line</span>
+              <span className="mr-1 hidden shrink-0 text-xs text-muted @lg:block">Shift + Enter for a new line</span>
               <Button
                 type="submit"
                 aria-label="Send message"
-                className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-white transition data-hovered:brightness-90 data-disabled:opacity-50"
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-surface transition data-hovered:brightness-90 data-disabled:opacity-50"
                 isDisabled={!canSend}
               >
                 <ArrowUp size={21} strokeWidth={2.25} />

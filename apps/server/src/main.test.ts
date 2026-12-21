@@ -56,6 +56,7 @@ function writeStubbornAgent(): string {
   writeFileSync(
     script,
     `import { readFileSync, writeFileSync } from "node:fs";
+if (process.argv.includes("--input-format")) process.exit(0);
 process.on("SIGTERM", () => {});
 writeFileSync(${JSON.stringify(agentPidPath)}, String(process.pid));
 console.log(readFileSync(${JSON.stringify(fixturePath)}, "utf8").split("\\n")[0]);

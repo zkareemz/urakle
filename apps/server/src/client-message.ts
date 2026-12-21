@@ -12,16 +12,23 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
       return value.version === protocolVersion ? { type: value.type, version: protocolVersion } : "incompatible";
     case "list-chats":
       return { type: value.type };
+    case "pick-folder":
+      return isString(value.requestId) ? { type: value.type, requestId: value.requestId } : undefined;
     case "create-chat":
+      if (value.model !== undefined && !isString(value.model)) return;
+      if (value.effort !== undefined && !isString(value.effort)) return;
       return isString(value.requestId) && isString(value.profileId) && isString(value.workingFolder)
         ? {
             type: value.type,
             requestId: value.requestId,
             profileId: value.profileId,
             workingFolder: value.workingFolder,
+            model: value.model,
+            effort: value.effort,
           }
         : undefined;
     case "open-chat":
+    case "delete-chat":
     case "stop":
       return isString(value.chatId) ? { type: value.type, chatId: value.chatId } : undefined;
     case "send":

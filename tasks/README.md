@@ -24,6 +24,14 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 - [x] 17 — [Agent logos](17-agent-logos.md)
 - [x] 18 — [Refresh agent limits without a turn](18-usage-refresh.md)
 - [x] 19 — [Cross-platform installation and release](19-installation-and-release.md)
+- [x] 20 — [Web app refresh](20-web-app-refresh.md)
+- [x] 21 — [Markdown in agent replies](21-agent-markdown.md)
+- [x] 22 — [Discover models and effort levels](22-agent-models.md)
+- [x] 23 — [Select a model and effort when creating a chat](23-chat-model-selection.md)
+- [x] 24 — [Chat details in the sidebar](24-sidebar-chats.md)
+- [x] 25 — [Model and effort below chat titles](25-sidebar-model-label.md)
+- [x] 26 — [Agent and model in the chat header](26-chat-header.md)
+- [x] 27 — [Delete a chat](27-delete-chat.md)
 
 Leftovers from finished tasks are in [`OPEN.md`](OPEN.md).
 

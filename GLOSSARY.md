@@ -12,15 +12,19 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Agent limits**: The percentage used in a profile's short-term and weekly usage windows. A window can include a reset time in milliseconds since the Unix epoch. Some agents report separate windows for each model group. The server keeps the latest readings per profile in memory and sends them separately from chat events.
 
+**Agent model** — A model option reported by a profile's CLI. It has an ID and label and can include a resolved model name, available effort levels and reported defaults.
+
 **App-data folder**: Where urakle keeps its config and database, in the OS-standard location. Overridable with `URAKLE_HOME`. Created readable only by the user, like the database; an existing one that others can read or change is reported at startup, not changed.
 
 **Auto-approve**: Running an agent with its "skip permissions" option, so it acts without asking. Current default; to be replaced by approval in the browser.
 
 **Capabilities**: What an agent supports, declared by its adapter: resume, live tokens, skip-permissions.
 
-**Chat**: A conversation in the sidebar. Has one profile, one working folder, and one agent session id once started.
+**Chat**: A conversation in the sidebar. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
 **Detector**: Code that checks whether one agent CLI is installed (binary on `PATH`) and can run it to read its version. An agent counts as installed even if its version cannot be read. Startup only looks up the binaries that profiles need and runs no agent for its version. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
+
+**Effort level** — A model-specific setting for how much reasoning to use. An absent `effortLevels` field means the CLI gave no usable information. An empty list means no levels were offered.
 
 **Fixture**: Real output captured from an agent CLI and saved to disk, so adapters can be tested without calling the agent.
 
@@ -38,7 +42,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from `config.json`. One from `config.json` replaces a default one with the same id.
 
-**Profile summary**: The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
+**Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any discovered models and reported agent limits. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
 
 **Protocol**: The shared types and WebSocket messages between server and web app. Lives in `@urakle/protocol`.
 
@@ -49,6 +53,8 @@ Terms used in urakle's code and docs, alphabetical.
 **Replaced text**: A text that the agent took back and wrote again, e.g. after a model refused and another one took over. The adapter gives texts a `messageId` and sends `text-replaced` with the ids that no longer count; the web app then hides those texts. They stay in the store. Tool calls and results are never hidden, because they did happen. Only Claude reports this.
 
 **Runner**: The generic package that starts a command, streams its output lines and kills it. Knows nothing about agents.
+
+**Server uptime** — Time since the local server started, displayed in hours, minutes and seconds. Each connection receives the same start time until the server restarts.
 
 **Session id**: The agent's own id for a conversation, saved per chat and used to resume it on the next turn. If the agent says it no longer has that conversation, the chat forgets the id and the next turn starts a new one.
 
@@ -68,8 +74,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **`turn-end`**: The event that closes every turn, with reason `completed`, `stopped` or `failed` (plus exit code and error text). If it cannot be saved, the chat says so and stays running, and takes no new message; Stop tries to save it again. If urakle stops first, the next start adds it.
 
-**`user` event**: Your message, saved as an event so history shows both sides. It carries the `requestId` the browser gave that message, which tells the browser it was accepted; a repeated `requestId` in the same chat never starts a second turn. Events saved by older versions have no `requestId`.
+**`user` event**: Your message, saved with the chat’s selected model ID and effort level when specified. These record the requested settings even if the agent later switches models. It carries the `requestId` the browser gave that message, which tells the browser it was accepted; a repeated `requestId` in the same chat never starts a second turn. Events saved by older versions have no `requestId`.
 
 **Watchdog**: A small process the runner starts with the first agent. If the server dies without stopping its agents, e.g. because it was force-killed, the watchdog stops their process trees and then ends itself. If it cannot be started or told about a new agent, that agent is stopped and its turn fails with the reason; agents that were already running continue. It also keeps covering an agent that Stop could not end, and tries once more when the server ends. If the watchdog itself stops while agents run, a new one is started after a short wait (up to 30 seconds after repeated failures) and told about every agent still running; if it keeps failing, the terminal says so once, and again once a watchdog is running again.
 
-**Working folder**: The folder an agent works in for a chat. Chosen per chat; never the urakle repo or app-data folder, or a folder inside them.
+**Working folder**: The folder an agent works in for a chat. Choose it per chat with the system folder picker or enter its absolute path if the picker is unavailable. The server refuses the urakle repo, its app-data folder and folders inside them.

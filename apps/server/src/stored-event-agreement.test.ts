@@ -9,6 +9,7 @@ import { parseServerMessage } from "../../web/src/server-message.ts";
 
 const readable: Record<string, unknown>[] = [
   { type: "user", prompt: "hi" },
+  { type: "user", prompt: "hi", model: "custom", effort: "high" },
   { type: "user", prompt: "", requestId: "mine" },
   { type: "session", sessionId: "session" },
   { type: "text", text: "Hello" },
@@ -41,6 +42,8 @@ const unreadable: Record<string, unknown>[] = [
   { type: "user" },
   { type: "user", prompt: 1 },
   { type: "user", prompt: "hi", requestId: null },
+  { type: "user", prompt: "hi", model: null },
+  { type: "user", prompt: "hi", effort: 2 },
   { type: "session" },
   { type: "text" },
   { type: "text", text: "Hello", messageId: 1 },

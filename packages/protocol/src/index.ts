@@ -30,9 +30,18 @@ export type AgentLimits = LimitWindows & {
   refreshFailed?: boolean;
 };
 
+export type AgentModel = {
+  id: string;
+  label: string;
+  resolvedModel?: string;
+  effortLevels?: string[];
+  defaultEffort?: string;
+  isDefault?: boolean;
+};
+
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
-} & { limits?: AgentLimits };
+} & { limits?: AgentLimits; models?: AgentModel[] };
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -48,7 +57,7 @@ export type AgentEventBody =
 
 export type ChatEventBody =
   | AgentEventBody
-  | { type: "user"; prompt: string; requestId?: string }
+  | ({ type: "user"; prompt: string; requestId?: string } & ModelSelection)
   | { type: "turn-end"; reason: "completed" | "stopped"; exitCode: number | null }
   | { type: "turn-end"; reason: "failed"; exitCode: number | null; errorText: string };
 
@@ -66,7 +75,12 @@ export type ChatEvent = ChatEventBody & EventStamp;
 
 export type StoredEvent = StoredEventBody & EventStamp;
 
-export type Chat = {
+export type ModelSelection = {
+  model?: string;
+  effort?: string;
+};
+
+export type Chat = ModelSelection & {
   id: string;
   title: string;
   profileId: string;
@@ -80,8 +94,10 @@ export type ProtocolVersion = 2;
 export type ClientMessage =
   | { type: "hello"; version: ProtocolVersion }
   | { type: "list-chats" }
-  | { type: "create-chat"; requestId: string; profileId: string; workingFolder: string }
+  | { type: "pick-folder"; requestId: string }
+  | ({ type: "create-chat"; requestId: string; profileId: string; workingFolder: string } & ModelSelection)
   | { type: "open-chat"; chatId: string }
+  | { type: "delete-chat"; chatId: string }
   | { type: "send"; requestId: string; chatId: string; prompt: string }
   | { type: "stop"; chatId: string };
 
@@ -92,11 +108,15 @@ export type ServerMessage =
       profiles: ProfileSummary[];
       chats: Chat[];
       defaultWorkingFolder?: string;
+      serverStartedAt?: number;
+      folderPicker?: true;
     }
+  | { type: "folder-picked"; requestId: string; folder?: string; unavailable?: true }
   | { type: "chats"; chats: Chat[] }
   | { type: "limits"; profileId: string; limits: AgentLimits }
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
+  | { type: "chat-deleted"; chatId: string }
   | { type: "history"; chatId: string; events: StoredEvent[]; continues?: true; more?: true }
   | { type: "event"; event: ChatEvent }
   | { type: "error"; message: string; chatId?: string; requestId?: string; reload?: true };

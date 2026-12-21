@@ -30,6 +30,7 @@ let dbPath: string;
 let store: Store;
 let service: ChatService;
 let runs: FakeRun[];
+let commands: string[][];
 let broadcasts: ServerMessage[];
 let chatId: string;
 
@@ -40,6 +41,7 @@ beforeEach(() => {
   addFailureSwitches();
   store = openSqliteStore(dbPath);
   runs = [];
+  commands = [];
   startService();
   chatId = store.createChat({ profileId: "agent", workingFolder: folder }).id;
 });
@@ -56,10 +58,15 @@ function startService(historyPage?: PageLimits): void {
     historyPage,
     store,
     profiles: [{ id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") }],
+    models: new Map([["agent", [
+      { id: "custom", label: "Custom", effortLevels: ["medium", "high"] },
+      { id: "fixed", label: "Fixed" },
+    ]]]),
     limits: createLimitsMonitor([], broadcast, async () => undefined),
     protectedFolders: [],
     broadcast,
-    runCommand: () => {
+    runCommand: ({ args }) => {
+      commands.push(args);
       const started = fakeRun();
       runs.push(started);
       return started;
@@ -128,6 +135,50 @@ function fakeRun(): FakeRun {
 function collectingClient(replies: ServerMessage[]): Client {
   return { reply: (message) => void replies.push(message), drained: () => Promise.resolve(true) };
 }
+
+test("creation rejects unavailable models, unsupported combinations and effort without a model", () => {
+  const before = store.listChats();
+  for (const selection of [{ model: "other" }, { model: "custom", effort: "low" }, { model: "fixed", effort: "high" }, { effort: "medium" }]) {
+    const replies: ServerMessage[] = [];
+    service.handle({
+      type: "create-chat", profileId: "agent", workingFolder: folder, requestId: "new", ...selection,
+    }, collectingClient(replies));
+    assert.equal(replies[0]?.type, "error");
+  }
+  assert.deepEqual(store.listChats(), before);
+  assert.deepEqual(broadcasts, []);
+});
+
+test("selection follows the chat into the event log, history and resumed command after restart", () => {
+  const replies: ServerMessage[] = [];
+  const selection = { model: "custom", effort: "high" };
+  service.handle({
+    type: "create-chat", profileId: "agent", workingFolder: folder, requestId: "new", ...selection,
+  }, collectingClient(replies));
+  const created = replies[0];
+  assert.ok(created?.type === "chat-created");
+  chatId = created.chatId;
+  for (const requestId of ["one", "two"]) {
+    assert.deepEqual(send(requestId), []);
+    const run = runs.at(-1)!;
+    run.line(sessionLine);
+    run.exit({ code: 0, stoppedByUser: false });
+    const user = broadcasts.find((message) => message.type === "event" && message.event.type === "user");
+    assert.ok(user?.type === "event" && user.event.type === "user");
+    assert.equal(user.event.model, selection.model);
+    assert.equal(user.event.effort, selection.effort);
+    restart();
+  }
+  assert.equal(commands.length, 2);
+  assert.ok(commands[1]?.includes("--resume"));
+  for (const args of commands) {
+    assert.deepEqual(args.slice(-6), ["--model", "custom", "--effort", "high", "--", "hello"]);
+  }
+  assert.deepEqual(bodies(reconnectedView().events.filter((event) => event.type === "user")), [
+    { type: "user", prompt: "hello", requestId: "one", ...selection },
+    { type: "user", prompt: "hello", requestId: "two", ...selection },
+  ]);
+});
 
 function send(requestId: string): ServerMessage[] {
   const replies: ServerMessage[] = [];
@@ -230,6 +281,38 @@ test("a stop that left the agent running is shown in the chat, which takes no me
   assert.deepEqual(send("second"), []);
   assert.equal(runs.length, 2);
   assert.equal(first.stops, 3);
+});
+
+test("deletion is refused while the turn or a surviving agent is running", () => {
+  const replies: ServerMessage[] = [];
+  const remove = () => service.handle({ type: "delete-chat", chatId }, collectingClient(replies));
+  send("first");
+  remove();
+  const first = runs[0]!;
+  assert.equal(first.stops, 0);
+  stop();
+  first.survives = true;
+  first.exit({ spawnError: stopProblem });
+  remove();
+  assert.equal(replies.length, 2);
+  assert.ok(replies.every((reply) => reply.type === "error" && reply.chatId === chatId));
+  assert.ok(!broadcasts.some((reply) => reply.type === "chat-deleted"));
+  assert.ok(store.getChat(chatId));
+  first.survives = false;
+  remove();
+  assert.deepEqual(broadcasts.at(-1), { type: "chat-deleted", chatId });
+});
+
+test("a failed deletion reports the problem without announcing a deletion", () => {
+  store.close();
+  withDatabase((db) => db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON chats BEGIN SELECT RAISE(ABORT, 'failed'); END;"));
+  store = openSqliteStore(dbPath);
+  startService();
+  const replies: ServerMessage[] = [];
+  service.handle({ type: "delete-chat", chatId }, collectingClient(replies));
+  assert.equal(replies[0]?.type, "error");
+  assert.ok(store.getChat(chatId));
+  assert.deepEqual(broadcasts, []);
 });
 
 test("a complete stop adds no error, and a second stop finds nothing running", () => {
@@ -406,6 +489,18 @@ function pages(messages: ServerMessage[]) {
 function appendTexts(count: number): void {
   for (let index = 1; index <= count; index++) store.appendEvent(chatId, { type: "text", text: `part ${index}` });
 }
+
+test("deletion stops pending history pages in another tab", async () => {
+  startService({ maxEvents: 1, maxBytes: 1024 });
+  appendTexts(3);
+  const client = pagedClient();
+  service.handle({ type: "open-chat", chatId }, client);
+  assert.equal(client.waiting(), 1);
+  service.handle({ type: "delete-chat", chatId }, collectingClient([]));
+  await client.release();
+  assert.equal(client.replies.length, 1);
+  assert.equal(client.waiting(), 0);
+});
 
 test("a long history is sent in pages, each only after the page before it has been written out", async () => {
   startService({ maxEvents: 2, maxBytes: 1024 * 1024 });

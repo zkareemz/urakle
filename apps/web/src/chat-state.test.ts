@@ -43,6 +43,17 @@ test("init fills profiles, chats and the default working folder", () => {
   assert.equal(state.defaultWorkingFolder, "/work");
 });
 
+test("reconnecting replaces the server start time and clears the previous folder response", () => {
+  const init: ServerMessage = { type: "init", version: 2, profiles, chats: [], serverStartedAt: 123, folderPicker: true };
+  const picked = { type: "folder-picked", requestId: "one", folder: "/work" } as const;
+  const state = apply(connected(), init, picked);
+  assert.equal(state.serverStartedAt, 123);
+  assert.equal(state.folderResult, picked);
+  const restarted = apply(state, { ...init, serverStartedAt: 456 });
+  assert.equal(restarted.serverStartedAt, 456);
+  assert.equal(restarted.folderResult, undefined);
+});
+
 test("profile limits update independently of the selected chat and reset on init", () => {
   const before = connected("a");
   const limits = { weekly: { usedPercent: 0 } };
@@ -76,6 +87,33 @@ test("a new init drops loaded histories so they are reloaded", () => {
   assert.ok(loaded.histories.a);
   const reinit = apply(loaded, { type: "init", version: 2, profiles, chats: [chat("a")] });
   assert.equal(reinit.histories.a, undefined);
+});
+
+test("deletion clears the selected chat and its cached data without disturbing another chat", () => {
+  const before = apply(
+    sent(connected("a")),
+    { type: "history", chatId: "a", events: [] },
+    { type: "history", chatId: "b", events: [] },
+    { type: "history", chatId: "a", events: [], more: true },
+    { type: "event", event: event("a", 1, { type: "text", text: "hello" }) },
+    { type: "event", event: event("a", 1, { type: "text-delta", text: "partial" }) },
+    { type: "event", event: event("a", 1, { type: "status", message: "retrying" }) },
+    { type: "error", chatId: "a", message: "error" },
+  );
+  const removed = apply(before, { type: "chat-deleted", chatId: "a" });
+  assert.deepEqual(removed, { ...connected(undefined, [chat("b")]), histories: { b: [] } });
+  const other = apply(before, { type: "chat-deleted", chatId: "b" });
+  assert.equal(other.selectedChatId, "a");
+  assert.deepEqual(other.histories.a, before.histories.a);
+  assert.deepEqual(other.submissions, before.submissions);
+});
+
+test("reconnecting after deletion elsewhere clears the selection, prompt and notice", () => {
+  const before = apply(sent(connected("a")), { type: "error", chatId: "a", message: "error" });
+  const next = apply(before, { type: "init", version: 2, profiles, chats: [] });
+  assert.equal(next.selectedChatId, undefined);
+  assert.deepEqual(next.submissions, {});
+  assert.equal(next.notice, undefined);
 });
 
 test("the chat this client asked for is added on top and selected", () => {

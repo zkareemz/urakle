@@ -21,6 +21,10 @@ export const migrations: readonly string[] = [
     PRIMARY KEY (chat_id, seq)
   ) STRICT;
   `,
+  `
+  ALTER TABLE chats ADD COLUMN model TEXT;
+  ALTER TABLE chats ADD COLUMN effort TEXT;
+  `,
 ];
 
 export function schemaVersion(db: DatabaseSync): number {

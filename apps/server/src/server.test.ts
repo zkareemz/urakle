@@ -382,11 +382,42 @@ function upgradeStatus(headers: Record<string, string>): Promise<number | undefi
   });
 }
 
+test("deletion reaches every tab and leaves the working folder intact", async () => {
+  const client = await connect();
+  const observer = await connect();
+  const chatId = await createChat(client);
+  const file = join(workFolder, "keep.txt");
+  writeFileSync(file, "keep");
+  store.appendEvent(chatId, { type: "text", text: "sample" });
+  client.send({ type: "delete-chat", chatId });
+  for (const tab of [client, observer]) {
+    const deleted = await tab.next((message) => message.type === "chat-deleted");
+    assert.deepEqual(deleted, { type: "chat-deleted", chatId });
+  }
+  assert.equal(readFileSync(file, "utf8"), "keep");
+  observer.send({ type: "open-chat", chatId });
+  const error = await errorFor(observer);
+  assert.ok(error.type === "error" && error.chatId === chatId);
+  const reconnected = await connect();
+  reconnected.send({ type: "list-chats" });
+  assert.deepEqual(await reconnected.next(() => true), { type: "chats", chats: [] });
+});
+
 test("answers hello with profile summaries, chats and the default working folder", async () => {
   const client = await connect();
   client.send({ type: "hello", version: 2 });
-  assert.deepEqual(await client.next(() => true), {
+  const init = await client.next(() => true);
+  assert.equal(init.type, "init");
+  assert.ok(init.serverStartedAt && init.serverStartedAt <= Date.now());
+  const reconnected = await connect();
+  reconnected.send({ type: "hello", version: 2 });
+  const next = await reconnected.next(() => true);
+  assert.equal(next.type, "init");
+  assert.equal(next.serverStartedAt, init.serverStartedAt);
+  assert.deepEqual(init, {
     type: "init",
+    serverStartedAt: init.serverStartedAt,
+    folderPicker: true,
     version: 2,
     profiles: [
       { id: "fake", label: "Fake agent", agent: "claude" },
@@ -395,6 +426,26 @@ test("answers hello with profile summaries, chats and the default working folder
     chats: [],
     defaultWorkingFolder: workFolder,
   });
+});
+
+test("only the requesting tab receives the chosen folder, cancellation or manual fallback", async () => {
+  let picks = 0;
+  await restart({
+    chooseFolder: async () => {
+      if (++picks === 1) return workFolder;
+      if (picks === 2) return undefined;
+      throw new Error("No desktop");
+    },
+  });
+  const first = await connect();
+  const second = await connect();
+  for (const response of [{ folder: workFolder }, {}, { unavailable: true }]) {
+    const requestId = randomUUID();
+    first.send({ type: "pick-folder", requestId });
+    assert.deepEqual(await first.next(() => true), { type: "folder-picked", requestId, ...response });
+  }
+  second.send({ type: "list-chats" });
+  assert.deepEqual(await second.next(() => true), { type: "chats", chats: [] });
 });
 
 test("a page of another version is asked to reload, gets no init or updates and cannot send", async () => {
@@ -418,7 +469,7 @@ test("a page of another version is asked to reload, gets no init or updates and 
   await current.next((message) => message.type === "init");
 });
 
-test("an idle limits check uses the profile environment and shares the result with both tabs and reconnects", async () => {
+test("model discovery and limits use each profile environment and share results across tabs and reconnects", async () => {
   const script = join(folder, "bin", "fake-agent.mjs");
   const fixture = join(import.meta.dirname, "../../../packages/adapters/fixtures/limits/codex.json");
   writeFileSync(script, `
@@ -429,7 +480,12 @@ test("an idle limits check uses the profile environment and shares the result wi
       const { id, method } = JSON.parse(line);
       methods.push(method);
       if (id === 1) console.log(JSON.stringify({ id, result: {} }));
-      if (id === 2) {
+      if (method === "model/list") {
+        const model = "example-" + process.env.URAKLE_TEST_USAGE;
+        const data = [{ model, supportedReasoningEfforts: [{ reasoningEffort: "low" }], extra: "private" }];
+        console.log(JSON.stringify({ id, result: { data, nextCursor: null } }));
+      }
+      if (method === "account/rateLimits/read") {
         const data = JSON.parse(readFileSync(${JSON.stringify(fixture)}, "utf8"));
         data.result.rateLimitsByLimitId.codex.primary.usedPercent = Number(process.env.URAKLE_TEST_USAGE);
         data.result.extra = "private";
@@ -442,12 +498,15 @@ test("an idle limits check uses the profile environment and shares the result wi
     ...fakeAgent, agent: "codex", id: usage, env: { URAKLE_TEST_USAGE: usage }, extraArgs: ["private"],
   }));
   await restart({ profiles: [...profiles, missingAgent] });
+  const expected = profiles.map(({ id }) => [{ id: "example-" + id, label: "example-" + id, effortLevels: ["low"] }]);
   const tabs = [await connect(), await connect()];
   for (const client of tabs) client.send({ type: "hello", version: 2 });
   for (const client of tabs) {
     const init = await client.next(() => true);
     assert.equal(init.type, "init");
     assert.deepEqual(init.chats, []);
+    assert.deepEqual(init.profiles.map((profile) => profile.models), [...expected, undefined]);
+    assert.ok(!JSON.stringify(init.profiles).includes("private"));
     const seen = new Set<string>();
     for (let i = 0; i < profiles.length; i++) {
       const message = await client.next(() => true);
@@ -466,11 +525,43 @@ test("an idle limits check uses the profile environment and shares the result wi
   assert.deepEqual(init.profiles.map((profile) => profile.limits?.hourly?.usedPercent), [12, 57, undefined]);
   assert.deepEqual(store.listChats(), []);
   const runs = loggedArgs();
-  assert.equal(runs.length, 2);
+  assert.deepEqual(init.profiles.map((profile) => profile.models), [...expected, undefined]);
+  assert.deepEqual(runs.map((args) => args.at(-1)).sort(), [
+    "account/rateLimits/read", "account/rateLimits/read", "model/list", "model/list",
+  ]);
   for (const [cwd, ...args] of runs) {
     assert.ok(cwd && !existsSync(cwd));
-    assert.deepEqual(args, ["app-server", "--listen", "stdio://", "initialize", "initialized", "account/rateLimits/read"]);
+    assert.deepEqual(args.slice(0, -1), ["app-server", "--listen", "stdio://", "initialize", "initialized"]);
   }
+});
+
+test("init retries only failed profiles and discards output from a failed model listing", async () => {
+  const script = join(folder, "bin", "fake-agent.mjs");
+  writeFileSync(script, `
+    import { appendFileSync, existsSync } from "node:fs";
+    if (process.argv[2] !== "models") process.exit(0);
+    const id = process.env.URAKLE_TEST_PROFILE;
+    const marker = ${JSON.stringify(join(folder, "attempt-"))} + id;
+    const first = !existsSync(marker);
+    appendFileSync(marker, "x");
+    console.log("sample-high\\tSample (High)");
+    console.log("sample-low\\tSample (Low)");
+    if (first && id === "retry") process.exitCode = 1;
+  `);
+  const profiles = ["ready", "retry"].map((id) => ({
+    ...fakeAgent, agent: "agy", id, env: { URAKLE_TEST_PROFILE: id },
+  }));
+  await restart({ profiles });
+  const models = [{ id: "sample", label: "Sample", effortLevels: ["high", "low"] }];
+  for (const expected of [[models, undefined], [models, models], [models, models]]) {
+    const client = await connect();
+    client.send({ type: "hello", version: 2 });
+    const init = await client.next(() => true);
+    assert.equal(init.type, "init");
+    assert.deepEqual(init.profiles.map((profile) => profile.models), expected);
+  }
+  assert.equal(readFileSync(join(folder, "attempt-ready"), "utf8"), "x");
+  assert.equal(readFileSync(join(folder, "attempt-retry"), "utf8"), "xx");
 });
 
 test("limits reach other clients and reconnects only for the reporting profile", async () => {
