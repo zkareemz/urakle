@@ -1,11 +1,13 @@
 import { getAdapter } from "@urakle/adapters";
-import type { Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
+import type { AgentLimits, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
 import type { Store } from "@urakle/store";
+import type { LimitsMonitor } from "./limits.ts";
 import { startTurn, type Turn } from "./turn.ts";
 import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folder.ts";
 
 export type ChatServiceOptions = {
   store: Store;
+  limits: LimitsMonitor;
   profiles: Profile[];
   defaultWorkingFolder?: string;
   protectedFolders: string[];
@@ -29,6 +31,7 @@ class RequestError extends Error {
 
 export function createChatService({
   store,
+  limits,
   profiles,
   defaultWorkingFolder,
   protectedFolders,
@@ -69,7 +72,8 @@ export function createChatService({
   }
 
   function initMessage(): ServerMessage {
-    const init = { type: "init", profiles: profiles.map(summary), chats: store.listChats() } as const;
+    const summaries = profiles.map((profile) => summary(profile, limits.get(profile.id)));
+    const init = { type: "init", profiles: summaries, chats: store.listChats() } as const;
     return defaultWorkingFolder === undefined ? init : { ...init, defaultWorkingFolder };
   }
 
@@ -104,7 +108,11 @@ export function createChatService({
       adapter,
       prompt,
       publish: broadcast,
-      onEnd: () => turns.delete(chatId),
+      onLimits: (update) => limits.update(profile.id, update),
+      onEnd() {
+        turns.delete(chatId);
+        void limits.refresh(profile);
+      },
     });
     turns.set(chatId, turn);
   }
@@ -133,6 +141,6 @@ function chatIdOf(message: ClientMessage): string | undefined {
   return "chatId" in message ? message.chatId : undefined;
 }
 
-function summary({ id, label, agent }: Profile): ProfileSummary {
-  return { id, label, agent };
+function summary({ id, label, agent }: Profile, limits?: AgentLimits): ProfileSummary {
+  return limits ? { id, label, agent, limits } : { id, label, agent };
 }

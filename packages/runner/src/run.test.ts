@@ -188,6 +188,23 @@ test("gives the command an empty stdin", async () => {
   assert.deepEqual(lines, ["stdin ended"]);
 });
 
+test("opt-in input accepts a follow-up and closes without hanging", async () => {
+  const { handle, lines, exited } = runScript(`
+    const { createInterface } = await import("node:readline");
+    for await (const line of createInterface({ input: process.stdin })) console.log(line);
+    process.exit(0);
+  `, { pipeStdin: true });
+  handle.onLine((line) => {
+    if (line === "first") {
+      handle.writeInput("second\n");
+      handle.endInput();
+    }
+  });
+  handle.writeInput("first\n");
+  assert.equal((await exited).code, 0);
+  assert.deepEqual(lines, ["first", "second"]);
+});
+
 test("runs in the given folder with env added to the current environment", async () => {
   process.env.URAKLE_TEST_KEPT = "kept";
   process.env.URAKLE_TEST_REMOVED = "removed";

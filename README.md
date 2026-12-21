@@ -15,9 +15,29 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 ```
 
 - The server finds which agents are installed and lists them in the UI.
-- Each chat runs one agent in a working folder you choose; replies, tool calls and results stream into the page live.
+- Each chat runs one agent in a working folder you choose. Replies, tool calls and results stream into the page live. Expand a tool to inspect its input and output.
+- Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
+- Press Enter to send a message or Shift+Enter for a new line. Stop ends the running turn.
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
+
+### Agent limits
+
+The right panel shows each profile's short-term and weekly limits as a percentage used. On smaller screens, open it with the gauge button in the header.
+
+The limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels. The static preview includes OpenCode as an example. Running OpenCode still requires a detector and adapter.
+
+urakle checks account limits when the first browser connects, every two minutes while connected and after turns. Tabs share a check. Checks for a profile are at least 30 seconds apart and skip recent live readings. Each check runs in a temporary folder with a 15-second timeout. The CLI may contact its provider, but the check sends no prompt and starts no model turn.
+
+| CLI | Account request |
+| --- | --- |
+| Claude Code | Experimental `get_usage` control request with transcript scanning disabled. Regular turns can also report limits. |
+| Codex | [`account/rateLimits/read`](https://developers.openai.com/codex/app-server/) over the app server's standard input and output. |
+| agy | [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) on version 1.5.22 or later. Each model group has its own readings. |
+
+Windows follow the provider's duration, often five hours and one week. Reset and update times are local. Missing or expired readings show **Unavailable**. A failed refresh leaves the previous reading marked with its last update time. Readings stay in server memory until restart and never enter chat history.
+
+Checks use the profile's binary and environment. They omit `extraArgs`, which can contain turn-specific options. Use the profile environment to select an account. Some sign-in methods, including API keys, and older CLI versions may provide no plan limits.
 
 ## Requirements
 
@@ -54,7 +74,17 @@ pnpm build      # emits dist/ in every package
 
 Packages export two entry points: `src/index.ts` under the `development` condition (used by `dev`, `test` and the type checker) and `dist/index.js` by default (used by `start`). In development Node runs the TypeScript sources directly, so there is no extra tool.
 
-The web app (`apps/web`) is the exception: Vite builds it into `apps/web/dist`, which the server serves. Its logic that is not UI lives in plain modules, tested with `node:test` like the packages.
+Vite builds the React web app into `apps/web/dist`, which the server serves. In `apps/web/src`, `app.tsx` handles the connection and `app-view.tsx` renders the shared layout. The UI uses React Aria Components and Tailwind CSS. Shared controls live in `ui.tsx` and theme colors in `styles.css` follow the system light or dark setting. The app bundles Inter and Lucide icons locally.
+
+### Static UI preview
+
+Run `pnpm dev:ui` from the repository root and open the local address Vite prints. It renders the same React components with hot reload and synthetic data. No urakle server, app data or installed agent is needed.
+
+Use the toolbar to switch scenarios or bookmark a state such as `/#streaming`, `/#failed` or `/#no-agents`. Open `/#limits` to see sample usage including full, empty and unavailable readings. Each scenario stays in place until you change it. Select chats, expand tool results and edit drafts locally. **Create chat**, **Send** and **Stop** have no effect. **Reset** restores the scenario.
+
+For screenshots, choose **Hide toolbar** or open a link such as `/#long/clean`. Press Escape to bring the toolbar back.
+
+Add scenarios to [`apps/web/src/preview/scenarios.ts`](apps/web/src/preview/scenarios.ts) with a unique id, label and app state. Use `projectChat` to replay sample events through the chat reducer. The production build excludes the preview.
 
 ## Configuration
 

@@ -1,51 +1,77 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { ArrowUp, Square } from "lucide-react";
+import { Button, TextArea, TextField } from "react-aria-components";
+import type { AgentKind } from "@urakle/protocol";
+import { AgentLogo } from "./agent-logo.tsx";
 
-export type MessageInputProps = {
+type MessageInputProps = {
+  agent?: AgentKind;
+  profile: string;
   running: boolean;
   connected: boolean;
+  initialDraft?: string;
   onSend(prompt: string): boolean;
   onStop(): void;
 };
 
-export function MessageInput({ running, connected, onSend, onStop }: MessageInputProps) {
-  const [prompt, setPrompt] = useState("");
+export function MessageInput({ agent, profile, running, connected, initialDraft, onSend, onStop }: MessageInputProps) {
+  const [prompt, setPrompt] = useState(initialDraft ?? "");
   const canSend = connected && !running && prompt.trim() !== "";
 
   const submit = () => {
-    if (!canSend) return;
-    if (onSend(prompt)) setPrompt("");
+    if (canSend && onSend(prompt)) setPrompt("");
   };
 
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    submit();
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (event.target instanceof HTMLTextAreaElement && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
     }
   };
 
   return (
-    <form className="message-input" onSubmit={onSubmit}>
-      <textarea
-        value={prompt}
-        rows={3}
-        placeholder={running ? "The agent is working…" : "Message the agent (Enter to send, Shift+Enter for a new line)"}
-        onChange={(event) => setPrompt(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      {running ? (
-        <button type="button" className="stop" disabled={!connected} onClick={onStop}>
-          Stop
-        </button>
-      ) : (
-        <button type="submit" disabled={!canSend}>
-          Send
-        </button>
-      )}
+    <form
+      className="mx-auto w-full max-w-3xl px-4 pt-3 pb-5 sm:px-6 sm:pb-7"
+      onKeyDown={onKeyDown}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <div className="rounded-[22px] border border-outline bg-surface p-3 shadow-composer focus-within:border-muted">
+        <TextField aria-label="Message" value={prompt} onChange={setPrompt}>
+          <TextArea
+            className="block min-h-8 max-h-[28dvh] w-full resize-none field-sizing-content px-1.5 py-1 text-base leading-6 outline-none placeholder:text-muted sm:min-h-14 sm:text-[15px]"
+            rows={1}
+            placeholder={running ? "Write a follow-up…" : "Message the agent…"}
+          />
+        </TextField>
+        <div className="mt-2 flex items-center gap-2 pl-1.5">
+          <AgentLogo agent={agent} size={18} />
+          <span className="mr-auto truncate text-[13px] font-medium text-muted">{profile}</span>
+          {running ? (
+            <Button
+              className="flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-surface data-disabled:opacity-40"
+              isDisabled={!connected}
+              onPress={onStop}
+            >
+              <Square size={12} fill="currentColor" />Stop
+            </Button>
+          ) : (
+            <>
+              <span className="mr-1 hidden text-xs text-muted sm:block">Shift + Enter for a new line</span>
+              <Button
+                type="submit"
+                aria-label="Send message"
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-white transition data-hovered:brightness-90 data-disabled:opacity-50"
+                isDisabled={!canSend}
+              >
+                <ArrowUp size={21} strokeWidth={2.25} />
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
     </form>
   );
 }

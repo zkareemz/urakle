@@ -1,5 +1,5 @@
 import type { AgentAdapter, AgentParser } from "@urakle/adapters";
-import type { AgentEventBody, Chat, Profile, ServerMessage } from "@urakle/protocol";
+import type { AgentEventBody, AgentLimits, Chat, Profile, ServerMessage } from "@urakle/protocol";
 import { run, type RunExit, type RunHandle } from "@urakle/runner";
 import type { Store, StoredEventBody } from "@urakle/store";
 import { maskSecrets } from "./mask-secrets.ts";
@@ -19,6 +19,7 @@ export type TurnOptions = {
   adapter: AgentAdapter;
   prompt: string;
   publish(message: ServerMessage): void;
+  onLimits(limits: AgentLimits): void;
   onEnd(): void;
 };
 
@@ -26,7 +27,7 @@ export type Turn = {
   stop(): Promise<void>;
 };
 
-export function startTurn({ store, chat, profile, adapter, prompt, publish, onEnd }: TurnOptions): Turn {
+export function startTurn({ store, chat, profile, adapter, prompt, publish, onLimits, onEnd }: TurnOptions): Turn {
   const chatId = chat.id;
   let sessionId = chat.sessionId;
   let lastSeq = 0;
@@ -43,7 +44,7 @@ export function startTurn({ store, chat, profile, adapter, prompt, publish, onEn
     setStatus("running");
     const command = adapter.buildCommand({ profile, prompt, sessionId });
     agentEnv = command.env;
-    parser = adapter.createParser();
+    parser = adapter.createParser(onLimits);
     handle = run({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });
     handle.onLine((line) => guard(() => parser?.push(line).forEach(handleReportedEvent)));
     handle.onSkippedLine(() => guard(() => record({ type: "error", message: skippedLineMessage })));

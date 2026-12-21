@@ -1,0 +1,1 @@
+{"type":"control_response","response":{"request_id":"limits","subtype":"success","response":{"session":{"total_cost_usd":0,"total_api_duration_ms":0,"model_usage":{}},"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":1,"utilization_precise":0.8,"resets_at":"2026-01-01T00:00:00+00:00"},"seven_day":{"utilization":50,"resets_at":"2026-01-07T00:00:00+00:00"}}}}}

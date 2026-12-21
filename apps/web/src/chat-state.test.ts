@@ -43,6 +43,18 @@ test("init fills profiles, chats and the default working folder", () => {
   assert.equal(state.defaultWorkingFolder, "/work");
 });
 
+test("profile limits update independently of the selected chat and reset on init", () => {
+  const before = connected("a");
+  const limits = { weekly: { usedPercent: 0 } };
+  const after = apply(before, { type: "limits", profileId: "second", limits });
+  assert.equal(after.profiles[0]?.limits, undefined);
+  assert.deepEqual(after.profiles[1]?.limits, limits);
+  assert.equal(after.selectedChatId, "a");
+  assert.equal(after.histories, before.histories);
+  const reloaded = apply(after, { type: "init", profiles, chats: before.chats });
+  assert.equal(reloaded.profiles[1]?.limits, undefined);
+});
+
 test("init keeps the chat selected from the page address only if it exists", () => {
   assert.equal(connected("b").selectedChatId, "b");
   assert.equal(connected("gone").selectedChatId, undefined);

@@ -17,9 +17,22 @@ export type Profile = {
 
 type ProfileSummaryField = "id" | "label" | "agent";
 
+export type UsageWindow = { usedPercent: number; resetsAt?: number };
+
+export type LimitWindows = {
+  hourly?: UsageWindow & { hours: number };
+  weekly?: UsageWindow;
+};
+
+export type AgentLimits = LimitWindows & {
+  groups?: (LimitWindows & { name: string })[];
+  reportedAt?: number;
+  refreshFailed?: boolean;
+};
+
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
-};
+} & { limits?: AgentLimits };
 
 export type AgentEventBody =
   | { type: "session"; sessionId: string }
@@ -70,6 +83,7 @@ export type ServerMessage =
       defaultWorkingFolder?: string;
     }
   | { type: "chats"; chats: Chat[] }
+  | { type: "limits"; profileId: string; limits: AgentLimits }
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
   | { type: "history"; chatId: string; events: ChatEvent[] }

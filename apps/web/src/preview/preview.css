@@ -1,0 +1,38 @@
+.preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+.preview > .app {
+  height: 100%;
+}
+
+.preview-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  font: 13px system-ui, sans-serif;
+  background: #20242e;
+  color: #f7f8ff;
+  color-scheme: dark;
+}
+
+.preview-bar label {
+  font-weight: 600;
+}
+
+.preview-bar :is(select, button) {
+  border: 1px solid #596171;
+  border-radius: 5px;
+  background: #303644;
+  color: inherit;
+  padding: 4px 8px;
+}
+
+.preview-bar a {
+  margin-left: auto;
+  color: inherit;
+}

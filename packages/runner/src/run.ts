@@ -22,6 +22,7 @@ export type RunOptions = {
   command: string;
   args: string[];
   cwd: string;
+  pipeStdin?: boolean;
   env?: Record<string, string | undefined>;
   stopTimeoutMs?: number;
   outputDrainMs?: number;
@@ -38,6 +39,8 @@ export type RunExit = {
 };
 
 export type RunHandle = {
+  writeInput(text: string): void;
+  endInput(): void;
   onLine(handler: (line: string) => void): void;
   onSkippedLine(handler: () => void): void;
   onStderr(handler: (text: string) => void): void;
@@ -75,6 +78,8 @@ export function run(options: RunOptions): RunHandle {
   let termination: Promise<void> | undefined;
 
   const handle: RunHandle = {
+    writeInput: (text) => void running?.child.stdin?.write(text),
+    endInput: () => void running?.child.stdin?.end(),
     onLine: (handler) => void lineHandlers.push(handler),
     onSkippedLine: (handler) => void skippedLineHandlers.push(handler),
     onStderr: (handler) => void stderrHandlers.push(handler),
@@ -114,10 +119,10 @@ export function run(options: RunOptions): RunHandle {
         resolve();
       });
     });
-    child.stdout?.on("error", ignoreReadError).on("data", (chunk: Buffer) => {
+    child.stdout?.on("error", ignorePipeError).on("data", (chunk: Buffer) => {
       if (!exit) stdoutLines.push(chunk);
     });
-    child.stderr?.on("error", ignoreReadError).on("data", (chunk: Buffer) => {
+    child.stderr?.on("error", ignorePipeError).on("data", (chunk: Buffer) => {
       if (exit) return;
       stderrTail.push(chunk);
       emitStderr(stderrDecoder.write(chunk));
@@ -163,7 +168,7 @@ export function run(options: RunOptions): RunHandle {
 }
 
 function startChild(
-  { command, args, cwd, env }: RunOptions,
+  { command, args, cwd, env, pipeStdin }: RunOptions,
   onSpawnError: (spawnError: string) => void,
 ): RunningChild | undefined {
   const knownProblem = processTreeUnsupportedReason(process.platform) ?? workingFolderError(cwd);
@@ -175,9 +180,10 @@ function startChild(
     const child = spawn(command, args, {
       cwd,
       env: { ...process.env, ...env },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [pipeStdin ? "pipe" : "ignore", "pipe", "pipe"],
       detached: true,
     });
+    child.stdin?.on("error", ignorePipeError);
     if (child.pid !== undefined) return { child, pid: child.pid, tree: createProcessTree(child.pid) };
     child.once("error", (error) => onSpawnError(describeSpawnError(error, command)));
   } catch (error) {
@@ -186,7 +192,7 @@ function startChild(
   return undefined;
 }
 
-function ignoreReadError() {}
+function ignorePipeError() {}
 
 function letLeftoversKeepOutput(child: ChildProcess) {
   for (const stream of [child.stdout, child.stderr]) {

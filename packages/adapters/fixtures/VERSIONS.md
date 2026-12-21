@@ -205,3 +205,11 @@ Events, their order and their fields are unchanged; only values were replaced.
 ## Not captured
 
 For every agent: denied tool calls and thinking text. For Claude also: failures of tools other than a shell command, edits to files, several tool calls in one turn, and a resumed turn with a skip-permissions flag. For agy also: a resumed turn with a skip-permissions flag. The browser smoke run did use that last command, but no fixture was saved from it.
+
+## Account limits
+
+The files under `limits/` contain extracts from account responses captured with the versions above. Percentages and dates are examples. Unrelated fields are omitted. Each check ran in an empty temporary folder without a user message.
+
+- Claude Code received a stream-json `control_request` with subtype `get_usage` and `skip_behaviors: true`. The session reported zero API time and cost and an empty model usage map. The control response uses percentages and ISO reset times. The live `rate_limit_event` uses fractions and Unix seconds.
+- Codex received `initialize`, then `initialized` and `account/rateLimits/read` on app-server stdio. No thread or turn was started. Durations are in minutes and resets are Unix seconds.
+- `agy usage --json` reported zero turns and zero tokens. The structured buckets give fractions remaining. A full bucket can omit its reset time.

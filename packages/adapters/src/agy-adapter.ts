@@ -1,4 +1,5 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
+import { agyLimitsQuery } from "./agy-limits.ts";
 import { createAgyParser } from "./agy-parser.ts";
 import { isUsableSessionId } from "./session-id.ts";
 
@@ -10,6 +11,7 @@ const looksLikeOption = /^-\S/;
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
+  createLimitsQuery: agyLimitsQuery,
   buildCommand({ profile, prompt, sessionId }) {
     const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId)];
     return {

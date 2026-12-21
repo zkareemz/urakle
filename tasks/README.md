@@ -18,6 +18,11 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 - [x] 11 — `urakle` start command + end-to-end check with Claude (checkpoint)
 - [x] 12 — Codex detector + adapter
 - [x] 13 — agy detector + adapter
+- [x] 14 — [Static web preview](14-web-preview.md)
+- [x] 15 — [Web redesign](15-web-redesign.md)
+- [x] 16 — [Agent limits panel](16-agent-limits.md)
+- [x] 17 — [Agent logos](17-agent-logos.md)
+- [x] 18 — [Refresh agent limits without a turn](18-usage-refresh.md)
 
 Leftovers from finished tasks are in [`OPEN.md`](OPEN.md).
 

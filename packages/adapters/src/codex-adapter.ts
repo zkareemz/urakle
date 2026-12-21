@@ -1,4 +1,5 @@
 import type { AgentAdapter } from "./adapter.ts";
+import { codexLimitsQuery } from "./codex-limits.ts";
 import { createCodexParser } from "./codex-parser.ts";
 import { isUsableSessionId } from "./session-id.ts";
 
@@ -11,6 +12,7 @@ export const codexAdapter: AgentAdapter = {
   kind: "codex",
   capabilities: { resume: true, liveTokens: false, skipPermissions: true },
   irrelevantStderrLines: [/^Reading additional input from stdin\b/],
+  createLimitsQuery: codexLimitsQuery,
   buildCommand({ profile, prompt, sessionId }) {
     const extraArgsEndedByOwnFlag = [...(profile.extraArgs ?? []), jsonOutputArg];
     const turnArgs = sessionId === undefined ? skipChecksArgs : ["resume", ...skipChecksArgs, resumableId(sessionId)];

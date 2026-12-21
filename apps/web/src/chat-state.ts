@@ -86,6 +86,13 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       };
     case "chats":
       return { ...state, chats: message.chats };
+    case "limits":
+      return {
+        ...state,
+        profiles: state.profiles.map((profile) =>
+          profile.id === message.profileId ? { ...profile, limits: message.limits } : profile,
+        ),
+      };
     case "chat":
       return applyChat(state, message.chat);
     case "chat-created":

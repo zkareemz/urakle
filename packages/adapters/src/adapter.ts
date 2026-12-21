@@ -1,4 +1,4 @@
-import type { AgentCapabilities, AgentEventBody, AgentKind, Profile } from "@urakle/protocol";
+import type { AgentCapabilities, AgentEventBody, AgentKind, AgentLimits, Profile } from "@urakle/protocol";
 
 export type TurnRequest = {
   profile: Profile;
@@ -14,6 +14,11 @@ export type AgentCommand = {
 
 export type TurnOutcome = { stoppedByUser: boolean };
 
+export type LimitsQuery = AgentCommand & {
+  initialInput?: string;
+  read(line: string): { input: string } | { limits: AgentLimits } | undefined;
+};
+
 export type AgentParser = {
   push(line: string): AgentEventBody[];
   flush?(outcome?: TurnOutcome): AgentEventBody[];
@@ -24,6 +29,7 @@ export type AgentAdapter = {
   capabilities: AgentCapabilities;
   irrelevantStderrLines?: readonly RegExp[];
   buildCommand(request: TurnRequest): AgentCommand;
-  createParser(): AgentParser;
+  createLimitsQuery?(profile: Profile): LimitsQuery;
+  createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;
 };

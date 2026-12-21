@@ -1,4 +1,5 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
+import { claudeLimitsQuery } from "./claude-limits.ts";
 import { createClaudeParser } from "./claude-parser.ts";
 import { isUsableSessionId } from "./session-id.ts";
 
@@ -9,6 +10,7 @@ const skipPermissionsArg = "--dangerously-skip-permissions";
 export const claudeAdapter: AgentAdapter = {
   kind: "claude",
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
+  createLimitsQuery: claudeLimitsQuery,
   buildCommand({ profile, prompt, sessionId }) {
     const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...(profile.extraArgs ?? [])];
     return {

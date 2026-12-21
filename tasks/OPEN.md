@@ -31,6 +31,7 @@ None.
 - [12, 13] Codex and agy report little about sub-agents: Codex that one was started and waited for, agy only its start.
 - [13] agy reports only the path for file writes and edits, not the change.
 - [13] A slash command that agy answers with nothing leaves a blank completed turn.
+- [18] Claude Code’s idle limits query uses the experimental `get_usage` control request. If unsupported, live turn readings still work. Account checks use the profile environment and skip turn-specific `extraArgs`.
 
 ## Not tested
 - [01, 04] On Linux (Debian 13, arm64, Node 22.18) the checks, the server, Stop, server shutdown and the watchdog work, but only with a stand-in agent: no real agent CLI was run there, nor was opening a desktop browser tried.

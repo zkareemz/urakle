@@ -5,6 +5,7 @@ import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import { createChatService } from "./chat-service.ts";
 import { parseClientMessage } from "./client-message.ts";
+import { checkLimits, createLimitsMonitor } from "./limits.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import {
   acceptWebSocket,
@@ -36,12 +37,14 @@ export type RunningServer = {
 };
 
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  let closing: Promise<void> | undefined;
   const clients = new Set<WebSocketConnection>();
   const broadcast = (message: ServerMessage) => {
     const text = JSON.stringify(message);
     for (const client of clients) client.send(text);
   };
-  const chats = createChatService({ ...options, broadcast });
+  const limits = createLimitsMonitor(options.profiles, broadcast, (query) => checkLimits(query, options.protectedFolders));
+  const chats = createChatService({ ...options, limits, broadcast });
   const server = createServer(serveStaticFiles(options.webFolder));
 
   server.on("upgrade", (request, socket, head: Buffer) => {
@@ -52,21 +55,27 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     if (!isSameLocalOrigin(request)) return rejectUpgrade(socket, 403, "Forbidden");
     const client = acceptWebSocket(request, socket, head);
     clients.add(client);
-    client.onClose(() => clients.delete(client));
+    client.onClose(() => {
+      clients.delete(client);
+      if (!clients.size) limits.pause();
+    });
     client.onMessage((text) => {
       const reply = (message: ServerMessage) => client.send(JSON.stringify(message));
       const message = parseClientMessage(text);
       if (message === undefined) return reply({ type: "error", message: "Unrecognized message." });
       chats.handle(message, reply);
+      if (message.type === "hello" && !closing) limits.start();
     });
   });
 
   const port = await listen(server, options.port);
-  let closing: Promise<void> | undefined;
   return {
     port,
     url: `http://${host}:${port}`,
-    close: () => (closing ??= close(server, clients)),
+    close() {
+      limits.pause();
+      return closing ??= close(server, clients);
+    },
   };
 }
 

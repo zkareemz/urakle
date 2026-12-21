@@ -322,6 +322,83 @@ test("answers hello with profile summaries, chats and the default working folder
   });
 });
 
+test("an idle limits check uses the profile environment and shares the result with both tabs and reconnects", async () => {
+  const script = join(folder, "bin", "fake-agent.mjs");
+  const fixture = join(import.meta.dirname, "../../../packages/adapters/fixtures/limits/codex.json");
+  writeFileSync(script, `
+    import { appendFileSync, readFileSync } from "node:fs";
+    import { createInterface } from "node:readline";
+    const methods = [];
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { id, method } = JSON.parse(line);
+      methods.push(method);
+      if (id === 1) console.log(JSON.stringify({ id, result: {} }));
+      if (id === 2) {
+        const data = JSON.parse(readFileSync(${JSON.stringify(fixture)}, "utf8"));
+        data.result.rateLimitsByLimitId.codex.primary.usedPercent = Number(process.env.URAKLE_TEST_USAGE);
+        data.result.extra = "private";
+        console.log(JSON.stringify(data));
+      }
+    }
+    appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify([process.cwd(), ...process.argv.slice(2), ...methods]) + "\\n");
+  `);
+  const profiles = ["12", "57"].map((usage) => ({
+    ...fakeAgent, agent: "codex", id: usage, env: { URAKLE_TEST_USAGE: usage }, extraArgs: ["private"],
+  }));
+  await restart({ profiles: [...profiles, missingAgent] });
+  const tabs = [await connect(), await connect()];
+  for (const client of tabs) client.send({ type: "hello" });
+  for (const client of tabs) {
+    const init = await client.next(() => true);
+    assert.equal(init.type, "init");
+    assert.deepEqual(init.chats, []);
+    const seen = new Set<string>();
+    for (let i = 0; i < profiles.length; i++) {
+      const message = await client.next(() => true);
+      assert.equal(message.type, "limits");
+      assert.equal(message.limits.hourly?.usedPercent, Number(message.profileId));
+      assert.ok(message.limits.reportedAt);
+      assert.ok(!JSON.stringify(message).includes("private"));
+      seen.add(message.profileId);
+    }
+    assert.deepEqual(seen, new Set(["12", "57"]));
+  }
+  const reloaded = await connect();
+  reloaded.send({ type: "hello" });
+  const init = await reloaded.next(() => true);
+  assert.equal(init.type, "init");
+  assert.deepEqual(init.profiles.map((profile) => profile.limits?.hourly?.usedPercent), [12, 57, undefined]);
+  assert.deepEqual(store.listChats(), []);
+  const runs = loggedArgs();
+  assert.equal(runs.length, 2);
+  for (const [cwd, ...args] of runs) {
+    assert.ok(cwd && !existsSync(cwd));
+    assert.deepEqual(args, ["app-server", "--listen", "stdio://", "initialize", "initialized", "account/rateLimits/read"]);
+  }
+});
+
+test("limits reach other clients and reconnects only for the reporting profile", async () => {
+  const client = await connect();
+  const observer = await connect();
+  const chatId = await createChat(client);
+  client.send({ type: "send", chatId, prompt: "hello" });
+  const message = await observer.next((message) => message.type === "limits");
+  assert.equal(message.type, "limits");
+  assert.equal(message.profileId, fakeAgent.id);
+  assert.equal(message.limits.hourly?.usedPercent, 50);
+  assert.equal(message.limits.weekly?.usedPercent, 50);
+  await client.eventsUntilTurnEnd(chatId);
+  const reloaded = await connect();
+  reloaded.send({ type: "hello" });
+  const init = await reloaded.next((message) => message.type === "init");
+  assert.equal(init.type, "init");
+  const latest = init.profiles[0]?.limits;
+  assert.ok(latest?.reportedAt && message.limits.reportedAt);
+  assert.ok(latest.reportedAt >= message.limits.reportedAt);
+  assert.deepEqual(latest, { ...message.limits, reportedAt: latest.reportedAt });
+  assert.equal(init.profiles[1]?.limits, undefined);
+});
+
 test("runs a turn, streams its events and keeps the history", async () => {
   const client = await connect();
   const chatId = await createChat(client);

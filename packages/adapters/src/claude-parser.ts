@@ -1,4 +1,4 @@
-import type { AgentEventBody } from "@urakle/protocol";
+import type { AgentEventBody, AgentLimits, UsageWindow } from "@urakle/protocol";
 import type { AgentParser } from "./adapter.ts";
 import { claudeRetryMessage } from "./claude-retry.ts";
 import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
@@ -8,7 +8,26 @@ import { toolOutputText } from "./tool-output.ts";
 
 const blockTypesNotShown = new Set<unknown>(["thinking", "redacted_thinking"]);
 
-export function createClaudeParser(): AgentParser {
+function usageWindow(value: unknown): UsageWindow | undefined {
+  if (!isJsonObject(value)) return;
+  const { utilization, resetsAt } = value;
+  if (typeof utilization !== "number" || !Number.isFinite(utilization) || utilization < 0 || utilization > 1) return;
+  if (typeof resetsAt !== "number" || !Number.isSafeInteger(resetsAt) || resetsAt <= 0) return;
+  return { usedPercent: utilization * 100, resetsAt: resetsAt * 1000 };
+}
+
+function readLimits(info: unknown): AgentLimits | undefined {
+  if (!isJsonObject(info) || !isJsonObject(info.unifiedWindows)) return;
+  const hourly = usageWindow(info.unifiedWindows.five_hour);
+  const weekly = usageWindow(info.unifiedWindows.seven_day);
+  if (!hourly && !weekly) return;
+  const limits: AgentLimits = {};
+  if (hourly) limits.hourly = { ...hourly, hours: 5 };
+  if (weekly) limits.weekly = weekly;
+  return limits;
+}
+
+export function createClaudeParser(onLimits?: (limits: AgentLimits) => void): AgentParser {
   const sentTexts = new Map<string, string | undefined>();
   let sentSessionId: string | undefined;
   let errorsAwaitingResult: string[] = [];
@@ -29,8 +48,11 @@ export function createClaudeParser(): AgentParser {
         return contentBlocks(message).flatMap(readToolResult);
       case "result":
         return readResult(message);
-      case "rate_limit_event":
+      case "rate_limit_event": {
+        const limits = readLimits(message.rate_limit_info);
+        if (limits) onLimits?.(limits);
         return [];
+      }
       default:
         if (message !== undefined && hasTurnStarted) hasUnrecognizedReply = true;
         return undefined;

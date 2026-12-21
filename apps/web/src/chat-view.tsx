@@ -1,55 +1,115 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { LoaderCircle, MessagesSquare } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
-import { chatName, profileLabel, withoutReplacedTexts, type AppState } from "./chat-state.ts";
+import { AgentLogo } from "./agent-logo.tsx";
+import type { AppState } from "./chat-state.ts";
 import { EventItem } from "./event-item.tsx";
 import { MessageInput } from "./message-input.tsx";
+import { transcript } from "./transcript.ts";
 
-export type ChatViewProps = {
+type ChatViewProps = {
   chat: Chat;
   state: AppState;
+  initialDraft?: string;
   onSend(prompt: string): boolean;
   onStop(): void;
 };
 
-export function ChatView({ chat, state, onSend, onStop }: ChatViewProps) {
+export function ChatView({ chat, state, initialDraft, onSend, onStop }: ChatViewProps) {
   const events = state.histories[chat.id];
   const liveText = state.liveTexts[chat.id];
   const status = state.statuses[chat.id];
   const running = chat.status === "running";
-  const end = useRef<HTMLDivElement>(null);
+  const profile = state.profiles.find(({ id }) => id === chat.profileId);
+  const label = profile?.label ?? chat.profileId;
+  const turns = useMemo(() => transcript(events ?? []), [events]);
+  const history = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const latestPrompt = turns.at(-1)?.user?.seq;
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [events?.length, liveText, status]);
+  useLayoutEffect(() => {
+    const element = history.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    following.current = true;
+  }, [latestPrompt]);
+
+  useLayoutEffect(() => {
+    const element = history.current;
+    if (element && following.current) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [events, liveText, status]);
 
   return (
-    <section className="chat-view">
-      <header className="chat-header">
-        <h1>{chatName(chat)}</h1>
-        <div className="chat-header-meta">
-          <span>{profileLabel(state, chat.profileId)}</span>
-          <span className="folder">{chat.workingFolder}</span>
-          <span className={running ? "status running" : "status"}>{running ? "Running" : "Idle"}</span>
+    <>
+      <div
+        ref={history}
+        role="log"
+        aria-label="Conversation"
+        className="relative min-h-0 flex-1 overflow-y-auto"
+        onScroll={({ currentTarget }) => {
+          const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+          following.current = scrollHeight - scrollTop - clientHeight < 32;
+        }}
+      >
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-4 py-5 text-[15px] leading-6 wrap-anywhere sm:gap-7 sm:px-6 sm:py-7">
+          {events === undefined && <p className="m-auto text-sm text-muted">Loading history…</p>}
+          {events?.length === 0 && !running && (
+            <div className="m-auto flex flex-col items-center gap-3 text-center">
+              <MessagesSquare className="text-muted" size={28} strokeWidth={1.5} />
+              <h2 className="text-xl font-semibold tracking-tight">Chat with {label}</h2>
+              <p className="text-sm text-muted">Send a message to get started.</p>
+            </div>
+          )}
+          {turns.map(({ user, reply }, index) => {
+            const active = running && index === turns.length - 1;
+            return (
+              <div key={user?.seq ?? "initial"} className="flex flex-col gap-5">
+                {user && (
+                  <div className="max-w-[90%] self-end rounded-[20px] bg-soft px-4 py-2.5 whitespace-pre-wrap sm:max-w-[85%]">
+                    <span className="sr-only">You: </span>{user.prompt}
+                  </div>
+                )}
+                {(reply.length > 0 || active) && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      <AgentLogo agent={profile?.agent} />{label}
+                    </div>
+                    {reply.map(({ event, result }) => <EventItem key={event.seq} event={event} result={result} />)}
+                    {active && liveText !== undefined && (
+                      <p className="whitespace-pre-wrap after:ml-0.5 after:inline-block after:h-4 after:w-1.5 after:bg-accent after:align-middle">{liveText}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {turns.length === 0 && liveText && <p className="whitespace-pre-wrap">{liveText}</p>}
+          {(status || (running && !liveText && events)) && (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted">
+              <LoaderCircle size={15} className="motion-safe:animate-spin" />
+              {status ?? "Working…"}
+            </div>
+          )}
         </div>
-      </header>
-      <div className="events">
-        {events === undefined && <p className="hint">Loading history…</p>}
-        {events?.length === 0 && <p className="hint">No messages yet. Say something to the agent.</p>}
-        {events && withoutReplacedTexts(events).map((event) => <EventItem key={event.seq} event={event} />)}
-        {liveText !== undefined && <div className="event agent-text live">{liveText}</div>}
-        {status !== undefined && (
-          <div className="event agent-status" role="status">
-            {status}
-          </div>
-        )}
-        <div ref={end} />
       </div>
       <MessageInput
+        profile={label}
+        agent={profile?.agent}
+        initialDraft={initialDraft}
         running={running}
         connected={state.connection === "open" && state.ready}
         onSend={onSend}
         onStop={onStop}
       />
-    </section>
+    </>
   );
 }

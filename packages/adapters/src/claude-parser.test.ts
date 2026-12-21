@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody } from "@urakle/protocol";
+import type { AgentEventBody, AgentLimits } from "@urakle/protocol";
 import { createClaudeParser } from "./claude-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/claude");
@@ -48,6 +48,34 @@ const failedCommandEvents: AgentEventBody[] = [
 function fixtureLines(name: string): string[] {
   return readFileSync(join(fixtureFolder, name), "utf8").trimEnd().split("\n");
 }
+
+test("usage reports contain only the two limit windows, separate from chat events", () => {
+  const updates: AgentLimits[] = [];
+  const parser = createClaudeParser((limits) => updates.push(limits));
+  const events = fixtureLines("first-turn.jsonl").flatMap((line) => parser.push(line));
+  assert.deepEqual(events, firstTurnEvents);
+  assert.ok(updates.length > 0);
+  assert.deepEqual(updates[0], {
+    hourly: { hours: 5, usedPercent: 50, resetsAt: 1767225600000 },
+    weekly: { usedPercent: 50, resetsAt: 1767225600000 },
+  });
+});
+
+test("invalid limits are ignored without losing a valid window or treating zero as missing", () => {
+  const updates: AgentLimits[] = [];
+  const parser = createClaudeParser((limits) => updates.push(limits));
+  function report(unifiedWindows: unknown) {
+    parser.push(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows } }));
+  }
+  report(null);
+  report({ five_hour: { utilization: 2, resetsAt: 10 }, seven_day: { utilization: 0.1 } });
+  report({ five_hour: { utilization: 0, resetsAt: 10 }, seven_day: { utilization: -1, resetsAt: 20 } });
+  report({ seven_day: { utilization: 1, resetsAt: 20 } });
+  assert.deepEqual(updates, [
+    { hourly: { hours: 5, usedPercent: 0, resetsAt: 10000 } },
+    { weekly: { usedPercent: 100, resetsAt: 20000 } },
+  ]);
+});
 
 function pushAndFlush(lines: string[]) {
   const parser = createClaudeParser();
