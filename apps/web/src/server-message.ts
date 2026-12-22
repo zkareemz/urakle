@@ -22,6 +22,12 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
   "chat-deleted": ({ chatId }) => isString(chatId),
   skills: ({ chatId, skills, unavailable }) =>
     isString(chatId) && isListOf(skills, isSkill) && isOptional(unavailable, isTrue),
+  files: ({ chatId, folder, entries, truncated, unavailable }) =>
+    isString(chatId) &&
+    isString(folder) &&
+    isListOf(entries, isFolderEntry) &&
+    isOptional(truncated, isTrue) &&
+    isOptional(unavailable, isString),
   history: ({ chatId, events, continues, more }) =>
     isString(chatId) && Array.isArray(events) && isOptional(continues, isTrue) && isOptional(more, isTrue),
   event: ({ event }) => isChatEvent(event),
@@ -121,6 +127,10 @@ function isModel(value: unknown): boolean {
 
 function isSkill(value: unknown): boolean {
   return isObject(value) && isString(value.name) && isString(value.invocation) && isOptional(value.description, isString);
+}
+
+function isFolderEntry(value: unknown): boolean {
+  return isObject(value) && isString(value.name) && (value.kind === "file" || value.kind === "folder");
 }
 
 function isLimits(value: unknown): boolean {

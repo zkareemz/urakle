@@ -32,6 +32,10 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
     case "list-skills":
     case "stop":
       return isString(value.chatId) ? { type: value.type, chatId: value.chatId } : undefined;
+    case "list-files":
+      return isString(value.chatId) && isString(value.folder)
+        ? { type: value.type, chatId: value.chatId, folder: value.folder }
+        : undefined;
     case "send":
       return isString(value.requestId) && isString(value.chatId) && isString(value.prompt)
         ? { type: value.type, requestId: value.requestId, chatId: value.chatId, prompt: value.prompt }

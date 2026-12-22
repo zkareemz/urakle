@@ -75,7 +75,7 @@ test("folder choices and server startup information are validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "skills", "history", "event", "error"]) {
+  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
@@ -90,6 +90,19 @@ test("a skills list carries a name and invocation per skill and may say it is un
   assert.equal(parse({ ...skills, unavailable: false }), "incompatible");
   for (const broken of [{ invocation: "/x " }, { name: "x" }, { name: "x", invocation: "/x ", description: 2 }]) {
     assert.equal(parse({ ...skills, skills: [broken] }), "incompatible", JSON.stringify(broken));
+  }
+});
+
+test("a file listing carries a folder and entries and may be cut short or unavailable", () => {
+  const files = { type: "files", chatId: "a", folder: "src/", entries: [{ name: "lib", kind: "folder" }, { name: "a.ts", kind: "file" }] };
+  assert.deepEqual(parse(files), files);
+  assert.deepEqual(parse({ ...files, truncated: true }), { ...files, truncated: true });
+  assert.deepEqual(parse({ ...files, entries: [], unavailable: "Missing." }), { ...files, entries: [], unavailable: "Missing." });
+  assert.equal(parse({ ...files, truncated: false }), "incompatible");
+  assert.equal(parse({ ...files, unavailable: true }), "incompatible");
+  assert.equal(parse({ ...files, folder: undefined }), "incompatible");
+  for (const broken of [{ name: "x" }, { kind: "file" }, { name: "x", kind: "link" }]) {
+    assert.equal(parse({ ...files, entries: [broken] }), "incompatible", JSON.stringify(broken));
   }
 });
 

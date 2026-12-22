@@ -26,6 +26,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Effort level** — A model-specific setting for how much reasoning to use. An absent `effortLevels` field means the CLI gave no usable information. An empty list means no levels were offered.
 
+**File mention**: A path in a message, written `@path` relative to the chat's working folder (`../` goes above it). Typing `@` at the start of a message or after whitespace lists one folder at a time to pick from. A picked file shows as a **file chip**, one element that a single Backspace removes. The agent gets the path as plain text, quoted (`@"my file.md"`) only when it has whitespace.
+
 **Fixture**: Real output captured from an agent CLI and saved to disk, so adapters can be tested without calling the agent.
 
 **Headless mode**: Running an agent CLI without its terminal UI, printing machine-readable JSON instead (e.g. `claude -p --output-format stream-json`).

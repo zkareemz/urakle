@@ -90,12 +90,16 @@ const conversation: ChatEventBody[] = [
   { type: "session", sessionId: "example-session" },
   { type: "tool-call", name: "Read", callId: "read", input: { file: "src/search.ts", lines: [12, 13] } },
   { type: "tool-result", callId: "read", output: "const filters = new Set()\nconst page = 1", isError: false },
+  { type: "tool-call", name: "Search", callId: "search", input: { pattern: "filters", path: "src" } },
+  { type: "tool-result", callId: "search", output: "src/search.ts:12\nsrc/search-bar.ts:40", isError: false },
   { type: "text", text: "The page stores filters in memory. A refresh creates an empty set. We can save them in the URL so shared links work too." },
   completed,
   { type: "user", prompt: "Do that and add a test.\nMake sure Back restores the previous filters." },
   { type: "text", messageId: "partial", text: "I’ll save the filters in local storage." },
   { type: "text-replaced", messageIds: ["partial"] },
   { type: "text", text: "I’ll use the query string and listen for history changes." },
+  { type: "tool-call", name: "Edit", callId: "edit", input: { file: "src/search.ts" } },
+  { type: "tool-result", callId: "edit", output: "Updated src/search.ts", isError: false },
   { type: "tool-call", name: "Run", callId: "test", input: "pnpm test search" },
   { type: "tool-result", callId: "test", output: "PASS search.test.ts\n  ✓ restores filters on reload\n  ✓ restores filters on back", isError: false },
   { type: "text", text: "Filters now survive a refresh. Back and Forward restore earlier selections, and clearing all filters removes them from the URL. Both tests passed." },
@@ -220,6 +224,31 @@ function withSkills(state: AppState): AppState {
   return { ...state, skills: { ...state.skills, [state.selectedChatId]: { list } } };
 }
 
+function withFiles(state: AppState): AppState {
+  if (state.selectedChatId === undefined) return state;
+  const folders = {
+    "": {
+      entries: [
+        { name: ".github", kind: "folder" },
+        { name: "docs", kind: "folder" },
+        { name: "src", kind: "folder" },
+        { name: ".env", kind: "file" },
+        { name: "package.json", kind: "file" },
+        { name: "README.md", kind: "file" },
+      ],
+    },
+    "src/": {
+      entries: [
+        { name: "components", kind: "folder" },
+        { name: "app.tsx", kind: "file" },
+        { name: "main.tsx", kind: "file" },
+        { name: "styles.css", kind: "file" },
+      ],
+    },
+  } satisfies AppState["files"][string];
+  return { ...state, files: { ...state.files, [state.selectedChatId]: folders } };
+}
+
 const defaultScenario: Scenario = { id: "conversation", label: "Conversation and tools", state: selected };
 
 export const scenarios: Scenario[] = [
@@ -239,6 +268,7 @@ export const scenarios: Scenario[] = [
   },
   { id: "draft", label: "Multiline draft", state: selected, initialDraft: "Can you check this on mobile too?\nInclude the empty state." },
   { id: "skills", label: "Skills menu", state: withSkills(selected), initialDraft: "/re" },
+  { id: "files", label: "Files menu", state: withFiles(selected), initialDraft: 'Compare @"docs/release notes.md" with @src/' },
   { id: "running", label: "Tool in progress", state: running },
   { id: "streaming", label: "Streaming reply", state: { ...selected, selectedChatId: review.id } },
   { id: "retrying", label: "Agent retry", state: retrying },

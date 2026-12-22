@@ -3,10 +3,10 @@ import { LoaderCircle, MessagesSquare } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import type { AppState } from "./chat-state.ts";
-import { AgentText, EventItem } from "./event-item.tsx";
+import { AgentText, EventItem, ToolList } from "./event-item.tsx";
 import { MessageInput } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
-import { transcript } from "./transcript.ts";
+import { replyBlocks, transcript } from "./transcript.ts";
 
 type ChatViewProps = {
   chat: Chat;
@@ -14,10 +14,11 @@ type ChatViewProps = {
   initialDraft?: string;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
+  onListFiles(folder: string): void;
   onStop(): void;
 };
 
-export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmission, onStop }: ChatViewProps) {
+export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmission, onListFiles, onStop }: ChatViewProps) {
   const events = state.histories[chat.id];
   const liveText = state.liveTexts[chat.id];
   const status = state.statuses[chat.id];
@@ -29,6 +30,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const latestPrompt = turns.at(-1)?.user?.seq;
+  const previousPrompts = useMemo(() => turns.flatMap(({ user }) => user ? [user.prompt] : []), [turns]);
 
   useLayoutEffect(() => {
     const element = history.current;
@@ -64,6 +66,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
           following.current = scrollHeight - scrollTop - clientHeight < 32;
         }}
       >
+        <div aria-hidden className="pointer-events-none sticky top-0 z-10 -mb-6 h-6 bg-linear-to-b from-surface to-transparent" />
         <div ref={content} className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-4 py-5 text-[15px] leading-6 wrap-anywhere sm:gap-7 sm:px-6 sm:py-7">
           {events === undefined && <p className="m-auto text-sm text-muted">Loading history…</p>}
           {events?.length === 0 && !running && (
@@ -92,7 +95,9 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
                         </span>
                       )}
                     </div>
-                    {reply.map(({ event, result }) => <EventItem key={event.seq} event={event} result={result} />)}
+                    {replyBlocks(reply).map((block) => block.kind === "tools"
+                      ? <ToolList key={block.items[0]!.event.seq} items={block.items} />
+                      : <EventItem key={block.item.event.seq} event={block.item.event} result={block.item.result} />)}
                     {active && liveText !== undefined && <AgentText text={liveText} streaming />}
                   </div>
                 )}
@@ -112,9 +117,12 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
         profile={label}
         agent={profile?.agent}
         initialDraft={initialDraft}
+        previousPrompts={previousPrompts}
         selection={selectionLabel(chat, profile?.models)}
         submission={state.submissions[chat.id]}
         skills={state.skills[chat.id]}
+        files={state.files[chat.id]}
+        onListFiles={onListFiles}
         running={running}
         connected={state.connection === "open" && state.ready}
         onSend={onSend}

@@ -45,6 +45,11 @@ export type AgentSkill = {
   invocation: string;
 };
 
+export type FolderEntry = {
+  name: string;
+  kind: "file" | "folder";
+};
+
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
 } & { limits?: AgentLimits; models?: AgentModel[] };
@@ -105,6 +110,7 @@ export type ClientMessage =
   | { type: "open-chat"; chatId: string }
   | { type: "delete-chat"; chatId: string }
   | { type: "list-skills"; chatId: string }
+  | { type: "list-files"; chatId: string; folder: string }
   | { type: "send"; requestId: string; chatId: string; prompt: string }
   | { type: "stop"; chatId: string };
 
@@ -125,6 +131,7 @@ export type ServerMessage =
   | { type: "chat-created"; requestId: string; chatId: string }
   | { type: "chat-deleted"; chatId: string }
   | { type: "skills"; chatId: string; skills: AgentSkill[]; unavailable?: true }
+  | { type: "files"; chatId: string; folder: string; entries: FolderEntry[]; truncated?: true; unavailable?: string }
   | { type: "history"; chatId: string; events: StoredEvent[]; continues?: true; more?: true }
   | { type: "event"; event: ChatEvent }
   | { type: "error"; message: string; chatId?: string; requestId?: string; reload?: true };

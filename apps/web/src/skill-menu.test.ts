@@ -14,6 +14,7 @@ test("a skill token is a slash at the very start of the message, with the cursor
   assert.equal(skillToken("text /rev", 9), undefined);
   assert.equal(skillToken("", 0), undefined);
   assert.equal(skillToken("/rev\nnext", 4)?.query, "rev");
+  assert.deepEqual(skillToken("/rev\uFFFCnext", 2), { query: "rev", end: 4 });
 });
 
 test("matching puts names that start with the query first, then names that contain it, ignoring case", () => {

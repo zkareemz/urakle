@@ -33,6 +33,7 @@ Status: `[ ]` todo, `[~]` in progress, `[x]` done.
 - [x] 26 — [Agent and model in the chat header](26-chat-header.md)
 - [x] 27 — [Delete a chat](27-delete-chat.md)
 - [x] 28 — [Skills in the message box](28-skills-menu.md)
+- [~] 29 — [Files in the message box](29-file-mentions.md)
 
 Leftovers from finished tasks are in [`OPEN.md`](OPEN.md).
 

@@ -208,6 +208,7 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
                 return sent;
               }}
               onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId: chat.id })}
+              onListFiles={(folder) => send({ type: "list-files", chatId: chat.id, folder })}
               onStop={() => send({ type: "stop", chatId: chat.id })}
             />
           </div>

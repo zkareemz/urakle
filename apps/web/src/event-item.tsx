@@ -19,9 +19,8 @@ export const EventItem = memo(function EventItem({ event, result }: ReplyItem) {
     case "text":
       return <AgentText text={event.text} />;
     case "tool-call":
-      return <ToolDetails name={event.name} input={event.input} result={result} />;
     case "tool-result":
-      return <ToolDetails name="Tool result" result={event} />;
+      return <ToolList items={[{ event, result }]} />;
     case "error":
       return <ErrorMessage text={event.message} />;
     case "turn-end": {
@@ -40,6 +39,17 @@ function toolSummary(input: unknown): string | undefined {
   if (typeof value === "string") return value.split("\n", 1)[0]?.slice(0, 120);
 }
 
+export const ToolList = memo(function ToolList({ items }: { items: ReplyItem[] }) {
+  return (
+    <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel text-[13px]">
+      {items.map(({ event, result }) => event.type === "tool-call"
+        ? <ToolDetails key={event.seq} name={event.name} input={event.input} result={result} />
+        : event.type === "tool-result" && <ToolDetails key={event.seq} name="Tool result" result={event} />)}
+    </div>
+  );
+}, (before, after) => before.items.length === after.items.length &&
+  before.items.every((item, index) => item.event === after.items[index]?.event && item.result === after.items[index]?.result));
+
 type ToolDetailsProps = {
   name: string;
   input?: unknown;
@@ -49,8 +59,8 @@ type ToolDetailsProps = {
 function ToolDetails({ name, input, result }: ToolDetailsProps) {
   const summary = toolSummary(input);
   return (
-    <details className="group rounded-xl border border-line bg-panel text-[13px]">
-      <summary className="flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-muted hover:bg-soft [&::-webkit-details-marker]:hidden">
+    <details className="group">
+      <summary className="flex items-center gap-2.5 px-3.5 py-2 text-muted -outline-offset-2 hover:bg-soft [&::-webkit-details-marker]:hidden">
         <Terminal size={16} />
         <span className="truncate font-medium text-ink">{name}</span>
         {summary && <span className="min-w-0 flex-1 truncate font-mono text-xs">{summary}</span>}

@@ -568,6 +568,22 @@ test("skills are listed for the asking tab from the chat's working folder", asyn
   assert.equal(next.type, "chats");
 });
 
+test("files are listed for the asking tab relative to the chat's working folder", async () => {
+  mkdirSync(join(workFolder, "notes"), { recursive: true });
+  writeFileSync(join(workFolder, "notes", "todo.md"), "");
+  const client = await connect();
+  client.send({ type: "hello", version: 2 });
+  await client.next((message) => message.type === "init");
+  const chatId = await createChat(client);
+  client.send({ type: "list-files", chatId, folder: "notes/" });
+  assert.deepEqual(await client.next((message) => message.type === "files"), {
+    type: "files", chatId, folder: "notes/", entries: [{ name: "todo.md", kind: "file" }],
+  });
+  client.send({ type: "list-files", chatId, folder: "../" });
+  const parent = await client.next((message) => message.type === "files");
+  assert.ok(parent.type === "files" && parent.entries.some(({ name, kind }) => kind === "folder" && workFolder.endsWith(name)));
+});
+
 test("init retries only failed profiles and discards output from a failed model listing", async () => {
   const script = join(folder, "bin", "fake-agent.mjs");
   writeFileSync(script, `
