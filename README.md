@@ -23,6 +23,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. Stop ends the running turn.
+- Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
 - To delete a chat, open it and select the trash icon in its header. Stop any running turn first. Confirm **Delete chat** to permanently remove the chat and its history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
@@ -44,6 +45,16 @@ The first browser connection waits for urakle to check all profiles in parallel.
 | agy | [`agy models`](https://antigravity.google/docs/models/) lists variants. urakle groups variants when the ID suffix and label agree on an [effort level](https://antigravity.google/docs/cli/commands/effort/). Other entries keep their full IDs. |
 
 Tabs share checks. The server includes the results in each profile's `init` summary and caches them in memory until restart. If a check fails or returns no usable models, the profile remains available and the next connection retries it. Missing effort levels stay unspecified.
+
+### Skills
+
+When you open a chat, urakle asks the chat's agent CLI for the skills it can use in that working folder. That covers skills in the folder (and its parents, where the CLI looks there), user skills and plugin skills. Only skills are listed, not built-in commands. The check runs with a 15-second timeout and sends no prompt. The list is cached per profile and folder until restart, and checked again each time the chat is opened, so new skills appear after you reopen the chat.
+
+| Agent | Source | Inserted as |
+| --- | --- | --- |
+| Claude Code | The stream-json `initialize` control response, run in the working folder without safe mode (hooks and MCP servers stay off). Built-in commands are left out. Custom commands in `.claude/commands/` are included, because Claude Code treats them as skills. | `/name` |
+| Codex | The app server's `skills/list` for the working folder, run in a temporary folder. Disabled skills are left out. | `$name` |
+| agy | `agy -p /skills` in the working folder, which agy answers without a model turn. Bundled skills are included. | `/name` |
 
 ### Agent limits
 
@@ -104,7 +115,7 @@ urakle --no-open  # starts the server without opening a browser
 urakle --version  # prints the installed version
 ```
 
-`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.2.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
+`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
 
 ## Building from source
 
@@ -186,7 +197,7 @@ Every top-level field is optional. A leading `~/` (or a lone `~`) means your hom
 
 ## ⚠️ Safety
 
-For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
+For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code or agy CLI briefly in its working folder to list skills, without a prompt. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
 
 ## Repository layout
 

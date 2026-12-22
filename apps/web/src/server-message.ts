@@ -20,6 +20,8 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
   chat: ({ chat }) => isChat(chat),
   "chat-created": ({ requestId, chatId }) => isString(requestId) && isString(chatId),
   "chat-deleted": ({ chatId }) => isString(chatId),
+  skills: ({ chatId, skills, unavailable }) =>
+    isString(chatId) && isListOf(skills, isSkill) && isOptional(unavailable, isTrue),
   history: ({ chatId, events, continues, more }) =>
     isString(chatId) && Array.isArray(events) && isOptional(continues, isTrue) && isOptional(more, isTrue),
   event: ({ event }) => isChatEvent(event),
@@ -115,6 +117,10 @@ function isModel(value: unknown): boolean {
     isOptional(value.defaultEffort, isString) &&
     isOptional(value.isDefault, (flag) => typeof flag === "boolean")
   );
+}
+
+function isSkill(value: unknown): boolean {
+  return isObject(value) && isString(value.name) && isString(value.invocation) && isOptional(value.description, isString);
 }
 
 function isLimits(value: unknown): boolean {

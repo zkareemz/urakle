@@ -31,6 +31,10 @@ None.
 - [12, 13] Codex and agy report little about sub-agents: Codex that one was started and waited for, agy only its start.
 - [13] agy reports only the path for file writes and edits, not the change.
 - [13] A slash command that agy answers with nothing leaves a blank completed turn.
+- [28] Skills are listed when a chat is opened; a skill added while the chat is open appears only after reopening it. The cached list is shown first while a new check runs.
+- [28] Listing skills starts Claude Code and agy in the chat's working folder (Claude without safe mode, so project settings load; hooks and MCP servers stay off). It sends no prompt and starts no model turn.
+- [28] Claude Code reports bundled skills (e.g. `/simplify`) as built-in commands, mixed with commands like `/compact`, so they are left out of the list. Custom commands in `.claude/commands/` look the same as skills and are listed.
+- [28] The `/` list opens only at the very start of a message, and only on `/`; Codex skills are also inserted as `$name` but typing `$` does not open it.
 - [18] Claude Code’s idle limits query uses the experimental `get_usage` control request. If unsupported, live turn readings still work. Account checks use the profile environment and skip turn-specific `extraArgs`.
 
 ## Not tested

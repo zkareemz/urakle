@@ -28,7 +28,9 @@ export function App() {
   }, [state.selectedChatId]);
 
   useEffect(() => {
-    if (state.ready && state.selectedChatId !== undefined) send({ type: "open-chat", chatId: state.selectedChatId });
+    if (!state.ready || state.selectedChatId === undefined) return;
+    send({ type: "open-chat", chatId: state.selectedChatId });
+    send({ type: "list-skills", chatId: state.selectedChatId });
   }, [state.ready, state.initCount, state.selectedChatId, send]);
 
   return <AppView state={state} dispatch={dispatch} send={send} />;

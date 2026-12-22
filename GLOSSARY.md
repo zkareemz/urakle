@@ -60,6 +60,10 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Static UI preview**: The web app running with synthetic chats and events for design work. Each scenario shows a specific state, such as a turn partway through a reply. Start it with `pnpm dev:ui`.
 
+**Skill** — A named set of instructions an agent can run, found in the working folder or installed globally (user or plugin skills, and ones that ship with the CLI). The adapter gives each one a name, an optional description and the text that calls it in a prompt (`/name` for Claude Code and agy, `$name` for Codex). Typing `/` at the start of a message lists them.
+
+**Skills query** — An adapter's command and response parser for listing a profile's skills in a working folder without a prompt or model turn. It says whether it must run in the working folder or can run in a temporary one. The server caches results per profile and working folder until restart and checks again whenever a page opens the chat; it answers only that page.
+
 **Status**: A short message about what the agent is busy with or stuck on, e.g. reconnecting to the network. Shown live below the chat until the agent makes progress or the turn ends; never stored. All three agents send it when they retry; agy gives no reason, so its message is general.
 
 **Stderr tail**: The last part of what a process wrote to stderr (16 KB by default), kept by the runner to explain a failed turn. The server uses it only if the agent did not end with an error of its own, and masks secrets in it.

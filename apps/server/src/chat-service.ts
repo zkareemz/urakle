@@ -1,9 +1,10 @@
 import { getAdapter } from "@urakle/adapters";
-import type { AgentLimits, AgentModel, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
+import type { AgentLimits, AgentModel, AgentSkill, Chat, ClientMessage, Profile, ProfileSummary, ServerMessage } from "@urakle/protocol";
 import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
 import { protocolVersion } from "./client-message.ts";
 import type { LimitsMonitor } from "./limits.ts";
+import type { SkillDiscovery } from "./skills.ts";
 import { startTurn, type Turn } from "./turn.ts";
 import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folder.ts";
 
@@ -11,6 +12,7 @@ export type ChatServiceOptions = {
   store: Store;
   limits: LimitsMonitor;
   models?: ReadonlyMap<string, AgentModel[]>;
+  skills?: SkillDiscovery;
   profiles: Profile[];
   defaultWorkingFolder?: string;
   protectedFolders: string[];
@@ -51,6 +53,7 @@ export function createChatService({
   store,
   limits,
   models,
+  skills,
   profiles,
   defaultWorkingFolder,
   protectedFolders,
@@ -99,6 +102,8 @@ export function createChatService({
         store.deleteChat(chatId);
         return broadcast({ type: "chat-deleted", chatId });
       }
+      case "list-skills":
+        return listSkills(message.chatId, reply);
       case "send":
         return send(message, client);
       case "stop":
@@ -154,6 +159,18 @@ export function createChatService({
     } catch (error) {
       client.reply({ type: "error", message: error instanceof Error ? error.message : String(error), chatId });
     }
+  }
+
+  function listSkills(chatId: string, reply: Reply) {
+    const chat = requireChat(chatId);
+    const profile = requireProfile(chat.profileId, chatId);
+    const cached = skills?.cached(profile, chat.workingFolder);
+    if (cached) reply({ type: "skills", chatId, skills: cached });
+    if (!skills) return reply({ type: "skills", chatId, skills: [], unavailable: true });
+    void skills.refresh(profile, chat.workingFolder).then((found) => {
+      if (found && !sameSkills(found, cached)) reply({ type: "skills", chatId, skills: found });
+      if (!found && !cached) reply({ type: "skills", chatId, skills: [], unavailable: true });
+    });
   }
 
   function send({ chatId, prompt, requestId }: SendMessage, client: Client) {
@@ -222,6 +239,10 @@ export function createChatService({
 
 function usableOption(value: string) {
   return value.trim() !== "" && !value.startsWith("-") && !value.includes("\0");
+}
+
+function sameSkills(found: AgentSkill[], cached: AgentSkill[] | undefined) {
+  return cached !== undefined && JSON.stringify(found) === JSON.stringify(cached);
 }
 
 function chatIdOf(message: ClientMessage): string | undefined {

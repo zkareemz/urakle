@@ -1,7 +1,7 @@
 import type { AgentModel, Profile } from "@urakle/protocol";
 import type { ModelsQuery } from "./adapter.ts";
 import { codexQuery } from "./codex-query.ts";
-import { isJsonObject, isNonEmptyString } from "./json.ts";
+import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
 
 export function codexModelsQuery(profile: Profile): ModelsQuery {
   const models = new Map<string, AgentModel>();
@@ -17,7 +17,7 @@ export function codexModelsQuery(profile: Profile): ModelsQuery {
     if (!isNonEmptyString(cursor) || cursors.has(cursor)) return { models: undefined };
     cursors.add(cursor);
     return { cursor };
-  });
+  }, (cursor): JsonObject => cursor === undefined ? {} : { cursor });
 }
 
 function readModel(entry: unknown): AgentModel | undefined {

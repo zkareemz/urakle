@@ -7,7 +7,15 @@ import { protectedFolderProblem } from "./working-folder.ts";
 
 const timeoutMs = 15_000;
 
-export async function runProfileQuery<Result extends object>(query: ProfileQuery<Result>, protectedFolders: string[]) {
+export async function runProfileQuery<Result extends object>(
+  query: ProfileQuery<Result>,
+  protectedFolders: string[],
+  workingFolder?: string,
+) {
+  if (workingFolder !== undefined) {
+    if (protectedFolderProblem(workingFolder, protectedFolders)) return;
+    return await runQuery(query, workingFolder);
+  }
   const cwd = mkdtempSync(join(tmpdir(), "urakle-query-"));
   try {
     if (protectedFolderProblem(cwd, protectedFolders)) return;

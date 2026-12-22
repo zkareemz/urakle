@@ -114,6 +114,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
         initialDraft={initialDraft}
         selection={selectionLabel(chat, profile?.models)}
         submission={state.submissions[chat.id]}
+        skills={state.skills[chat.id]}
         running={running}
         connected={state.connection === "open" && state.ready}
         onSend={onSend}

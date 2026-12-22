@@ -1,6 +1,7 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
 import { agyLimitsQuery } from "./agy-limits.ts";
 import { agyModelsQuery } from "./agy-models.ts";
+import { agySkillsQuery } from "./agy-skills.ts";
 import { createAgyParser } from "./agy-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
@@ -15,6 +16,7 @@ export const agyAdapter: AgentAdapter = {
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: agyLimitsQuery,
   createModelsQuery: agyModelsQuery,
+  createSkillsQuery: agySkillsQuery,
   buildCommand(request) {
     const { profile, prompt, sessionId } = request;
     const { options: selection, extra } = modelArgs(request, "go");

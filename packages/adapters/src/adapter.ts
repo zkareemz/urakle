@@ -1,4 +1,4 @@
-import type { AgentCapabilities, AgentEventBody, AgentKind, AgentLimits, AgentModel, ModelSelection, Profile } from "@urakle/protocol";
+import type { AgentCapabilities, AgentEventBody, AgentKind, AgentLimits, AgentModel, AgentSkill, ModelSelection, Profile } from "@urakle/protocol";
 
 export type TurnRequest = ModelSelection & {
   profile: Profile;
@@ -22,6 +22,9 @@ export type ProfileQuery<Result> = AgentCommand & {
 
 export type LimitsQuery = ProfileQuery<{ limits: AgentLimits }>;
 export type ModelsQuery = ProfileQuery<{ models: AgentModel[] | undefined }>;
+export type SkillsQuery = ProfileQuery<{ skills: AgentSkill[] | undefined }> & {
+  runsIn: "working-folder" | "temporary-folder";
+};
 
 export type AgentParser = {
   push(line: string): AgentEventBody[];
@@ -35,6 +38,7 @@ export type AgentAdapter = {
   buildCommand(request: TurnRequest): AgentCommand;
   createLimitsQuery?(profile: Profile): LimitsQuery;
   createModelsQuery?(profile: Profile): ModelsQuery;
+  createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;
   createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;
 };

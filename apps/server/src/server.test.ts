@@ -535,6 +535,39 @@ test("model discovery and limits use each profile environment and share results 
   }
 });
 
+test("skills are listed for the asking tab from the chat's working folder", async () => {
+  const script = join(folder, "bin", "fake-agent.mjs");
+  const fixture = join(import.meta.dirname, "../../../packages/adapters/fixtures/skills/claude.json");
+  writeFileSync(script, `
+    import { appendFileSync, readFileSync } from "node:fs";
+    import { createInterface } from "node:readline";
+    for await (const line of createInterface({ input: process.stdin })) {
+      const reply = JSON.parse(readFileSync(${JSON.stringify(fixture)}, "utf8"));
+      reply.response.request_id = JSON.parse(line).request_id;
+      console.log(JSON.stringify(reply));
+    }
+    appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify([process.cwd(), ...process.argv.slice(2)]) + "\\n");
+  `);
+  const tabs = [await connect(), await connect()];
+  for (const client of tabs) {
+    client.send({ type: "hello", version: 2 });
+    await client.next((message) => message.type === "init");
+  }
+  const chatId = await createChat(tabs[0]!);
+  tabs[0]!.send({ type: "list-skills", chatId });
+  const message = await tabs[0]!.next((message) => message.type === "skills");
+  assert.deepEqual(message.type === "skills" && message.skills.map(({ name }) => name), [
+    "example-plugin:example-skill", "probe-command", "probe-skill",
+  ]);
+  const queries = loggedArgs().filter((args) => args.includes("--no-session-persistence"));
+  const skillQueries = queries.filter((args) => !args.includes("--safe-mode"));
+  assert.deepEqual(skillQueries.map(([cwd]) => cwd), [workFolder]);
+  assert.ok(queries.filter((args) => args.includes("--safe-mode")).every(([cwd]) => cwd !== workFolder));
+  tabs[1]!.send({ type: "list-chats" });
+  const next = await tabs[1]!.next((message) => message.type === "chats" || message.type === "skills");
+  assert.equal(next.type, "chats");
+});
+
 test("init retries only failed profiles and discards output from a failed model listing", async () => {
   const script = join(folder, "bin", "fake-agent.mjs");
   writeFileSync(script, `

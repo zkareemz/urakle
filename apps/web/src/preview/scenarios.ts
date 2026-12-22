@@ -209,6 +209,17 @@ const unavailable: AppState = {
 const invalidFolder = { ...empty, notice: { message: "Working folder does not exist." } };
 const disconnected = reduce(running, { type: "connection", status: "closed" });
 const incompatible = reduce(selected, { type: "incompatible" });
+function withSkills(state: AppState): AppState {
+  if (state.selectedChatId === undefined) return state;
+  const list = [
+    { name: "code-review", description: "Review the current diff for correctness bugs.", invocation: "/code-review " },
+    { name: "release-notes", description: "Draft release notes from the merged pull requests since the last tag.", invocation: "/release-notes " },
+    { name: "refactor", description: "Restructure code without changing what it does.", invocation: "/refactor " },
+    { name: "pdf", description: "Read, fill or create PDF files.", invocation: "/pdf " },
+  ];
+  return { ...state, skills: { ...state.skills, [state.selectedChatId]: { list } } };
+}
+
 const defaultScenario: Scenario = { id: "conversation", label: "Conversation and tools", state: selected };
 
 export const scenarios: Scenario[] = [
@@ -227,6 +238,7 @@ export const scenarios: Scenario[] = [
     },
   },
   { id: "draft", label: "Multiline draft", state: selected, initialDraft: "Can you check this on mobile too?\nInclude the empty state." },
+  { id: "skills", label: "Skills menu", state: withSkills(selected), initialDraft: "/re" },
   { id: "running", label: "Tool in progress", state: running },
   { id: "streaming", label: "Streaming reply", state: { ...selected, selectedChatId: review.id } },
   { id: "retrying", label: "Agent retry", state: retrying },

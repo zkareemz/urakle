@@ -9,6 +9,7 @@ import { pickFolder } from "./folder-picker.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createModelDiscovery } from "./models.ts";
 import { runProfileQuery } from "./profile-query.ts";
+import { createSkillDiscovery } from "./skills.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import {
   acceptWebSocket,
@@ -61,7 +62,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const models = createModelDiscovery(options.profiles, async (query) =>
     (await runProfileQuery(query, options.protectedFolders))?.models,
   );
-  const chats = createChatService({ ...options, limits, models: models.results, broadcast });
+  const skills = createSkillDiscovery(async (query, workingFolder) => {
+    const folder = query.runsIn === "working-folder" ? workingFolder : undefined;
+    return (await runProfileQuery(query, options.protectedFolders, folder))?.skills;
+  });
+  const chats = createChatService({ ...options, limits, models: models.results, skills, broadcast });
   const server = createServer(serveStaticFiles(options.webFolder));
 
   server.on("upgrade", (request, socket, head: Buffer) => {

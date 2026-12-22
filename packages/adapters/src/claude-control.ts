@@ -7,12 +7,14 @@ export function claudeControl<Result>(
   requestId: string,
   request: JsonObject,
   parse: (response: JsonObject | undefined) => Result,
+  settings: "safe-mode" | "working-folder" = "safe-mode",
 ): ProfileQuery<Result> {
   return {
     command: profile.binaryPath ?? "claude",
     args: [
       "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-      "--no-session-persistence", "--safe-mode", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}',
+      "--no-session-persistence", ...(settings === "safe-mode" ? ["--safe-mode"] : []),
+      "--strict-mcp-config", "--settings", '{"disableAllHooks":true}',
     ],
     env: { ...profile.env },
     initialInput: JSON.stringify({ type: "control_request", request_id: requestId, request }),

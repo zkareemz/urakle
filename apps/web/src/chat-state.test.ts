@@ -108,6 +108,17 @@ test("deletion clears the selected chat and its cached data without disturbing a
   assert.deepEqual(other.submissions, before.submissions);
 });
 
+test("skills are kept per known chat and dropped on deletion and on a new init", () => {
+  const skills = [{ name: "review", invocation: "/review " }];
+  const state = apply(connected("a"),
+    { type: "skills", chatId: "a", skills },
+    { type: "skills", chatId: "b", skills: [], unavailable: true },
+    { type: "skills", chatId: "missing", skills });
+  assert.deepEqual(state.skills, { a: { list: skills }, b: { list: [], unavailable: true } });
+  assert.deepEqual(apply(state, { type: "chat-deleted", chatId: "a" }).skills, { b: { list: [], unavailable: true } });
+  assert.deepEqual(apply(state, { type: "init", version: 2, profiles, chats: [chat("a")] }).skills, {});
+});
+
 test("reconnecting after deletion elsewhere clears the selection, prompt and notice", () => {
   const before = apply(sent(connected("a")), { type: "error", chatId: "a", message: "error" });
   const next = apply(before, { type: "init", version: 2, profiles, chats: [] });

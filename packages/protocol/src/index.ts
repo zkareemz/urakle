@@ -39,6 +39,12 @@ export type AgentModel = {
   isDefault?: boolean;
 };
 
+export type AgentSkill = {
+  name: string;
+  description?: string;
+  invocation: string;
+};
+
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
 } & { limits?: AgentLimits; models?: AgentModel[] };
@@ -98,6 +104,7 @@ export type ClientMessage =
   | ({ type: "create-chat"; requestId: string; profileId: string; workingFolder: string } & ModelSelection)
   | { type: "open-chat"; chatId: string }
   | { type: "delete-chat"; chatId: string }
+  | { type: "list-skills"; chatId: string }
   | { type: "send"; requestId: string; chatId: string; prompt: string }
   | { type: "stop"; chatId: string };
 
@@ -117,6 +124,7 @@ export type ServerMessage =
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
   | { type: "chat-deleted"; chatId: string }
+  | { type: "skills"; chatId: string; skills: AgentSkill[]; unavailable?: true }
   | { type: "history"; chatId: string; events: StoredEvent[]; continues?: true; more?: true }
   | { type: "event"; event: ChatEvent }
   | { type: "error"; message: string; chatId?: string; requestId?: string; reload?: true };

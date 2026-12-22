@@ -1,17 +1,18 @@
-import type { Profile } from "@urakle/protocol";
+import type { JsonValue, Profile } from "@urakle/protocol";
 import type { ProfileQuery } from "./adapter.ts";
 import { isJsonObject, parseJsonObject, type JsonObject } from "./json.ts";
 
 export function codexQuery<Result extends object>(
   profile: Profile,
-  method: "model/list" | "account/rateLimits/read",
+  method: "model/list" | "account/rateLimits/read" | "skills/list",
   parse: (result: JsonObject | undefined) => Result | { cursor: string },
+  params: (cursor?: string) => JsonValue | undefined = () => undefined,
 ): ProfileQuery<Result> {
   const clientInfo = { name: "urakle", version: "0.0.0" };
   let id = 1;
 
   function request(cursor?: string) {
-    return JSON.stringify({ method, id: ++id, params: method === "model/list" ? { cursor } : undefined });
+    return JSON.stringify({ method, id: ++id, params: params(cursor) });
   }
 
   return {

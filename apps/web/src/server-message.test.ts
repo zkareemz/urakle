@@ -75,12 +75,22 @@ test("folder choices and server startup information are validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "history", "event", "error"]) {
+  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "skills", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
   assert.equal(parse({ type: "event", event: { type: "text", text: "hi", chatId: "a" } }), "incompatible");
   assert.equal(parse({ type: "error", message: "Reload the page.", reload: true }), "incompatible");
+});
+
+test("a skills list carries a name and invocation per skill and may say it is unavailable", () => {
+  const skills = { type: "skills", chatId: "a", skills: [{ name: "review", invocation: "/review ", description: "Reviews" }] };
+  assert.deepEqual(parse(skills), skills);
+  assert.deepEqual(parse({ type: "skills", chatId: "a", skills: [], unavailable: true }), { type: "skills", chatId: "a", skills: [], unavailable: true });
+  assert.equal(parse({ ...skills, unavailable: false }), "incompatible");
+  for (const broken of [{ invocation: "/x " }, { name: "x" }, { name: "x", invocation: "/x ", description: 2 }]) {
+    assert.equal(parse({ ...skills, skills: [broken] }), "incompatible", JSON.stringify(broken));
+  }
 });
 
 test("a history page says whether it continues an earlier page and whether more follow", () => {

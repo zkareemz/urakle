@@ -1,6 +1,7 @@
 import type { AgentAdapter } from "./adapter.ts";
 import { codexLimitsQuery } from "./codex-limits.ts";
 import { codexModelsQuery } from "./codex-models.ts";
+import { codexSkillsQuery } from "./codex-skills.ts";
 import { createCodexParser } from "./codex-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
@@ -16,6 +17,7 @@ export const codexAdapter: AgentAdapter = {
   irrelevantStderrLines: [/^Reading additional input from stdin\b/],
   createLimitsQuery: codexLimitsQuery,
   createModelsQuery: codexModelsQuery,
+  createSkillsQuery: codexSkillsQuery,
   buildCommand(request) {
     const { profile, prompt, sessionId } = request;
     const { options: selection, extra } = modelArgs(request, "codex");

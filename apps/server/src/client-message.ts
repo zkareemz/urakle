@@ -29,6 +29,7 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
         : undefined;
     case "open-chat":
     case "delete-chat":
+    case "list-skills":
     case "stop":
       return isString(value.chatId) ? { type: value.type, chatId: value.chatId } : undefined;
     case "send":

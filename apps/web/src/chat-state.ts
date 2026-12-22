@@ -1,4 +1,4 @@
-import type { Chat, ChatEvent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { AgentSkill, Chat, ChatEvent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -9,6 +9,8 @@ export type Submission = {
   prompt: string;
   status: "sending" | "unconfirmed" | "not-sent";
 };
+
+export type ChatSkills = { list: AgentSkill[]; unavailable?: true };
 
 export type AppState = {
   connection: ConnectionStatus;
@@ -29,6 +31,7 @@ export type AppState = {
   liveTexts: Record<string, string>;
   statuses: Record<string, string>;
   submissions: Record<string, Submission>;
+  skills: Record<string, ChatSkills>;
   notice: Notice | undefined;
 };
 
@@ -61,6 +64,7 @@ export function initialState(selectedChatId?: string): AppState {
     liveTexts: {},
     statuses: {},
     submissions: {},
+    skills: {},
     notice: undefined,
   };
 }
@@ -118,6 +122,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         lastLiveSeqs: {},
         liveTexts: {},
         statuses: {},
+        skills: {},
       };
     }
     case "folder-picked":
@@ -148,8 +153,14 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         liveTexts: without(state.liveTexts, chatId),
         statuses: without(state.statuses, chatId),
         submissions: without(state.submissions, chatId),
+        skills: without(state.skills, chatId),
         notice: state.notice?.chatId === chatId ? undefined : state.notice,
       };
+    }
+    case "skills": {
+      const { chatId, skills: list, unavailable } = message;
+      if (!state.chats.some(({ id }) => id === chatId)) return state;
+      return { ...state, skills: { ...state.skills, [chatId]: { list, ...(unavailable && { unavailable }) } } };
     }
     case "history":
       return applyHistoryPage(state, message);

@@ -1,6 +1,7 @@
 import type { AgentAdapter, TurnRequest } from "./adapter.ts";
 import { claudeLimitsQuery } from "./claude-limits.ts";
 import { claudeModelsQuery } from "./claude-models.ts";
+import { claudeSkillsQuery } from "./claude-skills.ts";
 import { createClaudeParser } from "./claude-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
@@ -14,6 +15,7 @@ export const claudeAdapter: AgentAdapter = {
   capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: claudeLimitsQuery,
   createModelsQuery: claudeModelsQuery,
+  createSkillsQuery: claudeSkillsQuery,
   buildCommand(request) {
     const { profile, prompt, sessionId } = request;
     const { options: selection, extra } = modelArgs(request);
