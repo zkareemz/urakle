@@ -3,6 +3,7 @@ import type { AgentLimits, AgentModel, AgentSkill, Chat, ClientMessage, Profile,
 import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
 import { protocolVersion } from "./client-message.ts";
+import { listFolder } from "./folder-listing.ts";
 import type { LimitsMonitor } from "./limits.ts";
 import type { SkillDiscovery } from "./skills.ts";
 import { startTurn, type Turn } from "./turn.ts";
@@ -104,6 +105,8 @@ export function createChatService({
       }
       case "list-skills":
         return listSkills(message.chatId, reply);
+      case "list-files":
+        return listFiles(message.chatId, message.folder, reply);
       case "send":
         return send(message, client);
       case "stop":
@@ -171,6 +174,13 @@ export function createChatService({
       if (found && !sameSkills(found, cached)) reply({ type: "skills", chatId, skills: found });
       if (!found && !cached) reply({ type: "skills", chatId, skills: [], unavailable: true });
     });
+  }
+
+  function listFiles(chatId: string, folder: string, reply: Reply) {
+    const chat = requireChat(chatId);
+    void listFolder(chat.workingFolder, folder, protectedFolders).then((listing) =>
+      reply({ type: "files", chatId, folder, ...listing }),
+    );
   }
 
   function send({ chatId, prompt, requestId }: SendMessage, client: Client) {

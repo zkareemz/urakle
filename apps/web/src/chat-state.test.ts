@@ -119,6 +119,20 @@ test("skills are kept per known chat and dropped on deletion and on a new init",
   assert.deepEqual(apply(state, { type: "init", version: 2, profiles, chats: [chat("a")] }).skills, {});
 });
 
+test("file listings are kept per known chat and folder and dropped on deletion and on a new init", () => {
+  const entries = [{ name: "src", kind: "folder" }, { name: "a.ts", kind: "file" }] as const;
+  const state = apply(connected("a"),
+    { type: "files", chatId: "a", folder: "", entries: [...entries], truncated: true },
+    { type: "files", chatId: "a", folder: "../", entries: [], unavailable: "This folder cannot be read." },
+    { type: "files", chatId: "a", folder: "", entries: [entries[1]] },
+    { type: "files", chatId: "missing", folder: "", entries: [] });
+  assert.deepEqual(state.files, {
+    a: { "": { entries: [entries[1]] }, "../": { entries: [], unavailable: "This folder cannot be read." } },
+  });
+  assert.deepEqual(apply(state, { type: "chat-deleted", chatId: "a" }).files, {});
+  assert.deepEqual(apply(state, { type: "init", version: 2, profiles, chats: [chat("a")] }).files, {});
+});
+
 test("reconnecting after deletion elsewhere clears the selection, prompt and notice", () => {
   const before = apply(sent(connected("a")), { type: "error", chatId: "a", message: "error" });
   const next = apply(before, { type: "init", version: 2, profiles, chats: [] });

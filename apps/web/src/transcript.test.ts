@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { StoredEventBody } from "@urakle/protocol";
-import { transcript } from "./transcript.ts";
+import { replyBlocks, transcript } from "./transcript.ts";
 
 function read(...bodies: StoredEventBody[]) {
   return transcript(bodies.map((event, index) => ({ ...event, chatId: "a", seq: index + 1, timestamp: 0 })));
@@ -41,4 +41,13 @@ test("hidden events leave no empty agent replies and completed turns keep their 
 test("events from a partial history can be shown without a preceding user message", () => {
   const turns = read(result, { type: "turn-end", reason: "stopped", exitCode: null });
   assert.deepEqual(turns[0]?.reply.map(({ event }) => event.type), ["tool-result", "turn-end"]);
+});
+
+test("consecutive tool calls and results form one block, broken by any other event", () => {
+  const turns = read(user, call, result, { ...call, callId: "b" }, { type: "text", text: "Done" }, { ...result, callId: "c" });
+  const blocks = replyBlocks(turns[0]?.reply ?? []);
+  assert.deepEqual(
+    blocks.map((block) => block.kind === "tools" ? block.items.map(({ event }) => event.seq) : block.item.event.seq),
+    [[2, 4], 5, [6]],
+  );
 });

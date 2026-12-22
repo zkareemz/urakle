@@ -22,8 +22,9 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
-- Press Enter to send a message or Shift+Enter for a new line. Stop ends the running turn.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
+- Type `@` at the start of a message or after a space to mention a file by its path, relative to the chat's working folder. `@` lists that folder, `@src/` lists `src`, and `@../` lists the folder above. Type to filter; picking a folder opens it and picking a file adds it as a chip. One Backspace removes a chip. See [File mentions](#file-mentions).
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
 - To delete a chat, open it and select the trash icon in its header. Stop any running turn first. Confirm **Delete chat** to permanently remove the chat and its history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
@@ -55,6 +56,10 @@ When you open a chat, urakle asks the chat's agent CLI for the skills it can use
 | Claude Code | The stream-json `initialize` control response, run in the working folder without safe mode (hooks and MCP servers stay off). Built-in commands are left out. Custom commands in `.claude/commands/` are included, because Claude Code treats them as skills. | `/name` |
 | Codex | The app server's `skills/list` for the working folder, run in a temporary folder. Disabled skills are left out. | `$name` |
 | agy | `agy -p /skills` in the working folder, which agy answers without a model turn. Bundled skills are included. | `/name` |
+
+### File mentions
+
+The `@` list shows one folder at a time, folders first. Names that start with `.` appear only when you type a `.`. The server reads the folder each time you open it in the list, shows the first 1,000 entries and never lists urakle's own folder or its app-data folder. A picked file becomes a chip that shows the file name; hover over it for the path. The message carries the path as plain text, such as `@src/app.tsx`, for every agent, and the agent reads the file itself. A path with spaces is sent in quotes, such as `@"docs/release notes.md"`. Opening a folder whose path has a space continues the path in quotes (`@"my docs/`), and you can type that form yourself too. Copying text with chips copies that sent form.
 
 ### Agent limits
 

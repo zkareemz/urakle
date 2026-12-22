@@ -1,10 +1,47 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowUp, Square } from "lucide-react";
-import { Button, TextArea, TextField } from "react-aria-components";
-import type { AgentKind, AgentSkill } from "@urakle/protocol";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { ArrowUp, File, Folder, Square } from "lucide-react";
+import { Button } from "react-aria-components";
+import type { AgentKind } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import type { ChatSkills, Submission } from "./chat-state.ts";
-import { insertSkill, matchingSkills, skillToken } from "./skill-menu.ts";
+import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
+import { readDraft, renderDraft, selectOffset, selectedRange } from "./editor-dom.ts";
+import { fileToken, insertEntry, matchingEntries, type FileToken } from "./file-menu.ts";
+import {
+  chipMark,
+  draftFromPrompt,
+  emptyDraft,
+  promptOf,
+  replaceRange,
+  sameDraft,
+  sliceDraft,
+  withoutChipMarks,
+  type Draft,
+} from "./message-draft.ts";
+import { recallPrompt } from "./prompt-history.ts";
+import { insertSkill, matchingSkills, skillToken, type SkillToken } from "./skill-menu.ts";
+
+type ActiveToken = ({ kind: "skill" } & SkillToken) | ({ kind: "file" } & FileToken);
+
+type MenuItem = { key: string; label: string; description?: string; icon?: "file" | "folder" };
+
+type Insertion = { draft: Draft; cursor: number };
+
+type Menu = {
+  label: string;
+  items: MenuItem[];
+  empty: string;
+  note?: string;
+  insert(index: number): Insertion;
+};
 
 type MessageInputProps = {
   agent?: AgentKind;
@@ -12,9 +49,12 @@ type MessageInputProps = {
   running: boolean;
   connected: boolean;
   initialDraft?: string;
+  previousPrompts?: readonly string[];
   selection: string;
   submission: Submission | undefined;
   skills?: ChatSkills;
+  files?: ChatFolders;
+  onListFiles?(folder: string): void;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
   onStop(): void;
@@ -26,115 +66,242 @@ export function MessageInput({
   running,
   connected,
   initialDraft,
+  previousPrompts = [],
   selection,
   submission,
   skills,
+  files,
+  onListFiles,
   onSend,
   onDiscardSubmission,
   onStop,
 }: MessageInputProps) {
-  const [draft, setDraft] = useState(initialDraft ?? "");
-  const [cursor, setCursor] = useState(initialDraft?.length ?? 0);
+  const [draft, setDraft] = useState(() => draftFromPrompt(initialDraft ?? ""));
+  const [sentDraft, setSentDraft] = useState<Draft>();
+  const [cursor, setCursor] = useState(draft.text.length);
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedToken, setDismissedToken] = useState<string>();
-  const textArea = useRef<HTMLTextAreaElement>(null);
+  const [recalled, setRecalled] = useState<number>();
+  const editor = useRef<HTMLDivElement>(null);
+  const chipIcon = useRef<HTMLSpanElement>(null);
   const pendingCursor = useRef<number>(undefined);
   const menuId = useId();
-  const prompt = submission?.prompt ?? draft;
+  const submittedPrompt = submission?.prompt;
+  const shown = useMemo(() => {
+    if (submittedPrompt === undefined) return draft;
+    return sentDraft && promptOf(sentDraft) === submittedPrompt ? sentDraft : draftFromPrompt(submittedPrompt);
+  }, [draft, sentDraft, submittedPrompt]);
+  const prompt = promptOf(shown);
   const awaitingServer = submission !== undefined && submission.status !== "not-sent";
   const canSend = connected && !running && !awaitingServer && prompt.trim() !== "";
-  const token = skills && !awaitingServer ? skillToken(prompt, cursor) : undefined;
-  const tokenText = token && prompt.slice(0, token.end);
-  const menuOpen = token !== undefined && tokenText !== dismissedToken;
-  const matches = menuOpen && skills ? matchingSkills(skills.list, token.query) : [];
+  const placeholder = running ? "Write a follow-up…" : "Message the agent…";
+  const activeToken = (text: string, at: number): ActiveToken | undefined => {
+    if (awaitingServer) return undefined;
+    const skill = skills && skillToken(text, at);
+    if (skill) return { kind: "skill", ...skill };
+    const file = onListFiles && fileToken(text, at);
+    return file ? { kind: "file", ...file } : undefined;
+  };
+  const token = activeToken(shown.text, cursor);
+  const tokenKey = token && keyOf(token, shown.text);
+  const menuOpen = token !== undefined && tokenKey !== dismissedToken;
+  const menu = menuOpen ? buildMenu(token, shown, skills, files) : undefined;
+  const matches = menu?.items ?? [];
   const active = Math.min(activeIndex, matches.length - 1);
+  const fileFolder = menuOpen && token.kind === "file" ? token.folder : undefined;
+  const hasFolderListing = fileFolder !== undefined && files?.[fileFolder] !== undefined;
+  const requestedFolder = useRef<string>(undefined);
+
+  const moveCursor = (text: string, at: number) => {
+    setCursor(at);
+    if (!activeToken(text, at)) setDismissedToken(undefined);
+  };
+
+  const latest = useRef({ onListFiles, moveCursor });
+  useLayoutEffect(() => {
+    latest.current = { onListFiles, moveCursor };
+  });
+
+  useEffect(() => {
+    if (fileFolder === undefined) {
+      requestedFolder.current = undefined;
+      return;
+    }
+    if (requestedFolder.current === fileFolder && hasFolderListing) return;
+    requestedFolder.current = fileFolder;
+    latest.current.onListFiles?.(fileFolder);
+  }, [fileFolder, hasFolderListing]);
 
   useLayoutEffect(() => {
-    const element = textArea.current;
-    if (element && pendingCursor.current !== undefined) {
+    const element = editor.current;
+    if (!element) return;
+    if (!sameDraft(readDraft(element), shown)) renderDraft(element, shown, chipIcon.current?.firstChild ?? null);
+    if (pendingCursor.current !== undefined) {
       element.focus();
-      element.setSelectionRange(pendingCursor.current, pendingCursor.current);
+      selectOffset(element, pendingCursor.current);
       setCursor(pendingCursor.current);
       pendingCursor.current = undefined;
     }
-  }, [prompt]);
+  }, [shown]);
+
+  useEffect(() => {
+    const update = () => {
+      const element = editor.current;
+      if (!element || document.activeElement !== element) return;
+      const range = selectedRange(element);
+      if (range) latest.current.moveCursor(readDraft(element).text, range.end);
+    };
+    document.addEventListener("selectionchange", update);
+    return () => document.removeEventListener("selectionchange", update);
+  }, []);
 
   useLayoutEffect(() => {
     if (menuOpen) document.getElementById(`${menuId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [menuOpen, active, menuId]);
 
   const submit = () => {
-    if (canSend && onSend(prompt)) setDraft("");
+    if (!canSend || !onSend(prompt)) return;
+    setSentDraft(shown);
+    setDraft(emptyDraft);
+    setRecalled(undefined);
   };
 
-  const edit = (text: string) => {
+  const edit = (next: Draft, at: number) => {
     if (submission !== undefined) onDiscardSubmission();
-    setDraft(text);
+    setDraft(next);
+    setRecalled(undefined);
     setActiveIndex(0);
-    if (!text.startsWith("/")) setDismissedToken(undefined);
-    setCursor(textArea.current?.selectionStart ?? text.length);
+    moveCursor(next.text, at);
   };
 
-  const pick = (skill: AgentSkill) => {
-    if (!token) return;
-    const inserted = insertSkill(prompt, token, skill);
-    pendingCursor.current = inserted.cursor;
-    edit(inserted.text);
+  const apply = ({ draft: next, cursor: at }: Insertion) => {
+    pendingCursor.current = at;
+    edit(next, at);
   };
 
-  const onMenuKey = (event: KeyboardEvent<HTMLFormElement>) => {
+  const replaceSelection = (text: string) => {
+    const element = editor.current;
+    if (!element || awaitingServer) return;
+    const range = selectedRange(element) ?? { start: shown.text.length, end: shown.text.length };
+    apply({ draft: replaceRange(shown, range.start, range.end, text), cursor: range.start + text.length });
+  };
+
+  const recall = (step: -1 | 1) => {
+    const range = editor.current && selectedRange(editor.current);
+    if (!range || awaitingServer || (shown.text !== "" && recalled === undefined)) return false;
+    const pastEdge = step === -1 ? shown.text.slice(0, range.start) : shown.text.slice(range.end);
+    if (pastEdge.includes("\n")) return false;
+    const next = recallPrompt(previousPrompts, recalled, step);
+    if (!next) return false;
+    const recalledDraft = draftFromPrompt(next.prompt);
+    const at = recalledDraft.text.length;
+    apply({ draft: recalledDraft, cursor: at });
+    setRecalled(next.index < previousPrompts.length ? next.index : undefined);
+    const recalledToken = activeToken(recalledDraft.text, at);
+    if (recalledToken) setDismissedToken(keyOf(recalledToken, recalledDraft.text));
+    return true;
+  };
+
+  const pick = (index: number) => {
+    if (menu) apply(menu.insert(index));
+  };
+
+  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const choosing = matches.length > 0 && !event.shiftKey && !event.nativeEvent.isComposing;
-    if (event.key === "Escape") setDismissedToken(tokenText);
+    if (event.key === "Escape") setDismissedToken(tokenKey);
     else if (choosing && event.key === "ArrowDown") setActiveIndex((active + 1) % matches.length);
     else if (choosing && event.key === "ArrowUp") setActiveIndex((active - 1 + matches.length) % matches.length);
-    else if (choosing && (event.key === "Enter" || event.key === "Tab")) pick(matches[active]!);
+    else if (choosing && (event.key === "Enter" || event.key === "Tab")) pick(active);
     else return false;
     event.preventDefault();
     return true;
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (!(event.target instanceof HTMLTextAreaElement)) return;
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (menuOpen && onMenuKey(event)) return;
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.nativeEvent.isComposing) return;
+    const modified = event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
+    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : undefined;
+    if (step && !modified && recall(step)) {
       event.preventDefault();
-      submit();
+      return;
     }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.shiftKey) replaceSelection("\n");
+      else submit();
+      return;
+    }
+    const deletes = event.key === "Backspace" || event.key === "Delete";
+    if (!deletes || event.altKey || event.metaKey || event.ctrlKey || awaitingServer) return;
+    const range = editor.current && selectedRange(editor.current);
+    if (!range || range.start !== range.end) return;
+    const at = event.key === "Backspace" ? range.start - 1 : range.start;
+    if (shown.text[at] !== chipMark) return;
+    event.preventDefault();
+    apply({ draft: replaceRange(shown, at, at + 1, ""), cursor: at });
+  };
+
+  const onCopy = (event: ClipboardEvent<HTMLDivElement>, cut: boolean) => {
+    const range = editor.current && selectedRange(editor.current);
+    if (!range || range.start === range.end) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", promptOf(sliceDraft(shown, range.start, range.end)));
+    if (cut && !awaitingServer) apply({ draft: replaceRange(shown, range.start, range.end, ""), cursor: range.start });
   };
 
   return (
     <form
-      className="mx-auto w-full max-w-3xl px-4 pt-3 pb-5 sm:px-6 sm:pb-7"
-      onKeyDown={onKeyDown}
+      className="relative mx-auto w-full max-w-3xl px-4 pt-2 pb-5 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-linear-to-t before:from-surface before:to-transparent sm:px-6 sm:pb-7"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       <div className="relative rounded-[22px] border border-outline bg-surface p-3 shadow-composer focus-within:border-muted">
-        {menuOpen && (
-          <SkillMenu
-            id={menuId}
-            skills={matches}
-            active={active}
-            unavailable={skills?.unavailable}
-            onHover={setActiveIndex}
-            onPick={pick}
-          />
+        {menu && (
+          <SuggestionMenu id={menuId} menu={menu} active={active} onHover={setActiveIndex} onPick={pick} />
         )}
-        <TextField aria-label="Message" value={prompt} onChange={edit} isReadOnly={awaitingServer}>
-          <TextArea
-            ref={textArea}
-            onSelect={({ currentTarget }) => setCursor(currentTarget.selectionStart)}
+        <div className="relative">
+          {shown.text === "" && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-1.5 top-1 truncate text-base leading-6 text-muted sm:text-[15px]"
+            >
+              {placeholder}
+            </span>
+          )}
+          <div
+            ref={editor}
+            role="textbox"
+            tabIndex={0}
+            aria-label="Message"
+            aria-multiline="true"
+            aria-placeholder={placeholder}
+            aria-readonly={awaitingServer || undefined}
             aria-autocomplete="list"
             aria-controls={menuOpen ? menuId : undefined}
             aria-expanded={menuOpen}
             aria-activedescendant={menuOpen && matches.length > 0 ? `${menuId}-${active}` : undefined}
-            className="block min-h-8 max-h-[28dvh] w-full resize-none field-sizing-content px-1.5 py-1 text-base leading-6 outline-none placeholder:text-muted sm:min-h-14 sm:text-[15px]"
-            rows={1}
-            placeholder={running ? "Write a follow-up…" : "Message the agent…"}
+            contentEditable={awaitingServer ? false : "plaintext-only"}
+            onInput={({ currentTarget }) => {
+              const next = readDraft(currentTarget);
+              edit(next, selectedRange(currentTarget)?.end ?? next.text.length);
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={(event) => {
+              event.preventDefault();
+              replaceSelection(withoutChipMarks(event.clipboardData.getData("text/plain")).replace(/\r\n?/g, "\n"));
+            }}
+            onCopy={(event) => onCopy(event, false)}
+            onCut={(event) => onCopy(event, true)}
+            onDrop={(event) => event.preventDefault()}
+            className="block min-h-8 max-h-[28dvh] w-full overflow-y-auto whitespace-pre-wrap wrap-break-word px-1.5 py-1 text-base leading-6 outline-none sm:min-h-14 sm:text-[15px]"
           />
-        </TextField>
+          <span ref={chipIcon} hidden>
+            <File size={14} className="shrink-0 text-muted" />
+          </span>
+        </div>
         <div className="@container mt-2 flex items-center gap-2 pl-1.5">
           <AgentLogo agent={agent} size={18} />
           <div className="mr-auto flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted sm:text-[13px]" title={profile}>
@@ -168,45 +335,79 @@ export function MessageInput({
   );
 }
 
-type SkillMenuProps = {
+function keyOf(token: ActiveToken, text: string): string {
+  return `${token.kind}:${"start" in token ? token.start : 0}:${text.slice(0, token.end)}`;
+}
+
+function buildMenu(
+  token: ActiveToken,
+  draft: Draft,
+  skills: ChatSkills | undefined,
+  files: ChatFolders | undefined,
+): Menu {
+  if (token.kind === "skill") {
+    const found = matchingSkills(skills?.list ?? [], token.query);
+    return {
+      label: "Skills",
+      items: found.map(({ name, invocation, description }) => ({ key: name, label: invocation.trim(), description })),
+      empty: skills?.unavailable ? "Skills could not be listed for this agent." : "No skills found.",
+      insert: (index) => {
+        const inserted = insertSkill(draft.text, token, found[index]!);
+        return { draft: { ...draft, text: inserted.text }, cursor: inserted.cursor };
+      },
+    };
+  }
+  const listing = files?.[token.folder];
+  const found = matchingEntries(listing?.entries ?? [], token.filter);
+  return {
+    label: "Files",
+    items: found.map(({ name, kind }) => ({ key: name, label: kind === "folder" ? `${name}/` : name, icon: kind })),
+    empty: listing === undefined ? "Loading…" : (listing.unavailable ?? "No files found."),
+    note: listing?.truncated && "Only the first part of this folder is listed. Type to narrow it down.",
+    insert: (index) => insertEntry(draft, token, found[index]!),
+  };
+}
+
+type SuggestionMenuProps = {
   id: string;
-  skills: AgentSkill[];
+  menu: Menu;
   active: number;
-  unavailable?: true;
   onHover(index: number): void;
-  onPick(skill: AgentSkill): void;
+  onPick(index: number): void;
 };
 
-function SkillMenu({ id, skills, active, unavailable, onHover, onPick }: SkillMenuProps) {
-  if (skills.length === 0) {
+function SuggestionMenu({ id, menu, active, onHover, onPick }: SuggestionMenuProps) {
+  if (menu.items.length === 0) {
     return (
       <p role="status" className="absolute inset-x-0 bottom-full mb-2 rounded-2xl border border-outline bg-surface px-4 py-3 text-sm text-muted shadow-lg">
-        {unavailable ? "Skills could not be listed for this agent." : "No skills found."}
+        {menu.empty}
       </p>
     );
   }
   return (
-    <ul
-      id={id}
-      role="listbox"
-      aria-label="Skills"
-      className="absolute inset-x-0 bottom-full mb-2 max-h-72 overflow-y-auto rounded-2xl border border-outline bg-surface p-1 shadow-lg"
-    >
-      {skills.map((skill, index) => (
-        <li
-          key={skill.name}
-          id={`${id}-${index}`}
-          role="option"
-          aria-selected={index === active}
-          className="cursor-pointer rounded-xl px-3 py-2 aria-selected:bg-soft"
-          onMouseDown={(event) => event.preventDefault()}
-          onMouseMove={() => index !== active && onHover(index)}
-          onClick={() => onPick(skill)}
-        >
-          <div className="truncate text-sm font-medium">{skill.invocation.trim()}</div>
-          {skill.description && <div className="truncate text-xs text-muted">{skill.description}</div>}
-        </li>
-      ))}
-    </ul>
+    <div className="absolute inset-x-0 bottom-full mb-2 flex max-h-72 flex-col rounded-2xl border border-outline bg-surface p-1 shadow-lg">
+      <ul id={id} role="listbox" aria-label={menu.label} className="min-h-0 overflow-y-auto">
+        {menu.items.map((item, index) => (
+          <li
+            key={item.key}
+            id={`${id}-${index}`}
+            role="option"
+            aria-selected={index === active}
+            className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 aria-selected:bg-soft"
+            onMouseDown={(event) => event.preventDefault()}
+            onMouseMove={() => index !== active && onHover(index)}
+            onClick={() => onPick(index)}
+          >
+            {item.icon === "folder" && <Folder size={15} className="shrink-0 text-muted" aria-hidden />}
+            {item.icon === "file" && <File size={15} className="shrink-0 text-muted" aria-hidden />}
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium">{item.label}</div>
+              {item.description && <div className="truncate text-xs text-muted">{item.description}</div>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {menu.note && <p className="px-3 pt-1 pb-1.5 text-xs text-muted">{menu.note}</p>}
+    </div>
   );
 }

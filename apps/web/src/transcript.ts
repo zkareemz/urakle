@@ -38,3 +38,19 @@ export function transcript(events: StoredEvent[]): Turn[] {
   }
   return turns;
 }
+
+export type ReplyBlock =
+  | { kind: "tools"; items: ReplyItem[] }
+  | { kind: "item"; item: ReplyItem };
+
+export function replyBlocks(reply: ReplyItem[]): ReplyBlock[] {
+  const blocks: ReplyBlock[] = [];
+  for (const item of reply) {
+    const isTool = item.event.type === "tool-call" || item.event.type === "tool-result";
+    const previous = blocks.at(-1);
+    if (!isTool) blocks.push({ kind: "item", item });
+    else if (previous?.kind === "tools") previous.items.push(item);
+    else blocks.push({ kind: "tools", items: [item] });
+  }
+  return blocks;
+}

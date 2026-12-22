@@ -1,4 +1,4 @@
-import type { AgentSkill, Chat, ChatEvent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { AgentSkill, Chat, ChatEvent, FolderEntry, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -11,6 +11,10 @@ export type Submission = {
 };
 
 export type ChatSkills = { list: AgentSkill[]; unavailable?: true };
+
+export type ChatFolder = { entries: FolderEntry[]; truncated?: true; unavailable?: string };
+
+export type ChatFolders = Record<string, ChatFolder>;
 
 export type AppState = {
   connection: ConnectionStatus;
@@ -32,6 +36,7 @@ export type AppState = {
   statuses: Record<string, string>;
   submissions: Record<string, Submission>;
   skills: Record<string, ChatSkills>;
+  files: Record<string, ChatFolders>;
   notice: Notice | undefined;
 };
 
@@ -65,6 +70,7 @@ export function initialState(selectedChatId?: string): AppState {
     statuses: {},
     submissions: {},
     skills: {},
+    files: {},
     notice: undefined,
   };
 }
@@ -123,6 +129,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         liveTexts: {},
         statuses: {},
         skills: {},
+        files: {},
       };
     }
     case "folder-picked":
@@ -154,6 +161,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         statuses: without(state.statuses, chatId),
         submissions: without(state.submissions, chatId),
         skills: without(state.skills, chatId),
+        files: without(state.files, chatId),
         notice: state.notice?.chatId === chatId ? undefined : state.notice,
       };
     }
@@ -161,6 +169,12 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       const { chatId, skills: list, unavailable } = message;
       if (!state.chats.some(({ id }) => id === chatId)) return state;
       return { ...state, skills: { ...state.skills, [chatId]: { list, ...(unavailable && { unavailable }) } } };
+    }
+    case "files": {
+      const { chatId, folder, entries, truncated, unavailable } = message;
+      if (!state.chats.some(({ id }) => id === chatId)) return state;
+      const listing = { entries, ...(truncated && { truncated }), ...(unavailable !== undefined && { unavailable }) };
+      return { ...state, files: { ...state.files, [chatId]: { ...state.files[chatId], [folder]: listing } } };
     }
     case "history":
       return applyHistoryPage(state, message);

@@ -35,6 +35,11 @@ None.
 - [28] Listing skills starts Claude Code and agy in the chat's working folder (Claude without safe mode, so project settings load; hooks and MCP servers stay off). It sends no prompt and starts no model turn.
 - [28] Claude Code reports bundled skills (e.g. `/simplify`) as built-in commands, mixed with commands like `/compact`, so they are left out of the list. Custom commands in `.claude/commands/` look the same as skills and are listed.
 - [28] The `/` list opens only at the very start of a message, and only on `/`; Codex skills are also inserted as `$name` but typing `$` does not open it.
+- [29] Paths are listed folder by folder; there is no search across the whole project.
+- [29] Only picked files become chips. A typed `@path` stays text, and an unquoted mention in a message shown again (e.g. one that was not sent, after switching chats) stays text too; the sent text is the same either way. The transcript shows sent mentions as text.
+- [29] The message box is redrawn after a chip is added or removed, after a paste and after Shift+Enter, so the browser's undo history does not reach past those edits. It needs `contenteditable="plaintext-only"` (Firefox 136 or later).
+- [29] Only the first 1,000 entries of a folder are listed (folders first, by name), so later names in a very large folder cannot be picked from the list.
+- [29] The `@path` text is sent as it is. Whether an agent opens the file itself (Claude Code may expand `@` mentions) or only reads the path as text depends on the agent; this was not checked against real CLIs.
 - [18] Claude Code’s idle limits query uses the experimental `get_usage` control request. If unsupported, live turn readings still work. Account checks use the profile environment and skip turn-specific `extraArgs`.
 
 ## Not tested

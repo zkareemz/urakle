@@ -1,8 +1,10 @@
 import type { AgentSkill } from "@urakle/protocol";
+import { chipMark } from "./message-draft.ts";
+import { matchByName } from "./name-match.ts";
 
 export type SkillToken = { query: string; end: number };
 
-const tokenPattern = /^\/(\S*)/;
+const tokenPattern = new RegExp(`^/([^\\s${chipMark}]*)`);
 
 export function skillToken(text: string, cursor: number): SkillToken | undefined {
   const match = tokenPattern.exec(text);
@@ -13,15 +15,7 @@ export function skillToken(text: string, cursor: number): SkillToken | undefined
 }
 
 export function matchingSkills(skills: AgentSkill[], query: string): AgentSkill[] {
-  const wanted = query.toLowerCase();
-  const starts: AgentSkill[] = [];
-  const contains: AgentSkill[] = [];
-  for (const skill of skills) {
-    const name = skill.name.toLowerCase();
-    if (name.startsWith(wanted)) starts.push(skill);
-    else if (name.includes(wanted)) contains.push(skill);
-  }
-  return [...starts, ...contains];
+  return matchByName(skills, query);
 }
 
 export function insertSkill(text: string, token: SkillToken, skill: AgentSkill): { text: string; cursor: number } {
