@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import os, { homedir } from "node:os";
+import os, { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { paths } from "./index.ts";
@@ -48,6 +49,26 @@ test("URAKLE_HOME replaces the app-data folder on every platform", () => {
   assert.equal(paths({ ...linux, env: posixEnv }).configPath, "/custom/place/config.json");
   const windowsEnv = { URAKLE_HOME: "D:\\custom", APPDATA: "C:\\Roaming" };
   assert.equal(paths({ ...windows, env: windowsEnv }).configPath, "D:\\custom\\config.json");
+});
+
+test("outside Windows, .. in URAKLE_HOME and XDG_DATA_HOME is left for the system to follow after links", () => {
+  assert.equal(paths({ ...linux, env: { URAKLE_HOME: "/link/../data/" } }).configPath, "/link/../data/config.json");
+  assert.equal(paths({ ...linux, env: { XDG_DATA_HOME: "/link/.." } }).dbPath, "/link/../urakle/urakle.sqlite");
+  assert.equal(paths({ ...windows, env: { URAKLE_HOME: "D:\\link\\..\\data" } }).configPath, "D:\\data\\config.json");
+});
+
+test("a URAKLE_HOME through a link and .. reaches the folder the system reaches", { skip: process.platform === "win32" }, () => {
+  const folder = mkdtempSync(join(tmpdir(), "urakle-paths-"));
+  try {
+    mkdirSync(join(folder, "real", "inner"), { recursive: true });
+    symlinkSync(join(folder, "real", "inner"), join(folder, "link"));
+    writeFileSync(join(folder, "real", "config.json"), "through the link");
+    writeFileSync(join(folder, "config.json"), "beside the link");
+    const { configPath } = paths({ ...linux, env: { URAKLE_HOME: join(folder, "link") + "/.." } });
+    assert.equal(readFileSync(configPath, "utf8"), "through the link");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test("an empty URAKLE_HOME counts as unset", () => {

@@ -1,5 +1,7 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { appName, loadConfig, paths } from "@urakle/config";
-import { availableProfiles } from "@urakle/detect";
+import { availableProfiles, type ProfileList } from "@urakle/detect";
+import type { Profile } from "@urakle/protocol";
 import { onWatchdogMessage, stopAll } from "@urakle/runner";
 import { accessWarnings, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
 import { installFolder, webAppFolder } from "./app-folders.ts";
@@ -7,11 +9,13 @@ import { defaultPort, serverName, startServer, type RunningServer } from "./inde
 import { supportedProfiles } from "./supported-profiles.ts";
 
 export type Companion = { close(): Promise<void> };
-export type AfterStart = (serverUrl: string) => Promise<Companion | undefined>;
+export type AfterStart = (serverUrl: string, stopping: AbortSignal) => Promise<Companion | undefined>;
 
 const shutdownSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const echoedSignalWindowMs = 1000;
 const exitGraceMs = 1000;
+const companionStartLimitMs = 15_000;
+const slowLookupNoticeMs = 3000;
 
 export async function run(afterStart: AfterStart): Promise<void> {
   const shutdown = new AbortController();
@@ -21,7 +25,7 @@ export async function run(afterStart: AfterStart): Promise<void> {
     if (crashing) return;
     crashing = true;
     shutdown.abort();
-    void stopAll().then(printStopProblems).finally(() => (hasPendingFileAccess() ? endBySignal() : process.exit(1)));
+    void stopAll().then(printStopProblems).finally(exitAfterCrash);
   };
   process.on("uncaughtException", stopAgentsAndExit);
   process.on("unhandledRejection", stopAgentsAndExit);
@@ -40,11 +44,11 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   const store = openStore(dbPath, appDataFolder);
   for (const warning of accessWarnings(dbPath)) console.error(`${serverName}: ${warning}`);
   let server: RunningServer | undefined;
-  let companion: Companion | undefined;
+  let companionStart: Promise<Companion | undefined> | undefined;
   let stopping: Promise<void> | undefined;
   let lastMessageAt = 0;
   const stop = () =>
-    (stopping ??= Promise.allSettled([server?.close(), companion?.close()])
+    (stopping ??= Promise.allSettled([server?.close(), closeCompanion(companionStart)])
       .then(([closed]) => {
         if (closed.status === "fulfilled") printStopProblems(closed.value);
         store.close();
@@ -67,7 +71,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   }
 
   try {
-    const { profiles, problems } = supportedProfiles(await availableProfiles(config.profiles, shutdown.signal));
+    const { profiles, problems } = supportedProfiles(await lookUpProfiles(config.profiles, shutdown.signal));
     if (shutdown.signal.aborted) return await stop();
     for (const problem of problems) console.error(`${serverName}: ${problem}`);
     server = await startServer({
@@ -86,13 +90,35 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   if (shutdown.signal.aborted) return stop();
   console.log(`${serverName} listening on ${server.url}`);
 
+  companionStart = afterStart(server.url, shutdown.signal);
   try {
-    companion = await afterStart(server.url);
+    await companionStart;
   } catch (error) {
     await stop();
     throw error;
   }
-  if (stopping !== undefined) await companion?.close();
+}
+
+async function lookUpProfiles(userProfiles: Profile[], cancelled: AbortSignal): Promise<ProfileList> {
+  const notice = setTimeout(() => {
+    console.log(`${serverName}: still looking for the agents' programs; a drive may be slow or not responding`);
+  }, slowLookupNoticeMs);
+  try {
+    return await availableProfiles(userProfiles, cancelled);
+  } finally {
+    clearTimeout(notice);
+  }
+}
+
+async function closeCompanion(companionStart: Promise<Companion | undefined> | undefined): Promise<void> {
+  const waitLimit = new AbortController();
+  const gaveUp = delay(companionStartLimitMs, undefined, { signal: waitLimit.signal }).catch(() => undefined);
+  try {
+    const companion = await Promise.race([companionStart?.catch(() => undefined), gaveUp]);
+    await companion?.close();
+  } finally {
+    waitLimit.abort();
+  }
 }
 
 function openStore(dbPath: string, appDataFolder: string): Store {
@@ -111,11 +137,23 @@ function printStopProblems(problems: string[] = []): void {
   for (const problem of problems) console.error(`${serverName}: ${problem}`);
 }
 
+let endingAfterCrash = false;
+
+async function exitAfterCrash(): Promise<void> {
+  endingAfterCrash = true;
+  const deadline = performance.now() + exitGraceMs;
+  while (hasPendingFileAccess() && performance.now() < deadline) await delay(20);
+  if (!hasPendingFileAccess()) process.exit(1);
+  console.error(`${serverName}: a file access is still stuck after the crash, so ${appName} ends with SIGKILL`);
+  process.kill(process.pid, "SIGKILL");
+}
+
 function endProcessIfStuck(): void {
   setTimeout(endBySignal, exitGraceMs).unref();
 }
 
 function endBySignal(): void {
+  if (endingAfterCrash) return;
   process.removeAllListeners("SIGTERM");
   process.kill(process.pid, "SIGTERM");
 }

@@ -12,13 +12,14 @@ type ChatViewProps = {
   chat: Chat;
   state: AppState;
   initialDraft?: string;
+  onDraftChange?(prompt: string): void;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
   onListFiles(folder: string): void;
   onStop(): void;
 };
 
-export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmission, onListFiles, onStop }: ChatViewProps) {
+export function ChatView({ chat, state, initialDraft, onDraftChange, onSend, onDiscardSubmission, onListFiles, onStop }: ChatViewProps) {
   const events = state.histories[chat.id];
   const liveText = state.liveTexts[chat.id];
   const status = state.statuses[chat.id];
@@ -117,6 +118,7 @@ export function ChatView({ chat, state, initialDraft, onSend, onDiscardSubmissio
         profile={label}
         agent={profile?.agent}
         initialDraft={initialDraft}
+        onDraftChange={onDraftChange}
         previousPrompts={previousPrompts}
         selection={selectionLabel(chat, profile?.models)}
         submission={state.submissions[chat.id]}

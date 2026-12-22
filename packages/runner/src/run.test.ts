@@ -801,7 +801,7 @@ test("runs started together with a failing watchdog are each stopped and reporte
   }
 });
 
-test("a watchdog failure for a new command leaves a covered one running, and the next watchdog covers both", async () => {
+test("a watchdog that is gone when a new command starts is replaced, and the new one covers both commands", async () => {
   const closedFile = join(folder, "input-closed");
   const listFile = join(folder, "watched-pids");
   const readsOneList = `require("node:fs").readSync(0, Buffer.alloc(1000)); ${closesInputAnd(closedFile)}`;
@@ -812,23 +812,35 @@ test("a watchdog failure for a new command leaves a covered one running, and the
   const coveredPid = await announcedPid(covered, "leader");
   await waitUntil(() => fileHasText(closedFile), "the first watchdog to close its input");
 
-  const refused = runScript("", {}, watchdog);
-  await settles(refused.exited, "the exit of the new command");
-  await refused.handle.stop();
-  assert.equal(refused.exits.length, 1);
-  assert.equal(refused.exits[0]?.spawnError, watchdogFailure("EPIPE"));
-  assert.ok(isAlive(coveredPid));
-  assert.equal(covered.exits.length, 0);
-
   const next = runScript(printsPidWhenReady("leader"), {}, watchdog);
   const nextPid = await announcedPid(next, "leader");
   await waitUntil(() => existsSync(listFile) && readFileSync(listFile, "utf8").endsWith("\n"), "the next watchdog's list");
   assert.deepEqual(JSON.parse(readFileSync(listFile, "utf8")), [running(coveredPid), running(nextPid)]);
   assert.equal(watchdog.processes.length, 2);
+  assert.deepEqual([covered, next].map(({ exits }) => exits.length), [0, 0]);
 
   await settles(stopAll(), "stopAll");
   assert.deepEqual([coveredPid, nextPid].map(isAlive), [false, false]);
   assert.deepEqual([covered, next].map(({ exits }) => exits.map(({ stoppedByUser }) => stoppedByUser)), [[true], [true]]);
+});
+
+test("a command is stopped and reported once when the watchdog that replaces a lost one also fails", async () => {
+  const closedFile = join(folder, "input-closed");
+  const readsOneList = `require("node:fs").readSync(0, Buffer.alloc(1000)); ${closesInputAnd(closedFile)}`;
+  const watchdog = observedWatchdog((startCount) =>
+    startCount === 1 ? spawnStandIn(readsOneList) : spawn(join(folder, "missing-watchdog")),
+  );
+  const covered = runScript(printsPidWhenReady("leader"), {}, watchdog);
+  const coveredPid = await announcedPid(covered, "leader");
+  await waitUntil(() => fileHasText(closedFile), "the first watchdog to close its input");
+
+  const refused = runScript("", {}, watchdog);
+  await settles(refused.exited, "the exit of the new command");
+  assert.deepEqual(refused.exits.map(({ spawnError }) => spawnError), [watchdogFailure("ENOENT")]);
+  assert.ok(isAlive(coveredPid));
+  assert.equal(covered.exits.length, 0);
+  await settles(stopAll(), "stopAll");
+  assert.equal(isAlive(coveredPid), false);
 });
 
 test("an error from the command's process after its start stops it and is reported once", async () => {

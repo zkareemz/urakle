@@ -11,6 +11,10 @@ import { createChatService, type ChatService, type Client } from "./chat-service
 import { protocolVersion } from "./client-message.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
+function listEvents(store: Store, chatId: string): StoredEvent[] {
+  return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
+}
+
 const stopProblem = "Could not stop everything started by agent. Still running: process 10";
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
 const [sessionLine = ""] = readFileSync(fixturePath, "utf8").split("\n");
@@ -193,7 +197,7 @@ function stop(): ServerMessage[] {
 }
 
 function latestEvents(count: number): Partial<StoredEvent>[] {
-  return bodies(store.listEvents(chatId).slice(-count));
+  return bodies(listEvents(store, chatId).slice(-count));
 }
 
 function bodies(events: StoredEvent[]): Partial<StoredEvent>[] {
@@ -395,7 +399,7 @@ test("a turn whose end could not be saved keeps its chat running and blocked unt
     { type: "turn-end", reason: "stopped", exitCode: null },
   ]);
   assert.equal(store.getChat(chatId)?.status, "idle");
-  assert.equal(endsPerPrompt(store.listEvents(chatId)).join(), "1");
+  assert.equal(endsPerPrompt(listEvents(store, chatId)).join(), "1");
 
   const [survivorRefusal] = send("second");
   assert.match(survivorRefusal?.type === "error" ? survivorRefusal.message : "", /still running/);
@@ -520,7 +524,7 @@ test("a long history is sent in pages, each only after the page before it has be
   ]);
   assert.equal(client.waiting(), 0);
   const events = client.replies.flatMap((message) => (message.type === "history" ? message.events : []));
-  assert.deepEqual(events, store.listEvents(chatId));
+  assert.deepEqual(events, listEvents(store, chatId));
 });
 
 test("events saved while a history is sent are in a later page or arrive live after the last one, each once", async () => {
@@ -548,7 +552,7 @@ test("events saved while a history is sent are in a later page or arrive live af
   }
   assert.deepEqual(pages(client.replies).map(({ seqs }) => seqs), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(loaded.map(({ type }) => type), ["text", "text", "text", "user", "session", "turn-end"]);
-  assert.deepEqual(loaded, store.listEvents(chatId));
+  assert.deepEqual(loaded, listEvents(store, chatId));
 });
 
 test("opening a chat again stops the earlier copy of its history for that page, and a closed page gets no more", async () => {

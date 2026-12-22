@@ -19,10 +19,14 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { getAdapter, registerAdapter, type AgentAdapter, type AgentParser } from "@urakle/adapters";
-import type { AgentEventBody, ChatEvent, ClientMessage, Profile, ServerMessage } from "@urakle/protocol";
+import type { AgentEventBody, ChatEvent, ClientMessage, Profile, ServerMessage, StoredEvent } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { installFolder } from "./app-folders.ts";
 import { startServer, webSocketPath, type RunningServer, type ServerOptions } from "./index.ts";
+
+function listEvents(store: Store, chatId: string): StoredEvent[] {
+  return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
+}
 
 const waitLimitMs = 15_000;
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
@@ -464,7 +468,7 @@ test("a page of another version is asked to reload, gets no init or updates and 
     sendPrompt(other, chatId, "hello");
     assert.deepEqual(await other.next(() => true), answer);
   }
-  assert.deepEqual(store.listEvents(chatId), []);
+  assert.deepEqual(listEvents(store, chatId), []);
   current.send({ type: "hello", version: 2 });
   await current.next((message) => message.type === "init");
 });
@@ -767,13 +771,13 @@ test("a prompt from a second tab is rejected with its own id while the first tab
   const rejected = await errorFor(second);
   assert.equal(rejected.type === "error" && rejected.requestId, "from-second");
   assert.equal(rejected.type === "error" && rejected.chatId, chatId);
-  assert.deepEqual(promptIds(store.listEvents(chatId)), ["from-first"]);
+  assert.deepEqual(promptIds(listEvents(store, chatId)), ["from-first"]);
 
   first.send({ type: "stop", chatId });
   await second.nextEvent(({ type }) => type === "turn-end");
   sendPrompt(second, chatId, "hello", "from-second");
   await second.eventsUntilTurnEnd(chatId);
-  assert.deepEqual(promptIds(store.listEvents(chatId)), ["from-first", "from-second"]);
+  assert.deepEqual(promptIds(listEvents(store, chatId)), ["from-first", "from-second"]);
 });
 
 test("a prompt cut off by a disconnect is not in the history and runs once when sent again", async () => {
@@ -785,7 +789,7 @@ test("a prompt cut off by a disconnect is not in the history and runs once when 
   assert.deepEqual(await history(reconnected, chatId), []);
   sendPrompt(reconnected, chatId, prompt, "cut-off");
   await reconnected.eventsUntilTurnEnd(chatId);
-  assert.deepEqual(promptIds(store.listEvents(chatId)), ["cut-off"]);
+  assert.deepEqual(promptIds(listEvents(store, chatId)), ["cut-off"]);
   assert.equal(loggedArgs().length, 1);
 });
 
@@ -810,8 +814,8 @@ test("a prompt accepted before a disconnect is in the history and never runs aga
   const afterRestart = await connect();
   sendPrompt(afterRestart, chatId, "wait", "accepted");
   const answer = await afterRestart.next(() => true);
-  assert.deepEqual(answer, { type: "history", chatId, events: store.listEvents(chatId) });
-  assert.deepEqual(promptIds(store.listEvents(chatId)), ["accepted"]);
+  assert.deepEqual(answer, { type: "history", chatId, events: listEvents(store, chatId) });
+  assert.deepEqual(promptIds(listEvents(store, chatId)), ["accepted"]);
   assert.equal(loggedArgs().length, 1);
 });
 
@@ -822,7 +826,7 @@ test("two prompts with the same text and different ids both run", async () => {
     sendPrompt(client, chatId, "hello", requestId);
     await client.eventsUntilTurnEnd(chatId);
   }
-  assert.deepEqual(promptIds(store.listEvents(chatId)), ["one", "two"]);
+  assert.deepEqual(promptIds(listEvents(store, chatId)), ["one", "two"]);
   assert.deepEqual(loggedArgs().map((args) => args.at(-1)), ["hello", "hello"]);
 });
 
@@ -936,7 +940,7 @@ test("stops running agents when the server closes", async () => {
   sendPrompt(client, chatId, "wait");
   await client.nextEvent(({ type }) => type === "session");
   await server.close();
-  const end = store.listEvents(chatId).at(-1);
+  const end = listEvents(store, chatId).at(-1);
   assert.equal(end?.type === "turn-end" && end.reason, "stopped");
   assert.equal(store.getChat(chatId)?.status, "idle");
 });
@@ -1123,7 +1127,7 @@ test("refuses to send in a chat whose working folder is protected", async () => 
   const message = await errorFor(client);
   assert.equal(message.type === "error" && message.chatId, chat.id);
   assert.match(message.type === "error" ? message.message : "", /app-data folder/);
-  assert.deepEqual(store.listEvents(chat.id), []);
+  assert.deepEqual(listEvents(store, chat.id), []);
   assert.equal(store.getChat(chat.id)?.status, "idle");
 });
 
@@ -1140,11 +1144,6 @@ const pageByteLimit = mebibyte;
 function countingReads(counts: { events: number }): Store {
   return {
     ...store,
-    listEvents(chatId) {
-      const events = store.listEvents(chatId);
-      counts.events += events.length;
-      return events;
-    },
     listEventPage(...args) {
       const page = store.listEventPage(...args);
       counts.events += page.events.length;
@@ -1220,7 +1219,7 @@ test("a large history is sent in pages of bounded size, with other work running 
   const chatId = await seedTexts(10_000, "x".repeat(1024));
 
   let started = performance.now();
-  const fullText = JSON.stringify({ type: "history", chatId, events: store.listEvents(chatId) });
+  const fullText = JSON.stringify({ type: "history", chatId, events: listEvents(store, chatId) });
   const fullMs = performance.now() - started;
   let longestPageMs = 0;
   for (let page = { lastSeq: 0, more: true }; page.more; ) {
@@ -1270,7 +1269,7 @@ test("a large history is sent in pages of bounded size, with other work running 
   assert.ok(frameSizes.length >= 10, String(frameSizes.length));
   assert.ok(Math.max(...frameSizes) < pageByteLimit * 1.25, String(Math.max(...frameSizes)));
   assert.ok(ticksDuringReplay > 0);
-  assert.deepEqual(events, store.listEvents(chatId));
+  assert.deepEqual(events, listEvents(store, chatId));
 });
 
 test("a page that does not read holds back its history, while another chat streams and stops, then gets all of it in order", async (context) => {

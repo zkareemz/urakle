@@ -137,19 +137,46 @@ const invalidConfigs: [config: unknown, problem: string][] = [
   [{ profiles: [validProfile, { ...validProfile, id: undefined }] }, "profiles[1].id is required"],
   [{ profiles: [{ ...validProfile, label: " " }] }, "profiles[0].label must not be empty"],
   [{ profiles: [{ ...validProfile, agent: 7 }] }, "profiles[0].agent must be a string"],
-  [{ profiles: [{ ...validProfile, binaryPath: "agent" }] }, "profiles[0].binaryPath must be an absolute path or start with ~/"],
+  [
+    { profiles: [{ ...validProfile, binaryPath: "agent" }] },
+    "profiles[0].binaryPath must be an absolute path or start with ~/",
+  ],
   [
     { profiles: [{ ...validProfile, args: [] }] },
     "profiles[0].args is not a known field (expected one of: id, label, agent, binaryPath, env, extraArgs)",
   ],
   [{ profiles: [{ ...validProfile, env: ["A=b"] }] }, "profiles[0].env must be an object"],
   [{ profiles: [{ ...validProfile, env: { A: "b", LIMIT: 5 } }] }, "profiles[0].env.LIMIT must be a string"],
-  [{ profiles: [{ ...validProfile, env: { "": "value" } }] }, "the name of profiles[0].env[0] must not be empty"],
+  [{ profiles: [{ ...validProfile, env: { "": "value" } }] }, "the empty name in profiles[0].env must not be empty"],
   [
     { profiles: [validProfile, { ...validProfile, id: "home", env: { A: "b", "DIR=second": "value" } }] },
-    'the name of profiles[1].env[1] must not contain "="',
+    'the name "DIR=…" in profiles[1].env must not contain "="',
   ],
-  [{ profiles: [{ ...validProfile, env: { "DIR=second": 5 } }] }, 'the name of profiles[0].env[0] must not contain "="'],
+  [
+    { profiles: [{ ...validProfile, env: { "DIR=second": 5 } }] },
+    'the name "DIR=…" in profiles[0].env must not contain "="',
+  ],
+  [
+    { profiles: [{ ...validProfile, env: { "=DIR": "value" } }] },
+    'the name of profiles[0].env[0] must not contain "="',
+  ],
+  [
+    { profiles: [{ ...validProfile, env: { "D\0IR=x": "value" } }] },
+    'the name of profiles[0].env[0] must not contain "="',
+  ],
+  [
+    { profiles: [{ ...validProfile, env: { 1: "a", "DIR=second": "value" } }] },
+    'the name "DIR=…" in profiles[0].env must not contain "="',
+  ],
+  [{ "\0": 1 }, "the file has a field that is not known (expected one of: profiles, defaultWorkingFolder, port)"],
+  [
+    { profiles: [{ ...validProfile, "=x": "x" }] },
+    "profiles[0] has a field that is not known (expected one of: id, label, agent, binaryPath, env, extraArgs)",
+  ],
+  [
+    { profiles: [{ ...validProfile, "KEY=secret-value": "x" }] },
+    "profiles[0].KEY=… is not a known field (expected one of: id, label, agent, binaryPath, env, extraArgs)",
+  ],
   [
     { profiles: [{ ...validProfile, env: { "DIR\0": "value" } }] },
     "the name of profiles[0].env[0] must not contain NUL characters",
@@ -164,11 +191,26 @@ const invalidConfigs: [config: unknown, problem: string][] = [
     "profiles[0].binaryPath must not contain NUL characters",
   ],
   [{ defaultWorkingFolder: "~/code\0" }, "defaultWorkingFolder must not contain NUL characters"],
-  [{ profiles: [{ ...validProfile, id: "work\ud800" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
-  [{ profiles: [{ ...validProfile, id: "\udc00work" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
-  [{ profiles: [{ ...validProfile, id: "\ude00\ud83d" }] }, "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)"],
-  [{ profiles: [{ ...validProfile, label: "\ud800" }] }, "profiles[0].label must not contain incomplete Unicode characters (unpaired surrogates)"],
-  [{ profiles: [{ ...validProfile, agent: "\ud800" }] }, "profiles[0].agent must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [
+    { profiles: [{ ...validProfile, id: "work\ud800" }] },
+    "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, id: "\udc00work" }] },
+    "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, id: "\ude00\ud83d" }] },
+    "profiles[0].id must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, label: "\ud800" }] },
+    "profiles[0].label must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
+  [
+    { profiles: [{ ...validProfile, agent: "\ud800" }] },
+    "profiles[0].agent must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
   [
     { profiles: [{ ...validProfile, binaryPath: "/opt/\ud800" }] },
     "profiles[0].binaryPath must not contain incomplete Unicode characters (unpaired surrogates)",
@@ -185,7 +227,10 @@ const invalidConfigs: [config: unknown, problem: string][] = [
     { profiles: [{ ...validProfile, extraArgs: ["--flag", "\ud800"] }] },
     "profiles[0].extraArgs[1] must not contain incomplete Unicode characters (unpaired surrogates)",
   ],
-  [{ defaultWorkingFolder: "/\ud800" }, "defaultWorkingFolder must not contain incomplete Unicode characters (unpaired surrogates)"],
+  [
+    { defaultWorkingFolder: "/\ud800" },
+    "defaultWorkingFolder must not contain incomplete Unicode characters (unpaired surrogates)",
+  ],
   [{ profiles: [{ ...validProfile, extraArgs: "--flag" }] }, "profiles[0].extraArgs must be an array"],
   [{ profiles: [{ ...validProfile, extraArgs: ["--n", 5] }] }, "profiles[0].extraArgs[1] must be a string"],
   [
@@ -206,12 +251,14 @@ for (const [config, problem] of invalidConfigs) {
   });
 }
 
-test("a large list of unique ids loads, and a repeat of its first id is reported with both positions", () => {
-  const profiles = Array.from({ length: 10_000 }, (_, index) => ({ ...validProfile, id: `work-${index}` }));
+test("a large list of unique ids loads quickly, and a repeat of its first id is reported with both positions", () => {
+  const profiles = Array.from({ length: 100_000 }, (_, index) => ({ ...validProfile, id: `work-${index}` }));
+  const startedAt = performance.now();
   assert.deepEqual(parseConfig(JSON.stringify({ profiles }), linuxSource).profiles, profiles);
+  assert.ok(performance.now() - startedAt < 5_000, "checking ids must not compare each id with all earlier ones");
   assert.equal(
     errorFrom(JSON.stringify({ profiles: [...profiles, profiles[0]] })).message,
-    "Invalid config in /data/urakle/config.json: profiles[10000].id must be unique, but profiles[0].id is the same",
+    "Invalid config in /data/urakle/config.json: profiles[100000].id must be unique, but profiles[0].id is the same",
   );
 });
 
@@ -236,6 +283,9 @@ test("errors never reveal env values", () => {
 
 test("errors about env names, NULs, unpaired surrogates and paths never reveal their contents", () => {
   const invalidProfiles = [
+    { "KEY=secret-value": "x" },
+    { "secret-name\0=secret-value": "x" },
+    { env: { "secret-name\0=secret-value": "x" } },
     { env: { "KEY=secret-name": "secret-value" } },
     { env: { "KEY=secret-name": ["secret-value"] } },
     { env: { "secret-name\0": "secret-value" } },
@@ -256,4 +306,13 @@ test("errors about env names, NULs, unpaired surrogates and paths never reveal t
   for (const config of configs) {
     assert.doesNotMatch(inspect(errorFrom(JSON.stringify(config))), /secret/);
   }
+});
+
+test("on Windows, env names that differ only in case are rejected; elsewhere they are separate variables", () => {
+  const text = JSON.stringify({ profiles: [{ ...validProfile, env: { A: "1", Path: "first", PATH: "second" } }] });
+  assert.deepEqual(parseConfig(text, linuxSource).profiles[0]?.env, { A: "1", Path: "first", PATH: "second" });
+  assert.throws(() => parseConfig(text, windowsSource), {
+    message:
+      "Invalid config in D:\\urakle\\config.json: profiles[0].env.Path and profiles[0].env.PATH differ only in case, but Windows treats them as one variable",
+  });
 });

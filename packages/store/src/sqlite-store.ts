@@ -116,9 +116,6 @@ function createSqliteStore(db: DatabaseSync): Store {
   const updateTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ?");
   const updateStatus = db.prepare("UPDATE chats SET status = ? WHERE id = ?");
   const insertEvent = db.prepare(insertEventSql);
-  const selectEvents = db.prepare(
-    "SELECT chat_id, seq, timestamp, type, body FROM events WHERE chat_id = ? ORDER BY seq",
-  );
   const selectEventPage = db.prepare(
     "SELECT chat_id, seq, timestamp, type, body FROM events WHERE chat_id = ? AND seq > ? ORDER BY seq LIMIT ?",
   );
@@ -192,15 +189,11 @@ function createSqliteStore(db: DatabaseSync): Store {
     setTitle(chatId, title) {
       requireChanged(updateTitle.run(title, chatId).changes, chatId);
     },
-    setStatus(chatId, status) {
-      requireChanged(updateStatus.run(status, chatId).changes, chatId);
-    },
     appendEvent,
     beginTurn: (chatId, prompt) => appendWithChange(chatId, prompt, () => updateStatus.run("running", chatId).changes),
     saveSession: (chatId, session) =>
       appendWithChange(chatId, session, () => updateSessionId.run(session.sessionId, chatId).changes),
     endTurn: (chatId, end) => appendWithChange(chatId, end, () => updateStatus.run("idle", chatId).changes),
-    listEvents: (chatId) => selectEvents.all(chatId).flatMap((row) => readEvent(row as EventRow)),
     listEventPage,
     hasPrompt: (chatId, requestId) => selectPrompt.get(chatId, requestId) !== undefined,
     close: () => db.close(),

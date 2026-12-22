@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { inspect } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
+import { inspect } from "node:util";
 import { ConfigError, loadConfig, userProfiles, type System } from "./index.ts";
 
 let folder: string;
@@ -23,7 +23,8 @@ function linkFile(t: TestContext, target: string, path: string): boolean {
     symlinkSync(target, path, "file");
     return true;
   } catch (error) {
-    if (process.platform !== "win32" || !(error instanceof Error && "code" in error && error.code === "EPERM")) throw error;
+    const refused = error instanceof Error && "code" in error && error.code === "EPERM";
+    if (process.platform !== "win32" || !refused) throw error;
     t.skip("this Windows account may not create file links");
     return false;
   }
@@ -81,6 +82,23 @@ test("a config that exists but cannot be read is an error", () => {
     () => loadConfig(system),
     (error) => error instanceof ConfigError && error.message.startsWith(`Could not read config ${configPath}: `),
   );
+});
+
+test("a UTF-16 config without a byte order mark is reported as not valid JSON and hides its contents", () => {
+  const configPath = join(folder, "config.json");
+  const littleEndian = Buffer.from('{"profiles":[{"env":{"KEY":"secret-value"}}]}', "utf16le");
+  for (const contents of [littleEndian, Buffer.from(littleEndian).swap16()]) {
+    writeFileSync(configPath, contents);
+    assert.throws(
+      () => loadConfig(system),
+      (error) => {
+        assert.ok(error instanceof ConfigError);
+        assert.match(error.message, /^Invalid config in .*: the file is not valid JSON/);
+        assert.doesNotMatch(inspect(error), /secret/);
+        return true;
+      },
+    );
+  }
 });
 
 test("a config that is not valid UTF-8 is an error that hides its contents", () => {

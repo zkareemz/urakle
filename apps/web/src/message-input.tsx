@@ -49,6 +49,7 @@ type MessageInputProps = {
   running: boolean;
   connected: boolean;
   initialDraft?: string;
+  onDraftChange?(prompt: string): void;
   previousPrompts?: readonly string[];
   selection: string;
   submission: Submission | undefined;
@@ -66,6 +67,7 @@ export function MessageInput({
   running,
   connected,
   initialDraft,
+  onDraftChange,
   previousPrompts = [],
   selection,
   submission,
@@ -117,10 +119,14 @@ export function MessageInput({
     if (!activeToken(text, at)) setDismissedToken(undefined);
   };
 
-  const latest = useRef({ onListFiles, moveCursor });
+  const latest = useRef({ onListFiles, onDraftChange, moveCursor });
   useLayoutEffect(() => {
-    latest.current = { onListFiles, moveCursor };
+    latest.current = { onListFiles, onDraftChange, moveCursor };
   });
+
+  useEffect(() => {
+    latest.current.onDraftChange?.(promptOf(draft));
+  }, [draft]);
 
   useEffect(() => {
     if (fileFolder === undefined) {

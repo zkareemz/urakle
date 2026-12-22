@@ -52,7 +52,7 @@ export type Action =
 
 const lostPromptMessage = "The connection was lost before your message reached the agent. Send it again if you still want to.";
 
-export function initialState(selectedChatId?: string): AppState {
+export function initialState(selectedChatId?: string, submissions: Record<string, Submission> = {}): AppState {
   return {
     connection: "connecting",
     incompatible: false,
@@ -68,7 +68,7 @@ export function initialState(selectedChatId?: string): AppState {
     lastLiveSeqs: {},
     liveTexts: {},
     statuses: {},
-    submissions: {},
+    submissions,
     skills: {},
     files: {},
     notice: undefined,

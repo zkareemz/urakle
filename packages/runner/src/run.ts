@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import { setImmediate as nextLoopTurn } from "node:timers/promises";
+import { childEnv } from "./child-env.ts";
 import { describeCleanup } from "./describe-cleanup.ts";
 import { createLineSplitter } from "./line-splitter.ts";
 import { createOutputTail } from "./output-tail.ts";
@@ -216,7 +217,7 @@ function startChild(
     queueMicrotask(() => onSpawnError(knownProblem));
     return undefined;
   }
-  const mergedEnv = { ...process.env, ...env };
+  const mergedEnv = childEnv(process.env, env);
   const target = resolveSpawnTarget(command, args, process.platform, mergedEnv);
   try {
     const child = spawn(target.command, target.args, {

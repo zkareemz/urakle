@@ -23,12 +23,10 @@ export type Store = {
   getChat(chatId: string): Chat | undefined;
   setSessionId(chatId: string, sessionId: string | undefined): void;
   setTitle(chatId: string, title: string): void;
-  setStatus(chatId: string, status: Chat["status"]): void;
   appendEvent(chatId: string, body: StoredEventBody): StoredEvent;
   beginTurn(chatId: string, prompt: PromptBody): SavedChange;
   saveSession(chatId: string, session: SessionBody): SavedChange;
   endTurn(chatId: string, end: TurnEndBody): SavedChange;
-  listEvents(chatId: string): StoredEvent[];
   listEventPage(chatId: string, afterSeq: number, limits: PageLimits): EventPage;
   hasPrompt(chatId: string, requestId: string): boolean;
   close(): void;

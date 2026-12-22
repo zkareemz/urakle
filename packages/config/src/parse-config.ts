@@ -73,13 +73,32 @@ function readProfile(value: unknown, field: string, source: Source): Profile {
 
 function readEnv(value: unknown, field: string, source: Source): Record<string, string> {
   if (!isObject(value)) throw invalid(source, `${field} must be an object`);
-  return Object.fromEntries(
+  const env = Object.fromEntries(
     Object.entries(value).map(([name, entry], index) => {
-      rejectInvalidEnvName(name, `the name of ${field}[${index}]`, source);
+      rejectInvalidEnvName(name, envNameField(name, field, index), source);
       const valueField = `${field}.${name}`;
       return [name, expandHome(readNulFreeString(entry, valueField, source), valueField, source)];
     }),
   );
+  if (source.system.platform === "win32") rejectNamesDifferingInCase(Object.keys(env), field, source);
+  return env;
+}
+
+function rejectNamesDifferingInCase(names: string[], field: string, source: Source): void {
+  const firstByUpperCase = new Map<string, string>();
+  for (const name of names) {
+    const first = firstByUpperCase.get(name.toUpperCase());
+    if (first !== undefined) {
+      throw invalid(source, `${field}.${first} and ${field}.${name} differ only in case, but Windows treats them as one variable`);
+    }
+    firstByUpperCase.set(name.toUpperCase(), name);
+  }
+}
+
+function envNameField(name: string, field: string, index: number): string {
+  if (name === "") return `the empty name in ${field}`;
+  const shown = shownName(name);
+  return shown === undefined ? `the name of ${field}[${index}]` : `the name ${JSON.stringify(shown)} in ${field}`;
 }
 
 function rejectInvalidEnvName(name: string, field: string, source: Source): void {
@@ -152,9 +171,18 @@ function rejectUnpairedSurrogates(text: string, field: string, source: Source): 
 
 function rejectUnknownFields(value: Fields, known: string[], prefix: string, source: Source): void {
   const unknown = Object.keys(value).find((name) => !known.includes(name));
-  if (unknown !== undefined) {
-    throw invalid(source, `${prefix}${unknown} is not a known field (expected one of: ${known.join(", ")})`);
-  }
+  if (unknown === undefined) return;
+  const expected = `(expected one of: ${known.join(", ")})`;
+  const shown = shownName(unknown);
+  if (shown !== undefined) throw invalid(source, `${prefix}${shown} is not a known field ${expected}`);
+  throw invalid(source, `${prefix === "" ? "the file" : prefix.slice(0, -1)} has a field that is not known ${expected}`);
+}
+
+function shownName(name: string): string | undefined {
+  const equals = name.indexOf("=");
+  const variable = equals === -1 ? name : name.slice(0, equals);
+  if (variable === "" || /[\0\p{Surrogate}]/u.test(variable)) return undefined;
+  return equals === -1 ? name : `${variable}=…`;
 }
 
 function isObject(value: unknown): value is Fields {

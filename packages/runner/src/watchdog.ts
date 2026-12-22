@@ -57,8 +57,16 @@ export function createWatchdog(
     async watch(leaderPid) {
       watchedPids.add(leaderPid);
       cancelRestart();
-      current ??= start();
-      await sendWatchedLeaders(current);
+      const running = current;
+      if (running === undefined) return sendWatchedLeaders((current = start()));
+      try {
+        await sendWatchedLeaders(running);
+      } catch (error) {
+        if (running.pid === undefined) throw error;
+        cancelRestart();
+        current ??= start();
+        await sendWatchedLeaders(current);
+      }
     },
     leaderExited(leaderPid) {
       if (watchedPids.has(leaderPid)) exitedLeaders.add(leaderPid);

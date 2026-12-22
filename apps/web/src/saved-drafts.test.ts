@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ServerMessage, StoredEventBody } from "@urakle/protocol";
+import { initialState, reduce, visibleNotice, type AppState } from "./chat-state.ts";
+import { loadDraft, loadSubmissions, saveDraft, saveSubmissions, type DraftStorage } from "./saved-drafts.ts";
+
+function memoryStorage(): DraftStorage & { items: Map<string, string> } {
+  const items = new Map<string, string>();
+  return {
+    items,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
+  };
+}
+
+const failingStorage: DraftStorage = {
+  getItem: () => { throw new Error("blocked"); },
+  setItem: () => { throw new Error("full"); },
+  removeItem: () => { throw new Error("blocked"); },
+};
+
+test("a draft is kept per chat and an empty one is removed", () => {
+  const storage = memoryStorage();
+  saveDraft(storage, "a", 'read @"my notes.md"');
+  saveDraft(storage, "b", "other");
+  assert.equal(loadDraft(storage, "a"), 'read @"my notes.md"');
+  assert.equal(loadDraft(storage, "b"), "other");
+  saveDraft(storage, "a", "");
+  assert.equal(loadDraft(storage, "a"), undefined);
+  assert.equal(storage.items.size, 1);
+});
+
+test("submissions come back unconfirmed, a not-sent one stays not-sent, and none leaves nothing stored", () => {
+  const storage = memoryStorage();
+  saveSubmissions(storage, {
+    a: { requestId: "one", prompt: "hello", status: "sending" },
+    b: { requestId: "two", prompt: "again", status: "not-sent" },
+  });
+  assert.deepEqual(loadSubmissions(storage), {
+    a: { requestId: "one", prompt: "hello", status: "unconfirmed" },
+    b: { requestId: "two", prompt: "again", status: "not-sent" },
+  });
+  saveSubmissions(storage, {});
+  assert.equal(storage.items.size, 0);
+});
+
+test("damaged or foreign stored submissions are left out", () => {
+  const storage = memoryStorage();
+  for (const stored of ["not json", "[]", "null", '"text"']) {
+    storage.setItem("urakle:submissions", stored);
+    assert.deepEqual(loadSubmissions(storage), {}, stored);
+  }
+  storage.setItem("urakle:submissions", JSON.stringify({ a: { requestId: 1, prompt: "x" }, b: null, c: { requestId: "c", prompt: "kept" } }));
+  assert.deepEqual(loadSubmissions(storage), { c: { requestId: "c", prompt: "kept", status: "unconfirmed" } });
+});
+
+test("storage that is missing or refuses access loses drafts without failing", () => {
+  for (const storage of [undefined, failingStorage]) {
+    saveDraft(storage, "a", "text");
+    saveSubmissions(storage, { a: { requestId: "one", prompt: "hello", status: "sending" } });
+    assert.equal(loadDraft(storage, "a"), undefined);
+    assert.deepEqual(loadSubmissions(storage), {});
+  }
+});
+
+function afterReload(storage: DraftStorage, history: StoredEventBody[]): AppState {
+  const messages: ServerMessage[] = [
+    { type: "init", version: 2, profiles: [], chats: [{ id: "a", title: "", profileId: "p", workingFolder: "/work", status: "idle" }] },
+    { type: "history", chatId: "a", events: history.map((body, index) => ({ ...body, chatId: "a", seq: index + 1, timestamp: 0 })) },
+  ];
+  const opened = reduce(initialState("a", loadSubmissions(storage)), { type: "connection", status: "open" });
+  return messages.reduce((state, message) => reduce(state, { type: "server", message }), opened);
+}
+
+test("after a reload, a prompt the server saved is cleared and one it never saved is kept and reported", () => {
+  const storage = memoryStorage();
+  saveSubmissions(storage, { a: { requestId: "mine", prompt: "hello", status: "sending" } });
+
+  const saved = afterReload(storage, [{ type: "user", prompt: "hello", requestId: "mine" }]);
+  assert.deepEqual(saved.submissions, {});
+  assert.equal(saved.notice, undefined);
+
+  const lost = afterReload(storage, []);
+  assert.deepEqual(lost.submissions.a, { requestId: "mine", prompt: "hello", status: "not-sent" });
+  assert.match(visibleNotice(lost)?.message ?? "", /connection was lost/);
+});

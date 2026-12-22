@@ -17,12 +17,18 @@ type AppViewProps = {
   send(message: ClientMessage): boolean;
   initialFormOpen?: boolean;
   initialDraft?: string;
+  drafts?: SavedDrafts;
+};
+
+type SavedDrafts = {
+  load(chatId: string): string | undefined;
+  save(chatId: string, prompt: string): void;
 };
 
 const wideScreen = window.matchMedia("(min-width: 48rem)");
 const roomForLimits = window.matchMedia("(min-width: 70rem)");
 
-export function AppView({ state, dispatch, send, initialFormOpen = false, initialDraft }: AppViewProps) {
+export function AppView({ state, dispatch, send, initialFormOpen = false, initialDraft, drafts }: AppViewProps) {
   const [formOpen, setFormOpen] = useState(initialFormOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => wideScreen.matches);
@@ -150,7 +156,7 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
           <div className="flex shrink-0 items-center gap-3 bg-danger-soft px-5 py-2 text-sm text-danger" role="alert">
             <CircleAlert size={16} />
             <span className="flex-1">
-              This page does not match the running urakle server. Copy any message you have not sent, then reload the page.
+              This page does not match the running urakle server. Reload the page; messages you have not sent are kept.
             </span>
             <ActionButton variant="secondary" onPress={() => location.reload()}>Reload</ActionButton>
           </div>
@@ -198,7 +204,8 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
           <div className={`min-h-0 flex-1 flex-col ${formOpen || settingsOpen ? "hidden" : "flex"}`}>
             <ChatView
               key={chat.id}
-              initialDraft={initialDraft}
+              initialDraft={initialDraft ?? drafts?.load(chat.id)}
+              onDraftChange={(prompt) => drafts?.save(chat.id, prompt)}
               chat={chat}
               state={state}
               onSend={(prompt) => {

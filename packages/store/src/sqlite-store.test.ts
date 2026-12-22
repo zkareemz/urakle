@@ -33,6 +33,16 @@ function reopen(store: Store): Store {
   return open();
 }
 
+function listEvents(store: Store, chatId: string) {
+  return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
+}
+
+function markRunning(chatId: string): void {
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE chats SET status = 'running' WHERE id = ?").run(chatId);
+  db.close();
+}
+
 function inUse(path: string) {
   return { name: "DatabaseInUseError", message: `The database ${path} is already open elsewhere` };
 }
@@ -45,7 +55,7 @@ let result;
 try {
   const store = openSqliteStore(${JSON.stringify(path)});
   const chat = store.createChat({ profileId: "some-profile", workingFolder: "/work/folder" });
-  store.setStatus(chat.id, "running");
+  store.beginTurn(chat.id, { type: "user", prompt: "hello" });
   setInterval(() => store.getChat(chat.id), 1000);
   result = "owner " + chat.id;
 } catch (error) {
@@ -102,9 +112,9 @@ test("deleting an idle chat removes its events and preserves other chats across 
   assert.throws(() => store.deleteChat(chat.id), /Unknown chat/);
   const next = reopen(store);
   assert.equal(next.getChat(chat.id), undefined);
-  assert.deepEqual(next.listEvents(chat.id), []);
+  assert.deepEqual(listEvents(next, chat.id), []);
   assert.deepEqual(next.listChats(), [other]);
-  assert.deepEqual(next.listEvents(other.id), [kept]);
+  assert.deepEqual(listEvents(next, other.id), [kept]);
 });
 
 test("upgrades chats without model settings and retains new settings across restarts", () => {
@@ -199,7 +209,7 @@ test("sets session id, title and status", () => {
   const chat = store.createChat(newChat);
   store.setSessionId(chat.id, "session-1");
   store.setTitle(chat.id, "Renamed");
-  store.setStatus(chat.id, "running");
+  store.beginTurn(chat.id, { type: "user", prompt: "hello" });
   assert.deepEqual(store.getChat(chat.id), {
     ...chat,
     sessionId: "session-1",
@@ -215,7 +225,7 @@ test("updating an unknown chat is an error", () => {
   const expected = { message: 'Unknown chat "missing"' };
   assert.throws(() => store.setSessionId("missing", "session"), expected);
   assert.throws(() => store.setTitle("missing", "title"), expected);
-  assert.throws(() => store.setStatus("missing", "idle"), expected);
+  assert.throws(() => store.beginTurn("missing", { type: "user", prompt: "hi" }), expected);
   assert.throws(() => store.appendEvent("missing", { type: "user", prompt: "hi" }), expected);
 });
 
@@ -250,14 +260,14 @@ test("appends events and reloads them in order after reopening", () => {
   });
 
   store = reopen(store);
-  const reloaded = store.listEvents(chat.id);
+  const reloaded = listEvents(store, chat.id);
   assert.deepEqual(reloaded, appended);
   assert.deepEqual(
     reloaded.map(({ chatId, seq, timestamp, ...body }) => body),
     turn,
   );
-  assert.deepEqual(store.listEvents(other.id).map(({ seq }) => seq), [1]);
-  assert.deepEqual(store.listEvents("missing"), []);
+  assert.deepEqual(listEvents(store, other.id).map(({ seq }) => seq), [1]);
+  assert.deepEqual(listEvents(store, "missing"), []);
 });
 
 test("tool-call inputs are the same when appended, reloaded and sent as JSON", () => {
@@ -270,7 +280,7 @@ test("tool-call inputs are the same when appended, reloaded and sent as JSON", (
   const withUndefined = store.appendEvent(chat.id, { ...call, input: undefined });
 
   store = reopen(store);
-  const reloaded = store.listEvents(chat.id);
+  const reloaded = listEvents(store, chat.id);
   assert.deepEqual(reloaded, [...appended, withUndefined]);
   assert.deepEqual(JSON.parse(JSON.stringify(reloaded)), reloaded);
   assert.deepEqual(
@@ -306,7 +316,7 @@ test("refuses tool-call inputs that JSON cannot hold and stores nothing", () => 
       message: 'The input of the tool call "Ping" cannot be saved as JSON',
     });
   }
-  assert.deepEqual(store.listEvents(chat.id), []);
+  assert.deepEqual(listEvents(store, chat.id), []);
 });
 
 test("stores a tool-call input that holds the same object twice", () => {
@@ -314,7 +324,7 @@ test("stores a tool-call input that holds the same object twice", () => {
   const chat = store.createChat(newChat);
   const shared = { line: 1 };
   store.appendEvent(chat.id, { type: "tool-call", callId: "call-1", name: "Ping", input: [shared, shared] });
-  const [event] = store.listEvents(chat.id);
+  const [event] = listEvents(store, chat.id);
   assert.deepEqual(event?.type === "tool-call" && event.input, [{ line: 1 }, { line: 1 }]);
 });
 
@@ -336,7 +346,7 @@ test("loads prompts that were stored without a request id", () => {
   store.appendEvent(chat.id, { type: "user", prompt: "old" });
 
   store = reopen(store);
-  const [old] = store.listEvents(chat.id);
+  const [old] = listEvents(store, chat.id);
   assert.deepEqual(old, { type: "user", prompt: "old", chatId: chat.id, seq: 1, timestamp: old?.timestamp });
   assert.equal(store.hasPrompt(chat.id, "request-1"), false);
 });
@@ -353,7 +363,7 @@ test("never stores text deltas", () => {
       message: "Text deltas and statuses are sent live and never stored",
     });
   }
-  assert.deepEqual(store.listEvents(chat.id), []);
+  assert.deepEqual(listEvents(store, chat.id), []);
 });
 
 test("resets chats left running to idle on reopen", () => {
@@ -361,7 +371,7 @@ test("resets chats left running to idle on reopen", () => {
   const running = store.createChat(newChat);
   const idle = store.createChat(newChat);
   store.setSessionId(running.id, "session-1");
-  store.setStatus(running.id, "running");
+  store.beginTurn(running.id, { type: "user", prompt: "hello" });
 
   store = reopen(store);
   assert.deepEqual(store.getChat(running.id), { ...running, sessionId: "session-1", status: "idle" });
@@ -377,7 +387,7 @@ const interruptedEnd = {
 const injectedError = "injected write failure";
 
 function bodies(store: Store, chatId: string) {
-  return store.listEvents(chatId).map(({ chatId: _chatId, seq: _seq, timestamp: _timestamp, ...body }) => body);
+  return listEvents(store, chatId).map(({ chatId: _chatId, seq: _seq, timestamp: _timestamp, ...body }) => body);
 }
 
 function openWithFailureSwitches(): Store {
@@ -416,7 +426,7 @@ test("begins a turn, saves its session and ends it, each together with its chat 
   assert.equal(session.event.seq, 2);
   const end = store.endTurn(chat.id, { type: "turn-end", reason: "completed", exitCode: 0 });
   assert.deepEqual(end.chat, { ...chat, status: "idle", sessionId: "session-1" });
-  assert.deepEqual(store.listEvents(chat.id), [prompt.event, session.event, end.event]);
+  assert.deepEqual(listEvents(store, chat.id), [prompt.event, session.event, end.event]);
   assert.deepEqual(store.getChat(chat.id), end.chat);
 });
 
@@ -434,9 +444,9 @@ test("a failed write in a turn's paired changes saves neither part", () => {
   for (const [write, operation] of Object.entries(operations)) {
     if (write === "session") store.beginTurn(chat.id, { type: "user", prompt: "hello" });
     store.setTitle(chat.id, `fail:${write}`);
-    const before = { chat: store.getChat(chat.id), events: store.listEvents(chat.id) };
+    const before = { chat: store.getChat(chat.id), events: listEvents(store, chat.id) };
     assert.throws(operation, { message: injectedError }, write);
-    assert.deepEqual({ chat: store.getChat(chat.id), events: store.listEvents(chat.id) }, before, write);
+    assert.deepEqual({ chat: store.getChat(chat.id), events: listEvents(store, chat.id) }, before, write);
     store.setTitle(chat.id, "");
   }
 });
@@ -459,33 +469,34 @@ test("closes each interrupted turn once on open, with a failed turn-end, and set
   const finished = store.createChat(newChat);
   store.beginTurn(finished.id, { type: "user", prompt: "hello" });
   store.endTurn(finished.id, { type: "turn-end", reason: "completed", exitCode: 0 });
-  const finishedEvents = store.listEvents(finished.id);
+  const finishedEvents = listEvents(store, finished.id);
   const empty = store.createChat(newChat);
-  store.setStatus(empty.id, "running");
+  close(store);
+  markRunning(empty.id);
 
-  store = reopen(store);
+  store = open();
   assert.deepEqual(bodies(store, running.id), [
     { type: "user", prompt: "hello", requestId: "request-1" },
     { type: "session", sessionId: "session-1" },
     interruptedEnd,
   ]);
   assert.deepEqual(bodies(store, unmarked.id), [{ type: "user", prompt: "saved by an older version" }, interruptedEnd]);
-  assert.deepEqual(store.listEvents(finished.id), finishedEvents);
-  assert.deepEqual(store.listEvents(empty.id), []);
+  assert.deepEqual(listEvents(store, finished.id), finishedEvents);
+  assert.deepEqual(listEvents(store, empty.id), []);
   assert.deepEqual(
     store.listChats().map(({ status, sessionId }) => [status, sessionId]),
     [["idle", undefined], ["idle", undefined], ["idle", undefined], ["idle", "session-1"]],
   );
 
-  const afterFirstOpen = store.listChats().map(({ id }) => store.listEvents(id));
+  const afterFirstOpen = store.listChats().map(({ id }) => listEvents(store, id));
   store = reopen(store);
-  assert.deepEqual(store.listChats().map(({ id }) => store.listEvents(id)), afterFirstOpen);
+  assert.deepEqual(store.listChats().map(({ id }) => listEvents(store, id)), afterFirstOpen);
 });
 
 test("refuses a second store on the same database and leaves its running chats running", () => {
   const owner = open();
   const chat = owner.createChat(newChat);
-  owner.setStatus(chat.id, "running");
+  owner.beginTurn(chat.id, { type: "user", prompt: "hello" });
 
   assert.throws(() => openSqliteStore(dbPath), inUse(dbPath));
   assert.equal(owner.getChat(chat.id)?.status, "running");
@@ -624,7 +635,7 @@ test("flags each damaged event at its seq, keeps the events around it in order a
 
   store = open();
   const stamped = (body: Record<string, unknown>, seq: number) => ({ ...body, chatId: chat.id, seq, timestamp: seq * 10 });
-  assert.deepEqual(store.listEvents(chat.id), [
+  assert.deepEqual(listEvents(store, chat.id), [
     stamped(good[0] ?? {}, 1),
     ...damaged.map(({ seq }) => unreadable(chat.id, seq)),
     stamped(good[1] ?? {}, 11),
@@ -647,7 +658,7 @@ test("leaves out events of a kind this version does not know and live-only event
 
   store = open();
   assert.deepEqual(
-    store.listEvents(chat.id).map(({ seq, type }) => [seq, type]),
+    listEvents(store, chat.id).map(({ seq, type }) => [seq, type]),
     [[1, "user"], [7, "text"], [8, "turn-end"]],
   );
 });
@@ -681,9 +692,9 @@ test("closes an interrupted turn on open when its rows are damaged", () => {
   ]);
 
   store = open();
-  assert.deepEqual(store.listEvents(damagedPrompt.id).map(({ seq, type }) => [seq, type]), [[1, "error"], [2, "turn-end"]]);
+  assert.deepEqual(listEvents(store, damagedPrompt.id).map(({ seq, type }) => [seq, type]), [[1, "error"], [2, "turn-end"]]);
   assert.deepEqual(bodies(store, damagedPrompt.id).at(-1), interruptedEnd);
-  assert.deepEqual(store.listEvents(damagedReply.id).map(({ seq, type }) => [seq, type]), [
+  assert.deepEqual(listEvents(store, damagedReply.id).map(({ seq, type }) => [seq, type]), [
     [1, "user"],
     [2, "error"],
     [4, "turn-end"],
@@ -717,7 +728,7 @@ test("reads events in pages by seq, at most a number of events each, the same as
     { seqs: [4, 5, 6], lastSeq: 6, more: true },
     { seqs: [7], lastSeq: 7, more: false },
   ]);
-  assert.deepEqual(pages.flatMap(({ events }) => events), store.listEvents(chat.id));
+  assert.deepEqual(pages.flatMap(({ events }) => events), listEvents(store, chat.id));
   assert.deepEqual(pageShape(readAllPages(store, chat.id, { maxEvents: 7, maxBytes: 1024 * 1024 })), [
     { seqs: [1, 2, 3, 4, 5, 6, 7], lastSeq: 7, more: true },
     { seqs: [], lastSeq: 7, more: false },
@@ -743,7 +754,7 @@ test("a page ends with the event that reaches its byte limit, and an event large
     { seqs: [5], lastSeq: 5, more: true },
     { seqs: [6], lastSeq: 6, more: false },
   ]);
-  assert.deepEqual(pages.flatMap(({ events }) => events), store.listEvents(chat.id));
+  assert.deepEqual(pages.flatMap(({ events }) => events), listEvents(store, chat.id));
   for (const { events } of pages) {
     const sizes = events.map(({ chatId: _chatId, seq: _seq, timestamp: _timestamp, ...body }) =>
       Buffer.byteLength(JSON.stringify(body)),
@@ -763,7 +774,7 @@ test("events appended between pages are read once each, in order, with no gaps",
   });
   const seqs = pages.flatMap(({ events }) => events.map(({ seq }) => seq));
   assert.deepEqual(seqs, [1, 2, 3, 4, 5, 6, 7]);
-  assert.deepEqual(pages.flatMap(({ events }) => events), store.listEvents(chat.id));
+  assert.deepEqual(pages.flatMap(({ events }) => events), listEvents(store, chat.id));
 });
 
 test("pages flag damaged events and skip unknown kinds without stopping early", () => {
@@ -785,6 +796,6 @@ test("pages flag damaged events and skip unknown kinds without stopping early", 
     { seqs: [5, 6], lastSeq: 6, more: true },
     { seqs: [], lastSeq: 6, more: false },
   ]);
-  assert.deepEqual(pages.flatMap(({ events }) => events), store.listEvents(chat.id));
+  assert.deepEqual(pages.flatMap(({ events }) => events), listEvents(store, chat.id));
   assert.deepEqual(pages[2]?.events[0], unreadable(chat.id, 5));
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
   chmodSync,
+  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,16 +14,21 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { open } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import type { ClientMessage, ServerMessage } from "@urakle/protocol";
-import { openSqliteStore } from "@urakle/store";
+import type { ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
+import { openSqliteStore, type Store } from "@urakle/store";
 import { protocolVersion } from "./client-message.ts";
 import { serverName, webSocketPath } from "./index.ts";
+
+function listEvents(store: Store, chatId: string): StoredEvent[] {
+  return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
+}
 
 const waitLimitMs = 20_000;
 const testLimitMs = 60_000;
@@ -158,6 +164,7 @@ function writeEndlessLookup(binary: string, onceReached = ""): { nodeArgs: strin
     `import { writeFileSync } from "node:fs";
 import promises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
+
 const { access, open } = promises;
 promises.access = async (path, mode) => {
   if (path !== ${JSON.stringify(binary)}) return access(path, mode);
@@ -329,7 +336,7 @@ test("shutdown ends with a message and exit code 1 when an agent could not be st
 
   const store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
   const [chat] = store.listChats();
-  assert.deepEqual(store.listEvents(chat?.id ?? "").map(({ type }) => type), ["user", "session", "error", "turn-end"]);
+  assert.deepEqual(listEvents(store, chat?.id ?? "").map(({ type }) => type), ["user", "session", "error", "turn-end"]);
   store.close();
 });
 
@@ -372,6 +379,20 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   }
 }
 
+test("says that it is still looking when the check of a program takes long", { timeout: testLimitMs }, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const binaryPath = writeHangingAgent(makeFolder("elsewhere"));
+  writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [{ id: "work", label: "Work", agent: "claude", binaryPath }] }));
+  const lookup = writeEndlessLookup(binaryPath);
+  const started = startEntry(mainPath, ["--no-open"], appDataFolder, makeFolder("path"), lookup.nodeArgs);
+  server = started.child;
+  const exited = new Promise<string | null>((resolve) => started.child.once("close", (_code, by) => resolve(by)));
+  assert.equal(await started.waitFor(/(still looking for the agents' programs)/), "still looking for the agents' programs");
+  started.child.kill("SIGINT");
+  await withinLimit(exited, "The server did not exit");
+  assert.doesNotMatch(started.output(), /listening on/);
+});
+
 test("a crash ends urakle while the check of a program never completes", { timeout: testLimitMs }, async () => {
   const pathFolder = makeFolder("path");
   const crash = 'setImmediate(() => { throw new Error("test crash"); });';
@@ -379,9 +400,27 @@ test("a crash ends urakle while the check of a program never completes", { timeo
   const started = startEntry(mainPath, ["--no-open"], makeFolder("app-data"), pathFolder, lookup.nodeArgs);
   server = started.child;
   const exited = new Promise<string | null>((resolve) => started.child.once("close", (_code, by) => resolve(by)));
-  assert.equal(await withinLimit(exited, "The server did not exit"), "SIGTERM");
+  assert.equal(await withinLimit(exited, "The server did not exit"), "SIGKILL");
   assert.match(started.output(), /crashed: Error: test crash/);
+  assert.match(started.output(), /a file access is still stuck after the crash, so urakle ends with SIGKILL/);
   assert.doesNotMatch(started.output(), /Looking for|not offered/);
+});
+
+test("a crash while a file access is pending exits with code 1 once that access completes", { timeout: testLimitMs }, async () => {
+  const pathFolder = makeFolder("path");
+  const crash = 'setImmediate(() => { throw new Error("test crash"); });';
+  const lookup = writeEndlessLookup(writeHangingAgent(pathFolder), crash);
+  const started = startEntry(mainPath, ["--no-open"], makeFolder("app-data"), pathFolder, lookup.nodeArgs);
+  server = started.child;
+  const exited = new Promise<number | null>((resolve) => started.child.once("close", resolve));
+  await started.waitFor(/(crashed)/);
+  const writer = await open(join(folder, "never-written-pipe"), constants.O_WRONLY | constants.O_NONBLOCK);
+  try {
+    assert.equal(await withinLimit(exited, "The server did not exit"), 1);
+  } finally {
+    await writer.close();
+  }
+  assert.doesNotMatch(started.output(), /SIGKILL/);
 });
 
 test("a second start with the same data folder exits with a message while the first keeps its chat running", { timeout: testLimitMs }, async () => {
@@ -582,6 +621,36 @@ test("prints usage on --help and exits without starting the server", { timeout: 
   const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
   assert.equal(code, 0);
   assert.match(started.output(), /^Usage: urakle/);
+});
+
+function delayLaterListens(delayMs: number): string[] {
+  const script = join(folder, "delay-later-listens.mjs");
+  writeFileSync(
+    script,
+    `import { Server } from "node:net";
+const listen = Server.prototype.listen;
+let calls = 0;
+Server.prototype.listen = function (...args) {
+  calls += 1;
+  if (calls === 1) return listen.apply(this, args);
+  setTimeout(() => listen.apply(this, args), ${delayMs});
+  return this;
+};
+`,
+  );
+  return ["--import", pathToFileURL(script).href];
+}
+
+test("dev mode closes the web dev server that is still starting on Ctrl+C before it exits", { timeout: testLimitMs }, async () => {
+  const started = startEntry(devPath, [], makeFolder("app-data"), makeFolder("empty-path"), delayLaterListens(600));
+  server = started.child;
+  const exited = new Promise<[number | null, string | null]>((resolve) =>
+    started.child.once("exit", (code, signal) => resolve([code, signal])),
+  );
+  await serverUrl(started);
+  started.child.kill("SIGINT");
+  assert.deepEqual(await withinLimit(exited, "dev mode did not exit after Ctrl+C"), [0, null]);
+  assert.doesNotMatch(started.output(), /hot reload on/);
 });
 
 test("dev mode stops the server and the web dev server on Ctrl+C", { timeout: testLimitMs }, async () => {

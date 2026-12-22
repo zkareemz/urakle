@@ -4,9 +4,18 @@ import { chatIdFromHash, hashForChat } from "./chat-link.ts";
 import { initialState, reduce } from "./chat-state.ts";
 import { AppView } from "./app-view.tsx";
 import { connect, webSocketUrl, type Connection } from "./connection.ts";
+import { loadDraft, loadSubmissions, saveDraft, saveSubmissions, sessionDrafts } from "./saved-drafts.ts";
+
+const storage = sessionDrafts();
+const drafts = {
+  load: (chatId: string) => loadDraft(storage, chatId),
+  save: (chatId: string, prompt: string) => saveDraft(storage, chatId, prompt),
+};
 
 export function App() {
-  const [state, dispatch] = useReducer(reduce, undefined, () => initialState(chatIdFromHash(location.hash)));
+  const [state, dispatch] = useReducer(reduce, undefined, () =>
+    initialState(chatIdFromHash(location.hash), loadSubmissions(storage)),
+  );
   const connection = useRef<Connection | undefined>(undefined);
 
   useEffect(() => {
@@ -22,6 +31,8 @@ export function App() {
 
   const send = useCallback((message: ClientMessage) => connection.current?.send(message) ?? false, []);
 
+  useEffect(() => saveSubmissions(storage, state.submissions), [state.submissions]);
+
   useEffect(() => {
     const hash = hashForChat(state.selectedChatId);
     if (location.hash !== hash) history.replaceState(null, "", hash === "" ? location.pathname : hash);
@@ -33,5 +44,5 @@ export function App() {
     send({ type: "list-skills", chatId: state.selectedChatId });
   }, [state.ready, state.initCount, state.selectedChatId, send]);
 
-  return <AppView state={state} dispatch={dispatch} send={send} />;
+  return <AppView state={state} dispatch={dispatch} send={send} drafts={drafts} />;
 }

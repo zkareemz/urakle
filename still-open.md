@@ -5,32 +5,28 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 ## Protocol 1 — Send cannot be reconciled after a connection loss
 
 ### Gaps
-- Reloading the page before a message is confirmed loses its text if the server never saved it. Keeping the text in `sessionStorage` would fix this.
-- If a lost message is edited and sent again, and the original then arrives late, both can run. Very unlikely on localhost.
 - If the connection drops while another chat is open, the outcome of the message shows only on returning to its chat.
+- Unsent drafts and unconfirmed messages are kept in the tab's `sessionStorage`. A deleted chat's draft stays there until the tab is closed, and a duplicated tab starts with the same drafts.
 
 ### Not tested
 - The rejected second tab is covered by server and state tests, but was not tried in a browser.
-- The message box has no component tests; its behavior was checked by hand in headless Chromium with a stand-in agent.
+- The message box has no component tests; its behavior was checked by hand in headless Chromium with a stand-in agent. Keeping a draft across a reload, and reporting a restored message the server never saved, were checked the same way.
 
 ## Protocol 2 — A new server message can break an older tab
 
 ### Gaps
-- Reloading from the "does not match the running urakle server" banner still clears unsent text; the banner only asks to copy it first. Same `sessionStorage` fix as in protocol 1.
-- If a message was awaiting confirmation when the versions diverged, the page cannot say whether it was accepted. After reloading, the history shows it if it was.
 - Tabs already open on v0.1.0 cannot be changed: they show the reload message without a Reload button, and an unknown message can still crash them. The server sends them nothing after `hello`, but an update sent between connecting and `hello` could still arrive.
 
 ### Not tested
-- The reload banner and the "Reload needed" sidebar label have no component tests. The banner was checked by hand in headless Chromium; the label was added later and only typechecked and built.
+- The reload banner and the "Reload needed" sidebar label have no component tests. The banner was checked by hand in headless Chromium before its text changed to say unsent messages are kept; the label was added later and only typechecked and built.
 
 ## Protocol 3 — Tool input can disappear on the wire
 
 ### Gaps
-- A tool input holding a number too large for JavaScript (e.g. `1e999`), or nested more than about 2,000 levels deep, now fails the turn and stops the agent. Before, such a number was silently saved as `null`. Not expected from real agents.
+- A tool input holding a number too large for JavaScript (e.g. `1e999`), or nested more than about 2,000 levels deep (2,034 measured on Node 22.18, 2,343 on Node 26), now fails the turn and stops the agent. Before, such a number was silently saved as `null`. Not expected from real agents.
 - Adapters still report `{}` when an agent gives no input or `null`, so the chat does not tell these apart.
 
 ### Not tested
-- The nesting limit was measured only on Node 26, not on the minimum version, 22.18.
 - The tool display has no component test; missing, `null`, `false`, `0` and nested inputs were checked with a one-off render, not in a browser.
 
 ## Protocol 4 — History permits live events
@@ -50,56 +46,42 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 ## Config 2 — Invalid environment names can change the variable a child receives
 
 ### Gaps
-- The "is not a known field" error prints the unknown field's name, so `"KEY=secret"` written directly in a profile instead of under `env` is shown in the terminal.
-- On Windows, names that differ only in case (`Path` and `PATH`) are both accepted, though Windows treats them as one variable. Which one wins was not checked.
-- Errors give a bad name's position in `env` (e.g. `env[1]`). It can differ from the order in the file if names are whole numbers or repeated.
+- A bad `env` name holding a NUL or an incomplete Unicode character is still reported by its position (e.g. `env[1]`), so as not to show its contents. The position can differ from the order in the file if names are whole numbers or repeated.
 
 ### Not tested
 - Not run on Windows or Linux, nor through a full app start with a bad config.
+- On Windows, rejecting names that differ only in case, and replacing an inherited variable of any case, are covered by unit tests (the runner's is in the Windows CI job), but no agent was started on Windows with such a profile.
 
 ## Config 3 — Profile ids can change during storage
 
 ### Gaps
 - Chats already saved with a changed profile id are not repaired.
 - The home folder that replaces `~` is not checked, only the text in the config file.
-- Some new test lines in `packages/config/src` are long, and one import in `load-config.test.ts` is out of order.
 
 ### Not tested
-- Not run on Node 22.18 (the minimum version), Windows or Linux. Node's type definitions list `isUtf8` since 18.14.
-- A UTF-16 file without a byte order mark should be reported as "not valid JSON" instead of "not valid UTF-8".
-
-## Config 4 — Duplicate checks scale quadratically
-
-### Not tested
-- The tests protect the error text and order, but would not fail if the slow search came back; they do not measure time.
+- Not run on Windows or Linux.
 
 ## Detect 1 — PATH normalization can select the wrong executable
 
-### Gaps
-- `packages/config/src/paths.ts` collapses `..` in `URAKLE_HOME` the same way, so a value with a symlink followed by `..` can point to another app-data folder than the system would use. It does not affect which program runs.
-
 ### Not tested
-- Windows was left as it is, because Windows itself is understood to collapse `..` before following links. This was not checked on Windows.
-- Not run on Linux or Node 22.18, nor through a full app start with such a `PATH`. The symlink test is not in the Windows CI job.
+- Windows was left as it is, because Windows itself is understood to collapse `..` before following links. This was not checked on Windows. The same applies to `URAKLE_HOME`, `APPDATA` and the app-data paths.
+- Not run on Linux, nor through a full app start with such a `PATH`. The symlink tests are not in the Windows CI job.
 
 ## Detect 2 — A configured override still launches the unused default
 
-### Gaps
-- Nothing in the app calls `detectAll` any more, so agent versions are read only in tests. Decide whether to keep it or use it, e.g. to show versions.
-
 ### Not tested
-- Not run on Windows, Linux or Node 22.18, nor with real agent CLIs. The new startup tests are not in the Windows CI job.
+- Not run on Windows or Linux, nor with real agent CLIs. The new startup tests are not in the Windows CI job.
 
 ## Detect 3 — A single unresponsive detector can block shutdown
 
 ### Gaps
 - A stuck file check cannot be cancelled and holds one of Node's four file threads until urakle ends. With four stuck at once, healthy profiles time out too and the page does not load; Ctrl+C still works. Also in `tasks/OPEN.md`. Running the lookups in a separate process would fix it.
-- If both the `PATH` lookup and a `binaryPath` check are stuck, startup takes 30 seconds and prints nothing until the end.
-- If urakle crashes while any file access is pending, it ends by SIGTERM instead of with exit code 1, even if that access was not stuck. A script or service manager could take that for a normal stop.
-- With `pnpm dev`, Ctrl+C while Vite is still starting can end the process without closing Vite, if that takes over 1 second more. Found by reading the code.
+- If both the `PATH` lookup and a `binaryPath` check are stuck, startup still takes 30 seconds, but after 3 seconds it says it is still looking.
+- If a file access is still pending one second after a crash, urakle ends with SIGKILL, which a shell shows as exit code 137, the same as an out-of-memory kill; the terminal says why just before.
+- With `pnpm dev`, Ctrl+C while Vite is still starting waits up to 15 seconds for it to start, then closes it; after that the process is ended anyway.
 
 ### Not tested
-- Not run on Windows, Linux, Node 22.18 or a real stalled network drive; a stuck file was simulated with a named pipe. If the system itself blocks the process, no signal may be able to end it.
+- Not run on Windows, Linux or a real stalled network drive; a stuck file was simulated with a named pipe. If the system itself blocks the process, no signal may be able to end it.
 - The new server tests are not in the Windows CI job.
 
 ## Detect 4 — A profile can be offered without an adapter
@@ -109,17 +91,17 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 - In the browser, sending in a chat of such a profile only says the profile is not available; the reason is in the terminal. Same known limit as [06] in `tasks/OPEN.md`.
 
 ### Not tested
-- Not run in a real browser, on Windows, Linux or Node 22.18. The new tests are not in the Windows CI job.
+- Not run in a real browser, on Windows or Linux. The new tests are not in the Windows CI job.
 
 ## Runner 1 — Watchdog startup failure can strand a running command
 
 ### Gaps
-- If an existing watchdog dies just before a new message is sent, that turn can fail with the watchdog error (EPIPE); sending again works.
 - A command that ends by itself in the same moment as the watchdog fails can be reported as failed, even with exit code 0.
 
 ### Not tested
-- Not run on Linux, Windows or Node 22.18. Real exhaustion of file descriptors or processes was not reproduced for the watchdog alone; its failures were injected.
+- Not run on Linux or Windows. Real exhaustion of file descriptors or processes was not reproduced for the watchdog alone; its failures were injected.
 - How the server ends such a turn was checked with a one-off script; there is no permanent server test.
+- Replacing a watchdog that died just before a new command is tested only with a watchdog that closed its input, not one that exited.
 
 ## Runner 2 — Stop forgets groups after unsuccessful signals
 
@@ -130,12 +112,10 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 - A tiny window remains between checking a group's identity and signaling it.
 - On Windows, a process started by the agent that survives after the agent itself is gone is not noticed.
 - An agent run for the usage-limits check that cannot be stopped is reported only at shutdown.
-- The new shutdown test takes about 8 seconds; the whole suite now takes about 21 seconds instead of 13.
-
-### Covered by later comments
+- The new shutdown test takes about 8 seconds. The whole suite took about 21 seconds instead of 13, and about 30 seconds after the startup tests added for detect 3.
 
 ### Not tested
-- Not run on Linux, in a container, on Windows or on Node 22.18. Refused signals and reused ids were simulated.
+- Not run on Linux, in a container or on Windows. Refused signals and reused ids were simulated.
 - The new chat messages were not viewed in a browser.
 
 ## Runner 3 — Watchdog death leaves active runs unprotected
@@ -147,7 +127,7 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 
 ### Not tested
 - No permanent server test checks that the watchdog messages are printed in the terminal; checked with a one-off script.
-- Not run on Linux, Windows or Node 22.18.
+- Not run on Linux or Windows.
 
 ## Runner 4 — A failed process scan looks like an empty one
 
@@ -159,11 +139,7 @@ Issues left over from addressing the `review.md` comments. Add new ones when a c
 
 ### Not tested
 - A failing process list inside the separate watchdog process was covered only with the same options at a lower level.
-- Not run on Linux (real `/proc`), Windows or Node 22.18.
-
-## Runner 5 — CRLF can discard an exact-limit line
-
-Nothing left open. A lone `\r` at the end of the output now gives a line `\r` instead of an empty line; the adapters skip blank lines, so nothing changes in the chat.
+- Not run on Linux (real `/proc`) or Windows.
 
 ## Store 1 and server 1 — A second store or server on the same database
 
@@ -175,14 +151,13 @@ Nothing left open. A lone `\r` at the end of the output now gives a line `\r` in
 - File locks are unreliable on some network drives (NFS, SMB), so the check may not work if the app-data folder is on one.
 
 ### Not tested
-- Not run on Linux, Windows or Node 22.18 (the options used were checked in Node 22.18's source). The full-app test is not in the Windows CI job.
+- Not run on Linux or Windows. The full-app test is not in the Windows CI job.
 
 ## Store 2 and server 5 — A turn can lose its resume id or end event
 
 ### Gaps
 - If a turn's end cannot be saved, only Stop tries again. Sending refuses with "already running", and shutting down leaves it to the next start, which marks the turn as interrupted even if the agent had finished.
 - Forgetting a lost session (clearing its id and adding the "no longer has this conversation" error) is still two separate writes. Overlaps server 6.
-- `setStatus` is still part of the Store interface, though only tests use it now; removing it would make sure a chat becomes running only together with its prompt.
 - On the first start after this update, turns that older versions left open (prompt without end) get a failed end saying the turn was interrupted.
 
 ### Covered by later comments
@@ -191,7 +166,7 @@ Nothing left open. A lone `\r` at the end of the output now gives a line `\r` in
 
 ### Not tested
 - Write failures were injected with SQL triggers and crashes simulated by closing and reopening the store; a real full disk and a real kill were not tried.
-- Not checked in a browser, nor run on Linux, Windows or Node 22.18.
+- Not checked in a browser, nor run on Linux or Windows.
 
 ## Store 3 — New history files can be readable by other local users
 
@@ -203,7 +178,7 @@ Nothing left open. A lone `\r` at the end of the output now gives a line `\r` in
 - `config.json` is not checked on its own; a private folder protects it.
 
 ### Not tested
-- Not run on Linux, Windows or Node 22.18.
+- Not run on Linux or Windows.
 
 ## Store 4 — One malformed event can block all history
 
@@ -223,12 +198,11 @@ Nothing left open. A lone `\r` at the end of the output now gives a line `\r` in
 - A single event over 64 MiB still goes out as one frame; a live event sent while it drains disconnects the page.
 - The browser still holds and renders the whole history once loaded: no virtual scrolling and no loading of older parts on demand. "Loading history…" shows until the last page arrives.
 - Two tabs that open the same long chat each read it separately.
-- `Store.listEvents` is now used only by tests.
 - Page limits are 1,000 events or 1 MiB of stored JSON, so a frame can run slightly over 1 MiB.
 
 ### Covered by later comments
 - During shutdown, history pages keep being sent until the clients are closed. See server 3.
 
 ### Not tested
-- Not tried in a real browser, nor run on Linux, Windows or Node 22.18 (`StatementSync.iterate` should exist from Node 22.13).
+- Not tried in a real browser, nor run on Linux or Windows.
 - Damaged rows across pages are covered at the store level only.

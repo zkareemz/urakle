@@ -40,6 +40,7 @@ None.
 - [29] The message box is redrawn after a chip is added or removed, after a paste and after Shift+Enter, so the browser's undo history does not reach past those edits. It needs `contenteditable="plaintext-only"` (Firefox 136 or later).
 - [29] Only the first 1,000 entries of a folder are listed (folders first, by name), so later names in a very large folder cannot be picked from the list.
 - [29] The `@path` text is sent as it is. Whether an agent opens the file itself (Claude Code may expand `@` mentions) or only reads the path as text depends on the agent; this was not checked against real CLIs.
+- [review] If a message is lost with the connection and then edited and sent again, and the original reaches the server late, both can run. A closed connection delivers nothing more on 127.0.0.1, so this should not happen in practice. Sending the edit with the original's request id was rejected: if the original did arrive, the edit would vanish without a word while the old text ran.
 - [18] Claude Code’s idle limits query uses the experimental `get_usage` control request. If unsupported, live turn readings still work. Account checks use the profile environment and skip turn-specific `extraArgs`.
 
 ## Not tested
@@ -63,4 +64,5 @@ None.
 - [08] Use SQLite's WAL mode.
 - [09] Set the chat title from the first prompt; chats are now named after their folder.
 - [10] Share the WebSocket path `/ws` as one constant in `@urakle/protocol`; server and web each define it.
+- [review] Show agent versions, e.g. in Settings, with `detectAll`. Nothing in the app calls it now; it was kept because the plan has detectors read versions.
 - [11] Open the browser from `pnpm dev` too; mention in the README that `pnpm link --global` may first need `pnpm setup`.

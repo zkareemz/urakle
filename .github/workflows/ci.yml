@@ -49,6 +49,7 @@ jobs:
           "packages/detect/src/find-binary.test.ts"
           "packages/detect/src/merge-profiles.test.ts"
           "packages/detect/src/registry.test.ts"
+          "packages/runner/src/child-env.test.ts"
           "packages/runner/src/line-splitter.test.ts"
           "packages/runner/src/output-tail.test.ts"
           "packages/runner/src/process-tree.test.ts"

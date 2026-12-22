@@ -23,6 +23,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn.
+- A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
 - Type `@` at the start of a message or after a space to mention a file by its path, relative to the chat's working folder. `@` lists that folder, `@src/` lists `src`, and `@../` lists the folder above. Type to filter; picking a folder opens it and picking a file adds it as a chip. One Backspace removes a chip. See [File mentions](#file-mentions).
 - Follow-up messages continue the agent's own session.
@@ -135,7 +136,7 @@ pnpm pack:release # builds a self-contained release tarball and Homebrew formula
 
 `pnpm dev` starts the server and a Vite dev server for the web UI, which forwards the WebSocket to the server; open the address it prints for the web app. Changes to the web app show up without a reload.
 
-Stop either with Ctrl+C; running agents are stopped too. They are also stopped if the server crashes or is force-killed. If something an agent started cannot be stopped within a few seconds, or the process list cannot be read to find everything it started, urakle says so in the terminal and exits with code 1.
+Stop either with Ctrl+C; running agents are stopped too. They are also stopped if the server crashes or is force-killed. If something an agent started cannot be stopped within a few seconds, or the process list cannot be read to find everything it started, urakle says so in the terminal and exits with code 1. If urakle crashes, it exits with code 1; if a file check is still stuck on a drive that does not respond a second later, it says so and ends itself with SIGKILL instead.
 
 ### The `urakle` command
 
@@ -196,9 +197,9 @@ An optional `config.json` there can set the port and default working folder, and
 - `defaultWorkingFolder`: absolute path, prefilled for new chats.
 - `profiles`: each needs a unique `id`, a `label` and an `agent`; optional are `binaryPath` (absolute path), `env` (string values) and `extraArgs` (list of strings).
 
-Every detected agent also gets a default profile, with the agent kind as its `id` (e.g. `claude`). A profile of yours with the same `id` replaces it, even if yours is unavailable. Without `binaryPath`, a profile uses the program found on `PATH` for its agent. A profile is not offered if its program is missing or is not an executable file, or if urakle does not support its `agent`; the reason is printed in the terminal at startup. If a drive does not respond, urakle waits up to 15 seconds for the agents on `PATH` and up to 15 more for the programs in your profiles, then starts without the ones it could not check.
+Every detected agent also gets a default profile, with the agent kind as its `id` (e.g. `claude`). A profile of yours with the same `id` replaces it, even if yours is unavailable. Without `binaryPath`, a profile uses the program found on `PATH` for its agent. A profile is not offered if its program is missing or is not an executable file, or if urakle does not support its `agent`; the reason is printed in the terminal at startup. If a drive does not respond, urakle waits up to 15 seconds for the agents on `PATH` and up to 15 more for the programs in your profiles, then starts without the ones it could not check; after 3 seconds it says it is still looking.
 
-Every top-level field is optional. A leading `~/` (or a lone `~`) means your home folder in `defaultWorkingFolder`, `binaryPath` and `env` values; it is left as is everywhere else, including `extraArgs`. Unknown fields and wrong values are errors that name the field.
+Every top-level field is optional. A leading `~/` (or a lone `~`) means your home folder in `defaultWorkingFolder`, `binaryPath` and `env` values; it is left as is everywhere else, including `extraArgs`. Unknown fields and wrong values are errors that name the field. On Windows, `env` names in one profile must not differ only in case (such as `Path` and `PATH`), and a profile's variable replaces an inherited one whatever its case.
 
 ## ⚠️ Safety
 
