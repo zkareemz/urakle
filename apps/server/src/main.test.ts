@@ -14,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,12 +52,12 @@ beforeEach(() => {
   busyPort = undefined;
 });
 
-afterEach(() => {
+afterEach(async () => {
   server?.kill("SIGKILL");
   busyPort?.close();
   const agentPid = readAgentPid();
   if (agentPid !== undefined && isAlive(agentPid)) process.kill(agentPid, "SIGKILL");
-  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function writeStubbornAgent(): string {
