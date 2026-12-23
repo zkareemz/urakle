@@ -38,8 +38,14 @@ export function isOptional(value: unknown, isPresent: (value: unknown) => boolea
   return value === undefined || isPresent(value);
 }
 
+export function isListOf<Item>(value: unknown, isItem: (item: unknown) => item is Item): value is Item[];
+export function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean;
 export function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean {
   return Array.isArray(value) && value.every(isItem);
+}
+
+export function isStringList(value: unknown): value is string[] {
+  return isListOf(value, isString);
 }
 
 export function isKnownType<Type extends string>(checks: Record<Type, FieldsCheck>, type: unknown): type is Type {

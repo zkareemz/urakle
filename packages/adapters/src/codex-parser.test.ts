@@ -1,34 +1,44 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody, JsonValue } from "@urakle/protocol";
+import type { JsonValue } from "@urakle/protocol";
+import type { AgentOutput } from "./adapter.ts";
 import { createCodexParser } from "./codex-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/codex");
 
-function session(number: number): AgentEventBody {
+function session(number: number): AgentOutput {
   return { type: "session", sessionId: `00000000-0000-4000-8000-${String(number).padStart(12, "0")}` };
 }
 
-function text(value: string): AgentEventBody {
+function text(value: string): AgentOutput {
   return { type: "text", text: value };
 }
 
-function error(message: string): AgentEventBody {
+function error(message: string): AgentOutput {
   return { type: "error", message };
 }
 
-function status(message: string): AgentEventBody {
+function status(message: string): AgentOutput {
   return { type: "status", message };
 }
 
-function call(callId: string, name: string, input: JsonValue): AgentEventBody {
+function call(callId: string, name: string, input: JsonValue): AgentOutput {
   return { type: "tool-call", callId, name, input };
 }
 
-function result(callId: string, output: string, isError = false): AgentEventBody {
+function result(callId: string, output: string, isError = false): AgentOutput {
   return { type: "tool-result", callId, output, isError };
+}
+
+const codexHome = join("/home/user", ".codex");
+const blueSquare =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMElEQVR4nGP4T2PAMGrBqAU0skDE5g55aNSCUQtGLRi1YNSCUQtGlgVUBKMWjAALAFBYZM9675K9AAAAAElFTkSuQmCC";
+
+function generatedImages(number: number): AgentOutput {
+  return { type: "image", folder: join(codexHome, "generated_images", `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`) };
 }
 
 const failedCommand = "/bin/zsh -c \"sh -c 'echo oops >&2; exit 3'\"";
@@ -39,7 +49,7 @@ const changes = [
 ];
 const mcpError = "tool call error: tool call failed for `sample/lookup`\n\nCaused by:\n    Mcp error: -32000: lookup is down";
 
-const fixtureEvents: Record<string, AgentEventBody[]> = {
+const fixtureEvents: Record<string, AgentOutput[]> = {
   "first-turn.jsonl": [
     session(1),
     text("I’ll run `echo hi` now."),
@@ -50,6 +60,28 @@ const fixtureEvents: Record<string, AgentEventBody[]> = {
   "resume-turn.jsonl": [session(1), text("I ran `echo hi`.")],
   "dash-prompt.jsonl": [session(2), text("ok")],
   "dash-prompt-resume.jsonl": [session(2), text("ok")],
+  "image.jsonl": [session(13), text("Red circle.")],
+  "generated-image.jsonl": [
+    session(14),
+    text("I’ll use the imagegen skill once and leave the picture where it’s generated."),
+    call("item_2", "command_execution", {
+      command: "/bin/zsh -lc 'cat /home/user/.codex/skills/.system/imagegen/SKILL.md'",
+    }),
+    result("item_2", '---\nname: "imagegen"\n---\n'),
+    generatedImages(14),
+    text("Here’s your green triangle on a white background."),
+    generatedImages(14),
+  ],
+  "tool-images.jsonl": [
+    session(15),
+    text("I’ll view `sample.png` first, then call `sample_image`."),
+    ...["item_4", "item_6"].flatMap((callId): AgentOutput[] => [
+      call(callId, "sample.sample_image", {}),
+      result(callId, "Screenshot taken\n[image]"),
+      { type: "image", callId, base64: blueSquare },
+    ]),
+    text("The first image shows a red circle, and the second shows a blue square."),
+  ],
   "failed-command.jsonl": [
     session(3),
     text("I’ll run it once."),
@@ -129,17 +161,17 @@ function fixtureLines(name: string): string[] {
 }
 
 function pushAndFlush(lines: string[]) {
-  const parser = createCodexParser();
+  const parser = createCodexParser({ env: { CODEX_HOME: codexHome } });
   const pushed = lines.flatMap((line) => parser.push(line));
   return { pushed, flushed: parser.flush?.() ?? [] };
 }
 
-function parse(lines: string[]): AgentEventBody[] {
+function parse(lines: string[]): AgentOutput[] {
   const { pushed, flushed } = pushAndFlush(lines);
   return [...pushed, ...flushed];
 }
 
-function parseMessages(...messages: unknown[]): AgentEventBody[] {
+function parseMessages(...messages: unknown[]): AgentOutput[] {
   return parse(messages.map((message) => JSON.stringify(message)));
 }
 
@@ -160,6 +192,19 @@ for (const [name, events] of Object.entries(fixtureEvents)) {
   test(`fixture: ${name}`, () => assert.deepEqual(parse(fixtureLines(name)), events));
 }
 
+test("generated images are looked for in the profile's own Codex folder, and never for an unusual session id", () => {
+  const folderFor = (env: Record<string, string>, sessionId = "abc-1") => {
+    const parser = createCodexParser({ env });
+    parser.push(JSON.stringify({ type: "thread.started", thread_id: sessionId }));
+    return parser.push(JSON.stringify(completed({ id: "item_0", type: "tool_call", tool: "image_generation" })));
+  };
+  const inFolder = (folder: string) => [{ type: "image", folder: join(folder, "generated_images", "abc-1") }];
+  assert.deepEqual(folderFor({ CODEX_HOME: "/work/codex" }), inFolder("/work/codex"));
+  assert.deepEqual(folderFor({ CODEX_HOME: "", HOME: "/work" }), inFolder(join("/work", ".codex")));
+  assert.deepEqual(folderFor({ CODEX_HOME: "" }), inFolder(join(homedir(), ".codex")));
+  for (const sessionId of ["../other", "a/b", "..", ""]) assert.deepEqual(folderFor({}, sessionId), []);
+});
+
 test("every fixture has its expected events", () => {
   assert.deepEqual(readdirSync(fixtureFolder).sort(), Object.keys(fixtureEvents).sort());
 });
@@ -167,9 +212,9 @@ test("every fixture has its expected events", () => {
 test("parsers fed in turns do not affect each other", () => {
   const runs = Object.keys(fixtureEvents).map((name) => ({
     name,
-    parser: createCodexParser(),
+    parser: createCodexParser({ env: { CODEX_HOME: codexHome } }),
     lines: fixtureLines(name),
-    events: [] as AgentEventBody[],
+    events: [] as AgentOutput[],
   }));
   const longest = Math.max(...runs.map(({ lines }) => lines.length));
   for (let index = 0; index < longest; index++) {
@@ -331,4 +376,13 @@ test("not captured: a turn the user stopped still says why it was stuck", () => 
   const parser = createCodexParser();
   parser.push(JSON.stringify({ type: "error", message: "Reconnecting... 2/5" }));
   assert.deepEqual(parser.flush?.({ stoppedByUser: true }), [{ type: "error", message: "Reconnecting... 2/5" }]);
+});
+
+test("an image alone does not hide that the rest of the reply was not understood", () => {
+  const parser = createCodexParser({ env: { CODEX_HOME: codexHome } });
+  const push = (event: object) => parser.push(JSON.stringify(event));
+  push({ type: "thread.started", thread_id: "abc-1" });
+  push(completed({ id: "item_0", type: "tool_call", tool: "image_generation" }));
+  push(completed({ id: "item_1", type: "new_kind_of_message", content: "Hello" }));
+  assert.deepEqual(push({ type: "turn.completed" }).map(({ type }) => type), ["image", "error"]);
 });

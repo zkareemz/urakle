@@ -2,40 +2,45 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody, JsonValue } from "@urakle/protocol";
+import type { JsonValue } from "@urakle/protocol";
+import type { AgentOutput } from "./adapter.ts";
 import { createAgyParser } from "./agy-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/agy");
 
-function session(number: number): AgentEventBody {
+function session(number: number): AgentOutput {
   return { type: "session", sessionId: `00000000-0000-4000-8000-${String(number).padStart(12, "0")}` };
 }
 
-function text(value: string): AgentEventBody {
+function text(value: string): AgentOutput {
   return { type: "text", text: value };
 }
 
-function delta(value: string): AgentEventBody {
+function delta(value: string): AgentOutput {
   return { type: "text-delta", text: value };
 }
 
-function streamed(...pieces: string[]): AgentEventBody[] {
+function streamed(...pieces: string[]): AgentOutput[] {
   return [...pieces.map(delta), text(pieces.join(""))];
 }
 
-function error(message: string): AgentEventBody {
+function error(message: string): AgentOutput {
   return { type: "error", message };
 }
 
-function call(callId: string, name: string, input: JsonValue): AgentEventBody {
+function call(callId: string, name: string, input: JsonValue): AgentOutput {
   return { type: "tool-call", callId, name, input };
 }
 
-function result(callId: string, output: string, isError = false): AgentEventBody {
+function result(callId: string, output: string, isError = false): AgentOutput {
   return { type: "tool-result", callId, output, isError };
 }
 
-function command(callId: string, commandLine: string, output: string, isError = false): AgentEventBody[] {
+function openedImage(callId: string, path: string): AgentOutput {
+  return { type: "image", callId, path };
+}
+
+function command(callId: string, commandLine: string, output: string, isError = false): AgentOutput[] {
   return [call(callId, "run_command", { CommandLine: commandLine }), result(callId, output, isError)];
 }
 
@@ -61,9 +66,12 @@ const helpText = [
   "/usage (quota)\tView model quota usage\n",
 ].join("\n");
 
-const problem: AgentEventBody = { type: "status", message: "agy reported a problem and is still working." };
+const problem: AgentOutput = { type: "status", message: "agy reported a problem and is still working." };
 
-const fixtureEvents: Record<string, AgentEventBody[]> = {
+const generatedImage =
+  "/home/user/.gemini/antigravity-cli/brain/00000000-0000-4000-8000-000000000092/green_triangle_1.jpg";
+
+const fixtureEvents: Record<string, AgentOutput[]> = {
   "first-turn.jsonl": [
     session(1),
     ...command("step_2", "echo hi", "Command exited with code 0.\n\nCommand output:\nhi\r\n"),
@@ -74,6 +82,64 @@ const fixtureEvents: Record<string, AgentEventBody[]> = {
     ...streamed("Earlier in t", "his conversation, I ran the command ", "`echo hi`.\n"),
   ],
   "dash-prompt.jsonl": [session(2), ...streamed("ok", "\n")],
+  "image.jsonl": [
+    session(91),
+    call("step_2", "read_file", { Path: "/home/user/app-data/images/11111111-1111-4111-8111-111111111111.png" }),
+    result("step_2", ""),
+    openedImage("step_2", "/home/user/app-data/images/11111111-1111-4111-8111-111111111111.png"),
+    ...streamed("A red circle", ".", "\n"),
+  ],
+  "opened-image.jsonl": [
+    session(94),
+    call("step_2", "read_file", { Path: "/home/user/project/sample.png" }),
+    result("step_2", ""),
+    openedImage("step_2", "/home/user/project/sample.png"),
+    ...streamed(
+      "[sample.png](f",
+      "ile:///home/us",
+      "er/project/sam",
+      "ple.png) shows",
+      " a pixelated r",
+      "ed circle cent",
+      "ered on a whit",
+      "e background.",
+      "\n",
+    ),
+  ],
+  "generated-image.jsonl": [
+    session(92),
+    call("step_2", "invoke_subagent", {
+      subagents: [
+        {
+          type_name: "image-generator",
+          role: "Image Generator",
+          initial_prompt:
+            "Use your image generation tool once to generate one simple picture: a green triangle on a white background. Do not copy or move the generated file. Reply with the exact absolute file path where the image was saved.",
+        },
+      ],
+    }),
+    result("step_2", ""),
+    problem,
+    ...streamed("Generating", " image...", "\n"),
+    call("step_8", "read_file", { ImageOptions: { MediaResolution: "low" }, Path: generatedImage }),
+    result("step_8", ""),
+    openedImage("step_8", generatedImage),
+    ...streamed(
+      "Here is a green ",
+      "triangle on a wh",
+      "ite background.\n",
+      "\n![Green triangl",
+      "e on a white bac",
+      "kground](/home/u",
+      "ser/.gemini/anti",
+      "gravity-cli/brai",
+      "n/00000000-0000-",
+      "4000-8000-000000",
+      "000092/green_tri",
+      "angle_1.jpg)",
+      "\n",
+    ),
+  ],
   "failed-command.jsonl": [
     session(3),
     ...command(
@@ -163,12 +229,12 @@ function pushAndFlush(lines: string[]) {
   return { pushed, flushed: parser.flush?.() ?? [] };
 }
 
-function parse(lines: string[]): AgentEventBody[] {
+function parse(lines: string[]): AgentOutput[] {
   const { pushed, flushed } = pushAndFlush(lines);
   return [...pushed, ...flushed];
 }
 
-function parseMessages(...messages: unknown[]): AgentEventBody[] {
+function parseMessages(...messages: unknown[]): AgentOutput[] {
   return parse(messages.map((message) => JSON.stringify(message)));
 }
 
@@ -206,7 +272,7 @@ test("parsers fed in turns do not affect each other", () => {
     name,
     parser: createAgyParser(),
     lines: fixtureLines(name),
-    events: [] as AgentEventBody[],
+    events: [] as AgentOutput[],
   }));
   const longest = Math.max(...runs.map(({ lines }) => lines.length));
   for (let index = 0; index < longest; index++) {
@@ -426,6 +492,15 @@ test("a tool step with wrong field types still gives a call and a result", () =>
       }
     }
   }
+});
+
+test("only image files that were opened without an error are images", () => {
+  const read = (path: unknown, more: object = {}) =>
+    parseMessages(step({ step_index: 1, state: "DONE", step_type: "tool", tool_info: { name: "read_file", parameters: { Path: path }, ...more } }))
+      .filter(({ type }) => type === "image");
+  for (const path of ["/a/b.PNG", "/a/b c.jpeg", "/a/b.gif", "/a/b.webp"]) assert.deepEqual(read(path), [openedImage("step_1", path)]);
+  for (const path of ["/a/notes.txt", "/a/png", "/a/drawing.svg", 7, null]) assert.deepEqual(read(path), []);
+  assert.deepEqual(read("/a/b.png", { error: { message: "missing" } }), []);
 });
 
 test("not captured: a turn the user stopped keeps its unfinished text and is not called misunderstood", () => {

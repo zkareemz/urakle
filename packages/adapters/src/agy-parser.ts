@@ -1,5 +1,5 @@
 import type { AgentEventBody } from "@urakle/protocol";
-import type { AgentParser } from "./adapter.ts";
+import type { AgentOutput, AgentParser } from "./adapter.ts";
 import { readAgyToolStep, type AgyToolStep } from "./agy-tool-step.ts";
 import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
 import { createLineParser } from "./line-parser.ts";
@@ -46,7 +46,7 @@ export function createAgyParser(): AgentParser {
     },
   };
 
-  function readStep(step: unknown): AgentEventBody[] {
+  function readStep(step: unknown): AgentOutput[] {
     if (!isJsonObject(step)) return readUnrecognized();
     const { step_type: type } = step;
     if (type === "agent_response") return readTextStep(step);
@@ -78,17 +78,17 @@ export function createAgyParser(): AgentParser {
     return text.trim() === "" ? [] : [{ type: "text", text }];
   }
 
-  function readToolStep(step: JsonObject): AgentEventBody[] {
+  function readToolStep(step: JsonObject): AgentOutput[] {
     const tool = readAgyToolStep(step);
     if (tool === undefined) return readUnrecognized();
-    const { callId, output, isError } = tool;
+    const { callId, output, isError, images } = tool;
     const call = openCallIds.has(callId) ? [] : [toolCall(tool)];
     if (step.state !== "DONE" && step.state !== "ERROR") {
       openCallIds.add(callId);
       return call;
     }
     openCallIds.delete(callId);
-    return [...call, { type: "tool-result", callId, output, isError }];
+    return [...call, { type: "tool-result", callId, output, isError }, ...images];
   }
 
   function readResult(result: JsonObject): AgentEventBody[] {
@@ -133,7 +133,7 @@ function isEmptyData(data: unknown): boolean {
   return typeof data === "object" && Object.keys(data).length === 0;
 }
 
-function isVisible(event: AgentEventBody): boolean {
+function isVisible(event: AgentOutput): boolean {
   if (event.type === "session" || event.type === "status") return false;
   return event.type !== "text-delta" || event.text.trim() !== "";
 }

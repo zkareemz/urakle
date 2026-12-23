@@ -1,4 +1,4 @@
-import type { AgentAdapter } from "./adapter.ts";
+import type { AgentAdapter, TurnImage } from "./adapter.ts";
 import { codexLimitsQuery } from "./codex-limits.ts";
 import { codexModelsQuery } from "./codex-models.ts";
 import { codexSkillsQuery } from "./codex-skills.ts";
@@ -20,10 +20,12 @@ export const codexAdapter: AgentAdapter = {
   createModelsQuery: codexModelsQuery,
   createSkillsQuery: codexSkillsQuery,
   buildCommand(request) {
-    const { profile, prompt, sessionId } = request;
+    const { profile, prompt, images = [], sessionId } = request;
     const { options: selection, extra } = modelArgs(request, "codex");
     const extraArgsEndedByOwnFlag = [...extra, ...selection, jsonOutputArg];
-    const turnArgs = sessionId === undefined ? skipChecksArgs : ["resume", ...skipChecksArgs, resumableId(sessionId)];
+    const imagesEndedByOwnFlag = [...images.flatMap(imageArgs), ...skipChecksArgs];
+    const turnArgs =
+      sessionId === undefined ? imagesEndedByOwnFlag : ["resume", ...imagesEndedByOwnFlag, resumableId(sessionId)];
     return {
       command: profile.binaryPath ?? binaryName,
       args: ["exec", ...extraArgsEndedByOwnFlag, ...turnArgs, promptFromStdin],
@@ -35,6 +37,11 @@ export const codexAdapter: AgentAdapter = {
   shellCommand: shellCommandReader("command_execution", "command", withoutShellWrapper),
   isSessionNotFound: (failureText, sessionId) => failureText.includes(`no rollout found for thread id ${sessionId}`),
 };
+
+function imageArgs({ path }: TurnImage): string[] {
+  if (path.includes(",")) throw new Error(`Codex cannot open an image whose path contains a comma: ${path}`);
+  return ["--image", path];
+}
 
 function resumableId(sessionId: string): string {
   if (!isUsableSessionId(sessionId)) throw new Error(`Cannot resume Codex: invalid session id "${sessionId}"`);

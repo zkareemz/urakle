@@ -35,6 +35,7 @@ beforeEach(async () => {
     profiles: [{ id: "fake", label: "Fake", agent: "claude", binaryPath: writeFakeAgent() }],
     port: 0,
     webFolder: join(folder, "web"),
+    imagesFolder: join(folder, "app-data", "images"),
     protectedFolders: [join(folder, "app-data"), installFolder],
     printProblem: () => {},
   });
@@ -58,7 +59,8 @@ function writeFakeAgent(): string {
   writeFileSync(
     script,
     `import { text as readAll } from "node:stream/consumers";
-const prompt = await readAll(process.stdin);
+const input = await readAll(process.stdin);
+const prompt = process.argv.includes("--input-format") ? JSON.parse(input).message.content.at(-1).text : input;
 console.log(JSON.stringify({ type: "system", subtype: "init", session_id: ${JSON.stringify(session)} }));
 if (prompt.startsWith("shell ")) {
   const call = { type: "tool_use", id: "call", name: "Bash", input: { command: prompt.split("\\n\\n")[0].slice(6) } };
@@ -212,4 +214,23 @@ test("a tool call with unusual whitespace is shown, and the server still answers
   const call = eventsOf(chatId).find((event) => event.type === "tool-call");
   assert.deepEqual([call?.input, call?.delegation], [{ command }, undefined]);
   assert.equal((await runHelper(["list"])).output, "#review: Finds bugs\n");
+});
+
+test("the helper gives images by name, together with its other options", async () => {
+  const upload = async () => {
+    const response = await fetch(`${server.url}/images`, { method: "POST", body: "GIF89a" });
+    return ((await response.json()) as { name: string }).name;
+  };
+  const names = [await upload(), await upload()] as const;
+  send({ type: "send", chatId, requestId: "one", prompt: "hold", images: [...names] });
+  await until(() => store.getChat(chatId)?.sessionId !== undefined);
+  assert.match((await runHelper(["list"])).output, new RegExp(`Images in this chat, newest last:\n${names.join(", ")}: sent with "hold"\n$`));
+  const options = ["--image", names[0], "--new", "--image", names[1]];
+  assert.equal((await runHelper(["run", "review", ...options], "Compare")).code, 0);
+  const subChat = store.listChats().find(({ parent }) => parent?.chatId === chatId);
+  const prompt = eventsOf(subChat!.id).find((event) => event.type === "user");
+  assert.deepEqual([prompt?.prompt, prompt?.images], ["Compare", names]);
+  assert.match((await runHelper(["run", "review", "--image"])).problem, /^urakle-agent error: Usage:/);
+  assert.match((await runHelper(["run", "review", "--image", "photo.png", "Look"])).problem, /error: There is no image photo\.png in this chat/);
+  assert.equal(await post({}, JSON.stringify({ action: "run", chatId, agent: "review", task: "Look", images: "a.png" })), 400);
 });

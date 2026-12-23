@@ -1,4 +1,17 @@
-import { isJsonObject } from "./json.ts";
+import type { AgentImage } from "./adapter.ts";
+import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
+
+export function toolImages(callId: string, content: unknown): AgentImage[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block: unknown): AgentImage[] => {
+    const base64 = isJsonObject(block) && block.type === "image" ? imageData(block) : undefined;
+    return isNonEmptyString(base64) ? [{ type: "image", callId, base64 }] : [];
+  });
+}
+
+function imageData({ source, data }: JsonObject): unknown {
+  return isJsonObject(source) ? source.data : data;
+}
 
 export function toolOutputText(content: unknown): string {
   if (content === undefined || content === null) return "";

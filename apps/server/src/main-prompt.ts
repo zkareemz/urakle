@@ -1,7 +1,7 @@
 import type { AgentAdapter } from "@urakle/adapters";
-import type { Chat, Profile, PromptOrigin } from "@urakle/protocol";
+import type { Chat, Profile, PromptOrigin, QueuedMessage } from "@urakle/protocol";
 import type { Store } from "@urakle/store";
-import { agentNote, mentionsAgent, type AgentHelper } from "./agent-note.ts";
+import { agentNote, imageNote, mentionsAgent, type AgentHelper } from "./agent-note.ts";
 import { promptSizeProblem } from "./prompt-size.ts";
 import { RequestError } from "./request-error.ts";
 import type { SkillDiscovery } from "./skills.ts";
@@ -9,9 +9,12 @@ import { sizeOf } from "./task-result.ts";
 import type { Tasks } from "./tasks.ts";
 import { textHash } from "./text-hash.ts";
 
+export type NewMessage = Pick<QueuedMessage, "requestId" | "prompt" | "images">;
+
 export type MainPrompt = {
   prompt: string;
   sentPrompt: string;
+  images?: string[];
   requestId?: string;
   origin?: PromptOrigin;
   markReceived(): void;
@@ -28,10 +31,12 @@ export type MainPromptOptions = {
 };
 
 export type MainPrompts = {
-  forMessage(chat: Chat, prompt: string, requestId: string): MainPrompt;
+  forMessage(chat: Chat, message: NewMessage): MainPrompt;
   forResults(chat: Chat): MainPrompt | undefined;
-  requireSendable(chat: Chat, prompt: string): void;
+  requireSendable(chat: Chat, message: NewMessage): void;
 };
+
+type Notes = { agents?: string; images?: string };
 
 const maxBytesWithResults = 120_000;
 
@@ -45,20 +50,23 @@ export function createMainPrompts({
   reportProblem,
 }: MainPromptOptions): MainPrompts {
   return {
-    forMessage(chat, prompt, requestId) {
+    forMessage(chat, message) {
+      const { prompt, images, requestId } = message;
       const kind = promptKind(chat, prompt);
-      const note = noteForMessage(chat, prompt);
-      requireSendable(chat.id, joined([prompt, note]), adapterOf(chat));
-      const room = maxBytesWithResults - sizeOf(attachedResults("")) - sizeOf(prompt + (note ?? ""));
+      const notes = notesForMessage(chat, message);
+      const withoutResults = joined([prompt, notes.agents, notes.images]);
+      requireSendable(chat.id, withoutResults, adapterOf(chat));
+      const room = maxBytesWithResults - sizeOf(attachedResults("")) - sizeOf(withoutResults);
       const results = kind === "text" ? tasks.uncollected(chat.id, "message", room) : undefined;
       const attachment = results && attachedResults(results.text);
       return {
         prompt,
-        sentPrompt: joined([prompt, attachment, note]),
+        sentPrompt: joined([prompt, attachment, notes.agents, notes.images]),
+        images,
         requestId,
         markReceived() {
           results?.collect();
-          if (kind === "text") rememberNote(chat.id, note);
+          if (kind === "text") rememberNote(chat.id, notes.agents);
         },
       };
     },
@@ -78,13 +86,17 @@ export function createMainPrompts({
         },
       };
     },
-    requireSendable: (chat, prompt) =>
-      requireSendable(chat.id, joined([prompt, noteForMessage(chat, prompt)]), adapterOf(chat)),
+    requireSendable(chat, message) {
+      const notes = notesForMessage(chat, message);
+      requireSendable(chat.id, joined([message.prompt, notes.agents, notes.images]), adapterOf(chat));
+    },
   };
 
-  function noteForMessage(chat: Chat, prompt: string): string | undefined {
-    const needsNote = promptKind(chat, prompt) !== "command" || mentionsAgent(prompt, store.listAgents());
-    return needsNote ? noteFor(chat, prompt) : undefined;
+  function notesForMessage(chat: Chat, { prompt, images = [] }: NewMessage): Notes {
+    const agents = helper === undefined ? [] : store.listAgents();
+    const needsNotes = promptKind(chat, prompt) !== "command" || mentionsAgent(prompt, agents);
+    if (!needsNotes || agents.length === 0) return {};
+    return { agents: noteFor(chat, prompt), images: images.length > 0 ? imageNote(images) : undefined };
   }
 
   function noteFor(chat: Chat, prompt: string): string | undefined {

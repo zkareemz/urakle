@@ -27,6 +27,8 @@ export type PageLimits = { maxEvents: number; maxBytes: number };
 
 export type EventPage = { events: StoredEvent[]; lastSeq: number; more: boolean };
 
+export type MessageWithImages = { prompt: string; images: string[] };
+
 export type Store = {
   createChat(chat: NewChat): Chat;
   deleteChat(chatId: string): void;
@@ -40,6 +42,8 @@ export type Store = {
   endTurn(chatId: string, end: TurnEndBody): SavedChange;
   listEventPage(chatId: string, afterSeq: number, limits: PageLimits): EventPage;
   hasPrompt(chatId: string, requestId: string): boolean;
+  listImages(chatId?: string): string[];
+  listMessagesWithImages(chatId: string): MessageWithImages[];
   queueMessage(chatId: string, message: QueuedMessage): Chat;
   holdQueue(chatId: string): Chat | undefined;
   releaseQueued(chatId: string, requestId: string): Chat | undefined;

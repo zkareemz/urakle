@@ -9,9 +9,12 @@ import type {
   Profile,
 } from "@urakle/protocol";
 
+export type TurnImage = { path: string; mediaType: string };
+
 export type TurnRequest = ModelSelection & {
   profile: Profile;
   prompt: string;
+  images?: TurnImage[];
   sessionId?: string;
 };
 
@@ -39,9 +42,22 @@ export type SkillsQuery = ProfileQuery<{ skills: AgentSkill[] | undefined }> & {
   runsIn: "working-folder" | "temporary-folder";
 };
 
+export type AgentImage = { type: "image"; callId?: string } & (
+  | { base64: string }
+  | { path: string }
+  | { folder: string }
+);
+
+export type AgentOutput = AgentEventBody | AgentImage;
+
 export type AgentParser = {
-  push(line: string): AgentEventBody[];
-  flush?(outcome?: TurnOutcome): AgentEventBody[];
+  push(line: string): AgentOutput[];
+  flush?(outcome?: TurnOutcome): AgentOutput[];
+};
+
+export type ParserOptions = {
+  env?: Record<string, string>;
+  onLimits?(limits: AgentLimits): void;
 };
 
 export type AgentAdapter = {
@@ -51,7 +67,7 @@ export type AgentAdapter = {
   createLimitsQuery?(profile: Profile): LimitsQuery;
   createModelsQuery?(profile: Profile): ModelsQuery;
   createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;
-  createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
+  createParser(options?: ParserOptions): AgentParser;
   leadingCommand?(prompt: string): string | undefined;
   shellCommand?(call: ToolCall): string | undefined;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;

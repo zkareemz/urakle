@@ -1,4 +1,4 @@
-import type { AgentAdapter, TurnRequest } from "./adapter.ts";
+import type { AgentAdapter, TurnImage, TurnRequest } from "./adapter.ts";
 import { agyLimitsQuery } from "./agy-limits.ts";
 import { agyModelsQuery } from "./agy-models.ts";
 import { agySkillsQuery } from "./agy-skills.ts";
@@ -20,13 +20,13 @@ export const agyAdapter: AgentAdapter = {
   createModelsQuery: agyModelsQuery,
   createSkillsQuery: agySkillsQuery,
   buildCommand(request) {
-    const { profile, prompt, sessionId } = request;
+    const { profile, prompt, images = [], sessionId } = request;
     const { options: selection, extra } = modelArgs(request, "go");
     return {
       command: profile.binaryPath ?? binaryName,
       args: [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection, ...extra],
       env: { ...profile.env },
-      input: prompt,
+      input: images.length > 0 ? promptWithImagePaths(prompt, images) : prompt,
     };
   },
   createParser: createAgyParser,
@@ -34,6 +34,11 @@ export const agyAdapter: AgentAdapter = {
   shellCommand: shellCommandReader("run_command", "CommandLine", completeCommand),
   isSessionNotFound: (failureText, sessionId) => failureText.includes(`conversation "${sessionId}" not found`),
 };
+
+function promptWithImagePaths(prompt: string, images: TurnImage[]): string {
+  const paths = images.map(({ path }) => path).join("\n");
+  return `${prompt}\n\nImages attached to this message, as files. Open them to see them:\n${paths}`;
+}
 
 function completeCommand(command: string): string | undefined {
   return command.endsWith(cutMark) ? undefined : command;

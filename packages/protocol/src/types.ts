@@ -68,9 +68,10 @@ export type AgentEventBody =
 
 export type PromptOrigin = "main-agent" | "task-results";
 
-export type TaskEndBody =
-  | { type: "task-ended"; taskId: string; reason: "completed" | "stopped" }
-  | { type: "task-ended"; taskId: string; reason: "failed"; errorText: string };
+export type TaskEndBody = { type: "task-ended"; taskId: string; images?: string[] } & (
+  | { reason: "completed" | "stopped" }
+  | { reason: "failed"; errorText: string }
+);
 
 export type TaskStartBody = {
   type: "task-started";
@@ -78,6 +79,7 @@ export type TaskStartBody = {
   agentName: string;
   subChatId: string;
   task: string;
+  images?: string[];
 };
 
 export type TaskEventBody = TaskStartBody | TaskEndBody;
@@ -85,7 +87,8 @@ export type TaskEventBody = TaskStartBody | TaskEndBody;
 export type ChatEventBody =
   | AgentEventBody
   | TaskEventBody
-  | ({ type: "user"; prompt: string; requestId?: string; origin?: PromptOrigin } & ModelSelection)
+  | { type: "images"; images: string[]; callId?: string; afterSeq?: number }
+  | ({ type: "user"; prompt: string; images?: string[]; requestId?: string; origin?: PromptOrigin } & ModelSelection)
   | { type: "turn-end"; reason: "completed" | "stopped"; exitCode: number | null }
   | { type: "turn-end"; reason: "failed"; exitCode: number | null; errorText: string };
 
@@ -119,7 +122,7 @@ export type Chat = ModelSelection & {
   queue?: QueuedMessage[];
 };
 
-export type QueuedMessage = { requestId: string; prompt: string; held?: true };
+export type QueuedMessage = { requestId: string; prompt: string; images?: string[]; held?: true };
 
 export type ParentChat = { chatId: string; agentName: string };
 
@@ -143,7 +146,7 @@ export type ClientMessage =
   | { type: "delete-chat"; chatId: string }
   | { type: "list-skills"; chatId: string }
   | { type: "list-files"; chatId: string; folder: string }
-  | { type: "send"; requestId: string; chatId: string; prompt: string }
+  | { type: "send"; requestId: string; chatId: string; prompt: string; images?: string[] }
   | { type: "send-queued"; chatId: string; requestId: string }
   | { type: "remove-queued"; chatId: string; requestId: string }
   | { type: "stop"; chatId: string }

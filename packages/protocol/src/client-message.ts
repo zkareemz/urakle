@@ -1,6 +1,6 @@
 import { protocolVersion } from "./constants.ts";
 import type { ClientMessage, NamedAgentInput } from "./types.ts";
-import { isObject, isOptional, isString, parseJson } from "./value-checks.ts";
+import { isObject, isOptional, isString, isStringList, parseJson } from "./value-checks.ts";
 
 export function parseClientMessage(text: string): ClientMessage | "incompatible" | undefined {
   const value = parseJson(text);
@@ -32,8 +32,15 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
         ? { type: value.type, chatId: value.chatId, folder: value.folder }
         : undefined;
     case "send":
+      if (!isOptional(value.images, isStringList)) return undefined;
       return isString(value.requestId) && isString(value.chatId) && isString(value.prompt)
-        ? { type: value.type, requestId: value.requestId, chatId: value.chatId, prompt: value.prompt }
+        ? {
+            type: value.type,
+            requestId: value.requestId,
+            chatId: value.chatId,
+            prompt: value.prompt,
+            images: value.images,
+          }
         : undefined;
     case "send-queued":
     case "remove-queued":

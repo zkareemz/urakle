@@ -53,6 +53,12 @@ test("a new chat may choose a model and an effort", () => {
   }
 });
 
+test("a message may carry images", () => {
+  const message = { ...messages.send, images: ["one.png"] };
+  assert.deepEqual(parse(message), message);
+  for (const images of [null, "one.png", [1]]) assert.equal(parse({ ...message, images }), undefined);
+});
+
 test("a named agent keeps its optional fields and drops unknown ones", () => {
   const message = { ...messages["save-agent"], agent: fullAgent };
   assert.deepEqual(parse(message), message);

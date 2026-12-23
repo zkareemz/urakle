@@ -9,6 +9,7 @@ import { agentHelperPath } from "./app-folders.ts";
 import { createChatService } from "./chat-service.ts";
 import { createCheckProblems, type CheckedPart } from "./check-problems.ts";
 import { pickFolder } from "./folder-picker.ts";
+import { createImages, isImageRequest, serveImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createModelDiscovery } from "./models.ts";
 import { runProfileQuery, unreadableAnswer } from "./profile-query.ts";
@@ -38,6 +39,7 @@ export type ServerOptions = {
   profiles: Profile[];
   port: number;
   webFolder: string;
+  imagesFolder: string;
   protectedFolders: string[];
   defaultWorkingFolder?: string;
   chooseFolder?: (signal: AbortSignal) => Promise<string | undefined>;
@@ -85,18 +87,28 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const folder = query.runsIn === "working-folder" ? workingFolder : undefined;
     return (await check("skills", query, profile, folder)).answer;
   });
+  const images = createImages(options.imagesFolder);
+  try {
+    images.removeUnused(options.store.listImages());
+  } catch (error) {
+    options.printProblem(`Could not remove unused images: ${error instanceof Error ? error.message : String(error)}`);
+  }
   let url = "";
   const helper = agentHelper(agentHelperPath, () => url);
-  const chats = createChatService({ ...options, limits, models, skills, broadcast, helper });
+  const chats = createChatService({ ...options, limits, images, models, skills, broadcast, helper });
   const serveFiles = serveStaticFiles(options.webFolder);
   const serveTasks = serveTaskRequests(chats.tasks);
+  const serveImageRequest = serveImages(images);
   const server = createServer((request, response) => {
-    if (pathOf(request) !== taskRequestPath) return serveFiles(request, response);
-    if (request.headers.origin !== undefined || !isSameLocalOrigin(request)) {
+    const path = pathOf(request);
+    const isForImages = isImageRequest(path);
+    if (path !== taskRequestPath && !isForImages) return serveFiles(request, response);
+    if (!isSameLocalOrigin(request) || (request.headers.origin !== undefined && !isForImages)) {
       response.writeHead(403, { "content-type": "application/json" }).end('{"error":"Forbidden"}');
       return;
     }
-    serveTasks(request, response);
+    if (isForImages) serveImageRequest(request, response);
+    else serveTasks(request, response);
   });
 
   server.on("upgrade", (request, socket, head: Buffer) => {

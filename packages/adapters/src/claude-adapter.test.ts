@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { Profile } from "@urakle/protocol";
 import { claudeAdapter } from "./claude-adapter.ts";
@@ -34,6 +37,34 @@ test("every prompt is passed on unchanged and never as an argument", () => {
     const followUp = claudeAdapter.buildCommand({ profile, prompt, sessionId });
     assert.deepEqual([first.args, first.input], [fixedArgs, prompt]);
     assert.deepEqual([followUp.args, followUp.input], [[...fixedArgs, "--resume", sessionId], prompt]);
+  }
+});
+
+test("images go into a JSON message on stdin, before the text, so that a skill at its start still runs", () => {
+  const folder = mkdtempSync(join(tmpdir(), "urakle-claude-images-"));
+  try {
+    const path = join(folder, "a.png");
+    writeFileSync(path, "image bytes");
+    const request = { profile, prompt: "/review this", images: [{ path, mediaType: "image/png" }] };
+    const first = claudeAdapter.buildCommand(request);
+    const followUp = claudeAdapter.buildCommand({ ...request, sessionId });
+    const jsonArgs = [...fixedArgs, "--input-format", "stream-json"];
+    assert.deepEqual([first.args, followUp.args], [jsonArgs, [...jsonArgs, "--resume", sessionId]]);
+    assert.equal(followUp.input, first.input);
+    assert.match(first.input, /^[^\n]+\n$/);
+    const data = Buffer.from("image bytes").toString("base64");
+    assert.deepEqual(JSON.parse(first.input), {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data } },
+          { type: "text", text: "/review this" },
+        ],
+      },
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

@@ -45,6 +45,16 @@ const chatColumns = "id, title, profile_id, working_folder, session_id, status, 
 const insertEventSql = `INSERT INTO events (chat_id, seq, timestamp, type, body)
   SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM events WHERE chat_id = ?
   RETURNING chat_id, seq, timestamp, body`;
+const selectImagesSql = `SELECT image.value AS name FROM (
+    SELECT chat_id, CASE WHEN json_valid(body) THEN
+      CASE json_type(body, '$.images') WHEN 'array' THEN json_extract(body, '$.images') END
+    END AS images FROM events WHERE type IN ('user', 'images')
+    UNION ALL
+    SELECT chat_id, images FROM queued_messages
+  ) AS message, json_each(message.images) AS image`;
+const selectImagePromptsSql = `SELECT body FROM events
+  WHERE chat_id = ? AND type = 'user' AND CASE WHEN json_valid(body) THEN json_type(body, '$.images') END = 'array'
+  ORDER BY seq`;
 const interruptedEnd: TurnEndBody = {
   type: "turn-end",
   reason: "failed",
@@ -193,6 +203,9 @@ function createSqliteStore(db: DatabaseSync): Store {
      AND CASE WHEN json_valid(body) THEN json_extract(body, '$.requestId') END = ?`,
   );
 
+  const selectImages = db.prepare(selectImagesSql);
+  const selectChatImages = db.prepare(`${selectImagesSql} WHERE message.chat_id = ?`);
+  const selectImagePrompts = db.prepare(selectImagePromptsSql);
   const selectTasks = db.prepare("SELECT body FROM events WHERE chat_id = ? AND type = 'task-started' ORDER BY seq");
 
   const readChat = (row: ChatRow): Chat => {
@@ -288,6 +301,16 @@ function createSqliteStore(db: DatabaseSync): Store {
     endTurn: (chatId, end) => appendWithChange(chatId, end, () => updateStatus.run("idle", chatId).changes),
     listEventPage,
     hasPrompt: (chatId, requestId) => selectPrompt.get(chatId, requestId) !== undefined,
+    listImages(chatId) {
+      const rows = chatId === undefined ? selectImages.all() : selectChatImages.all(chatId);
+      return rows.map((row) => String(row["name"]));
+    },
+    listMessagesWithImages: (chatId) =>
+      selectImagePrompts.all(chatId).flatMap((row) => {
+        const body = parseJson(String(row["body"]));
+        if (!isStoredEventBody(body) || body.type !== "user" || body.images === undefined) return [];
+        return [{ prompt: body.prompt, images: body.images }];
+      }),
     queueMessage(chatId, message) {
       const chat = getChat(chatId);
       if (!chat) throw unknownChat(chatId);

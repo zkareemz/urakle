@@ -1,4 +1,4 @@
-import { webSocketPath } from "@urakle/protocol";
+import { imagesPath, webSocketPath } from "@urakle/protocol";
 import { createServer } from "vite";
 import { webAppSourceFolder } from "./app-folders.ts";
 
@@ -13,7 +13,10 @@ export async function startWebDevServer(serverUrl: string, port?: number): Promi
     server: {
       host,
       port,
-      proxy: { [`^${webSocketPath}$`]: { target: serverUrl, ws: true } },
+      proxy: {
+        [`^${webSocketPath}$`]: { target: serverUrl, ws: true },
+        [`^${imagesPath}(/|$)`]: { target: serverUrl },
+      },
     },
   });
   try {

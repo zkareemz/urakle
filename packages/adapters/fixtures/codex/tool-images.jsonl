@@ -1,0 +1,17 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-000000000015"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll view `sample.png` first, then call `sample_image`.","phase":"commentary"}}
+{"type":"item.started","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_2","type":"tool_call","tool":"view_image"}}
+{"type":"item.completed","item":{"id":"item_2","type":"tool_call","tool":"view_image"}}
+{"type":"item.completed","item":{"id":"item_1","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_3","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"sample","tool":"sample_image","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"sample","tool":"sample_image","arguments":{},"result":{"content":[{"type":"text","text":"Screenshot taken"},{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMElEQVR4nGP4T2PAMGrBqAU0skDE5g55aNSCUQtGLRi1YNSCUQtGlgVUBKMWjAALAFBYZM9675K9AAAAAElFTkSuQmCC","mimeType":"image/png"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_5","type":"tool_call","tool":"exec"}}
+{"type":"item.started","item":{"id":"item_6","type":"mcp_tool_call","server":"sample","tool":"sample_image","arguments":{},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_6","type":"mcp_tool_call","server":"sample","tool":"sample_image","arguments":{},"result":{"content":[{"type":"text","text":"Screenshot taken"},{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMElEQVR4nGP4T2PAMGrBqAU0skDE5g55aNSCUQtGLRi1YNSCUQtGlgVUBKMWjAALAFBYZM9675K9AAAAAElFTkSuQmCC","mimeType":"image/png"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_5","type":"tool_call","tool":"exec"}}
+{"type":"item.completed","item":{"id":"item_7","type":"agent_message","text":"The first image shows a red circle, and the second shows a blue square.","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":47165,"cached_input_tokens":44703,"cache_write_input_tokens":0,"output_tokens":181,"reasoning_output_tokens":0}}

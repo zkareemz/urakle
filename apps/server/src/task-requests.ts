@@ -1,11 +1,11 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
-import type { Tasks } from "./tasks.ts";
+import type { TaskRequest, Tasks } from "./tasks.ts";
 
 export const taskRequestPath = "/agent-tasks";
 
 type TaskCommand =
   | { action: "list"; chatId: string }
-  | { action: "run"; chatId: string; agent: string; task: string; fresh: boolean; continues?: string; wait: boolean }
+  | ({ action: "run"; wait: boolean } & TaskRequest)
   | { action: "wait"; chatId: string; taskIds: string[] };
 
 const maxBodyBytes = 1024 * 1024;
@@ -53,17 +53,22 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 
 function readCommand(value: unknown): TaskCommand | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { action, chatId, agent, task, fresh, continues, wait, taskIds } = value as Record<string, unknown>;
+  const { action, chatId, agent, task, fresh, continues, images, wait, taskIds } = value as Record<string, unknown>;
   if (typeof chatId !== "string") return undefined;
   if (action === "list") return { action, chatId };
   if (action === "run" && typeof agent === "string" && typeof task === "string") {
     if (continues !== undefined && typeof continues !== "string") return undefined;
-    return { action, chatId, agent, task, fresh: fresh === true, continues, wait: wait !== false };
+    if (images !== undefined && !isStringList(images)) return undefined;
+    return { action, chatId, agent, task, fresh: fresh === true, continues, images, wait: wait !== false };
   }
-  if (action === "wait" && Array.isArray(taskIds) && taskIds.length > 0 && taskIds.every((id) => typeof id === "string")) {
+  if (action === "wait" && isStringList(taskIds) && taskIds.length > 0) {
     return { action, chatId, taskIds };
   }
   return undefined;
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 function sendJson(response: ServerResponse, status: number, body: { output: string } | { error: string }): void {

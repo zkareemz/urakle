@@ -21,10 +21,11 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - In **New chat**, write your first message and send it. That creates the chat. Pick one of the folders you used recently above the message box, or select **Other folder** to open the system folder picker on the computer running urakle. Cancelling keeps the current folder. If the picker is unavailable, enter an absolute path. On Linux the picker uses Zenity or KDialog.
 - The chat header shows the title and working folder; hover over the folder for its full path. The message box shows the agent, model and effort. A line under the header says when the connection to the server is lost. The sidebar shows server uptime next to Settings. [Settings](#named-agents-and-sub-chats) is where you set up named agents.
 - To change the agent, model or effort in **New chat**, select them in the message box. Pick an agent on the left, then a dot on a model's line to set the model and effort together, or the model's name for its default effort. The arrow keys work too. The ring around each agent shows how much of its short-term limit is used. Your choices apply to the entire chat, including follow-ups.
-- Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
+- Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Raw HTML appears as text. Images on the web are not loaded; the text shows their descriptions. Image files on your computer appear below the text, see [Images from agents](#images-from-agents).
 - Each sidebar row shows the agent logo beside the chat title, with the working folder and model below it. A dot marks a chat that is running, or that has a running sub-chat. Hover over the logo for the profile name, or over the second line for the full path and effort.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
+- Paste an image from the clipboard, such as a screenshot, to send it with your message. It appears above the text, and the × removes it. See [Images](#images).
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. In New chat, the `/` and `@` lists are not available yet; they work from the second message. See [Skills](#skills).
@@ -32,7 +33,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Type `#` at the start of a message or after a space to mention one of your named agents, and the chat's agent can hand it tasks. The list shows each agent's logo, model and effort. See [Named agents and sub-chats](#named-agents-and-sub-chats).
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
-- To delete a chat, open it and select the trash icon in its header. Stop any running turn first, including those of its sub-chats. Confirm **Delete chat** to permanently remove the chat, its sub-chats, queued messages and history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
+- To delete a chat, open it and select the trash icon in its header. Stop any running turn first, including those of its sub-chats. Confirm **Delete chat** to permanently remove the chat, its sub-chats, queued messages, images and history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
 
 ### Named agents and sub-chats
 
@@ -49,7 +50,7 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
-This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
+This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. If your message has images, their names go along too. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
 
 ### Models and effort levels
 
@@ -84,6 +85,35 @@ When you open a chat, urakle asks the chat's agent CLI for the skills it can use
 ### File mentions
 
 The `@` list shows one folder at a time, folders first. Names that start with `.` appear only when you type a `.`. The server reads the folder each time you open it in the list, shows the first 1,000 entries and never lists urakle's own folder or its app-data folder. A picked file becomes a chip that shows the file name; hover over it for the path. The message carries the path as plain text, such as `@src/app.tsx`, for every agent, and the agent reads the file itself. A path with spaces is sent in quotes, such as `@"docs/release notes.md"`. Opening a folder whose path has a space continues the path in quotes (`@"my docs/`), and you can type that form yourself too. Copying text with chips copies that sent form.
+
+### Images
+
+A message can have up to 5 pasted images (PNG, JPEG, GIF or WebP) and needs some text as well. If the clipboard holds both text and an image, as when you copy cells from a spreadsheet, the text is pasted. The page shrinks an image that is over 2,000 pixels on its long side or over 3.75 MB. A shrunk GIF is no longer animated. In the chat, click an image to open it in a new tab.
+
+| Agent | How it gets the images |
+| --- | --- |
+| Claude Code | In the message itself, over stdin (`--input-format stream-json`). |
+| Codex | As files, with `--image`. |
+| agy | As file paths after your message. agy opens them with its own tool, which shows in the chat. |
+
+Images are kept in the `images` folder of the app-data folder until you delete the chat. Images that were never sent are removed when urakle starts, once they are a day old.
+
+The chat's agent can give these images to [named agents](#named-agents-and-sub-chats), as in "ask #photo-tagger for the top 5 tags of this photo". The named agent gets the image itself, not a description of it. This works for every image sent in the chat, also earlier ones, for several agents at once and for follow-up work. The task's line shows how many images went along, and the sub-chat shows the images.
+
+### Images from agents
+
+The chat shows the images that agents make and see (PNG, JPEG, GIF, WebP or SVG, up to 20 MB each). Click one to open it in a new tab.
+
+| Image | Where it appears |
+| --- | --- |
+| Generated by the agent | In the reply. |
+| An image file that the reply names, such as `chart.png` | Below that text, if the file was made or changed during the turn. An image that the reply embeds, as in `![Chart](chart.png)`, always appears. |
+| Returned by a tool, such as a screenshot, or opened by the agent | In the details of that tool. Its line shows how many images there are. |
+| Made by a named agent | In its sub-chat and below the task's line in the chat. |
+
+The same image appears once per turn, apart from tool details. urakle keeps its own copy in the `images` folder, so an image stays in the chat when the file changes or is gone, and deletes the copy with the chat. Scripts in SVG files do not run.
+
+To let one named agent work on what another one made, ask for it in the message, as in "ask #designer for a logo and #reviewer to critique it". The main agent hands on the path of the file.
 
 ### Agent limits
 
@@ -157,7 +187,7 @@ pnpm pack:release # builds a self-contained release tarball and Homebrew formula
 
 `pnpm start` serves the web UI from the server itself (HTTP and WebSocket on `127.0.0.1`) and opens it in your browser at the port really in use. If no browser can be opened (`open` on macOS, `xdg-open` on Linux, `rundll32` on Windows), it prints the address to open yourself. Add `--no-open` to skip the browser: `pnpm start --no-open`.
 
-`pnpm dev` starts the server and a Vite dev server for the web UI, which forwards the WebSocket to the server; open the address it prints for the web app. Changes to the web app show up without a reload.
+`pnpm dev` starts the server and a Vite dev server for the web UI, which forwards the WebSocket and images to the server; open the address it prints for the web app. Changes to the web app show up without a reload.
 
 Stop either with Ctrl+C; running agents are stopped too. They are also stopped if the server crashes or is force-killed. If something an agent started cannot be stopped within a few seconds, or the process list cannot be read to find everything it started, urakle says so in the terminal and exits with code 1. If urakle crashes, it exits with code 1; if a file check is still stuck on a drive that does not respond a second later, it says so and ends itself with SIGKILL instead.
 
@@ -195,7 +225,7 @@ Add scenarios to [`apps/web/src/preview/scenarios.ts`](apps/web/src/preview/scen
 
 ## Configuration
 
-urakle keeps its data (config and chat history) in the OS app-data folder:
+urakle keeps its data (config, chat history and images) in the OS app-data folder:
 
 - macOS: `~/Library/Application Support/urakle`
 - Linux: `$XDG_DATA_HOME/urakle` (default `~/.local/share/urakle`)
@@ -209,7 +239,7 @@ When a new version of urakle changes the structure of the database (`urakle.sqli
 - **Go back to an older version:** an older urakle refuses an upgraded database. Stop urakle, move `urakle.sqlite` to another folder, rename `urakle.sqlite.backup` to `urakle.sqlite`, then start the older version. Chats from after the upgrade are not in the copy.
 - **Damaged database:** urakle does not start and prints the steps to recover. It leaves the file as it is.
 
-On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database and the copy of it readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database, the copy of it and the images readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
 An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
 
@@ -243,7 +273,7 @@ For now agents run with **all permissions auto-approved**: they can edit files a
 - Use urakle only on a computer with one user account, not on a shared computer or a remote desktop server.
 - Do not forward its port, for example over SSH, through an editor's remote session or from a container.
 
-The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin.
+The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin. For Codex, the file paths of pasted images are visible, but not the images.
 
 ## Releasing
 

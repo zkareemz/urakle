@@ -2,11 +2,11 @@ import type { StoredEventBody } from "./types.ts";
 import {
   isBoolean,
   isKnownType,
-  isListOf,
   isNumber,
   isObject,
   isOptional,
   isString,
+  isStringList,
   isTrue,
   type FieldsCheck,
 } from "./value-checks.ts";
@@ -14,19 +14,23 @@ import {
 const bodyChecks: Record<StoredEventBody["type"], FieldsCheck> = {
   session: ({ sessionId }) => isString(sessionId),
   text: ({ text, messageId }) => isString(text) && isOptional(messageId, isString),
-  "text-replaced": ({ messageIds }) => isListOf(messageIds, isString),
+  "text-replaced": ({ messageIds }) => isStringList(messageIds),
   "tool-call": ({ callId, name, delegation }) =>
     isString(callId) && isString(name) && isOptional(delegation, isTrue),
   "tool-result": ({ callId, output, isError, interrupted }) =>
     isString(callId) && isString(output) && isBoolean(isError) && isOptional(interrupted, isTrue),
   error: ({ message }) => isString(message),
-  "task-started": ({ taskId, agentName, subChatId, task }) =>
-    [taskId, agentName, subChatId, task].every(isString),
-  "task-ended": ({ taskId, reason, errorText }) =>
+  "task-started": ({ taskId, agentName, subChatId, task, images }) =>
+    [taskId, agentName, subChatId, task].every(isString) && isOptional(images, isStringList),
+  images: ({ images, callId, afterSeq }) =>
+    isStringList(images) && isOptional(callId, isString) && isOptional(afterSeq, isNumber),
+  "task-ended": ({ taskId, reason, errorText, images }) =>
     isString(taskId) &&
+    isOptional(images, isStringList) &&
     (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
-  user: ({ prompt, requestId, model, effort, origin }) =>
+  user: ({ prompt, images, requestId, model, effort, origin }) =>
     isString(prompt) &&
+    isOptional(images, isStringList) &&
     isOptional(requestId, isString) &&
     isOptional(model, isString) &&
     isOptional(effort, isString) &&

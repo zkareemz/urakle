@@ -4,13 +4,14 @@ import { chatIdFromHash, hashForChat } from "./chat-link.ts";
 import { initialState, reduce } from "./chat-state.ts";
 import { AppView } from "./app-view.tsx";
 import { connect, webSocketUrl, type Connection } from "./connection.ts";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 import { loadDraft, loadSubmissions, newChatDraft, saveDraft, saveSubmissions, sessionDrafts } from "./saved-drafts.ts";
 import { withTransition } from "./view-transition.ts";
 
 const storage = sessionDrafts();
 const drafts = {
   load: (chatId: string) => loadDraft(storage, chatId),
-  save: (chatId: string, prompt: string) => saveDraft(storage, chatId, prompt),
+  save: (chatId: string, message: OutgoingMessage) => saveDraft(storage, chatId, message),
 };
 
 export function App() {
@@ -36,12 +37,12 @@ export function App() {
 
   const send = useCallback((message: ClientMessage) => connection.current?.send(message) ?? false, []);
 
-  const firstPrompt = state.firstMessage?.prompt;
+  const { firstMessage } = state;
   useEffect(() => {
-    if (firstPrompt === undefined) return;
-    saveDraft(storage, newChatDraft, firstPrompt);
-    return () => saveDraft(storage, newChatDraft, "");
-  }, [firstPrompt]);
+    if (firstMessage === undefined) return;
+    saveDraft(storage, newChatDraft, firstMessage);
+    return () => saveDraft(storage, newChatDraft, { prompt: "" });
+  }, [firstMessage]);
 
   useEffect(() => saveSubmissions(storage, state.submissions), [state.submissions]);
 
@@ -62,9 +63,9 @@ export function App() {
 
   useEffect(() => {
     if (!state.ready) return;
-    for (const [chatId, { requestId, prompt, status }] of Object.entries(state.submissions)) {
-      if (status !== "ready" || !send({ type: "send", requestId, chatId, prompt })) continue;
-      dispatch({ type: "prompt-sent", chatId, requestId, prompt });
+    for (const [chatId, { status, ...message }] of Object.entries(state.submissions)) {
+      if (status !== "ready" || !send({ type: "send", chatId, ...message })) continue;
+      dispatch({ type: "prompt-sent", chatId, ...message });
     }
   }, [state.ready, state.submissions, send]);
 

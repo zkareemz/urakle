@@ -60,7 +60,7 @@ function Snapshot({ scenario }: { scenario: Scenario }) {
       send={() => false}
       initialSettingsOpen={originalChat && scenario.initialSettingsOpen}
       initialFormOpen={originalChat && scenario.initialFormOpen}
-      initialDraft={originalChat ? scenario.initialDraft : undefined}
+      initialDraft={originalChat && scenario.initialDraft ? { prompt: scenario.initialDraft } : undefined}
     />
   );
 }

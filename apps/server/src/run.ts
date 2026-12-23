@@ -40,7 +40,7 @@ export async function run(afterStart: AfterStart): Promise<void> {
 }
 
 async function start(afterStart: AfterStart, shutdown: AbortController): Promise<void> {
-  const { appDataFolder, dbPath } = paths();
+  const { appDataFolder, dbPath, imagesFolder } = paths();
   const config = loadConfig();
   const store = openStore(dbPath, appDataFolder);
   for (const warning of accessWarnings(dbPath)) console.error(`${serverName}: ${warning}`);
@@ -80,6 +80,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
       profiles,
       port: config.port ?? defaultPort,
       webFolder: webAppFolder,
+      imagesFolder,
       protectedFolders: [installFolder, appDataFolder],
       defaultWorkingFolder: config.defaultWorkingFolder,
       printProblem: (message) => console.error(`${serverName}: ${message}`),

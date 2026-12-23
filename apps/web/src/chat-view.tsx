@@ -6,15 +6,16 @@ import { isConnected, profileOf, subChatsOf, type AppState } from "./chat-state.
 import { Conversation } from "./conversation.tsx";
 import { MessageInput } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 import { QueuedMessages } from "./queued-messages.tsx";
 import { ActionButton, RunningDot } from "./ui.tsx";
 
 type ChatViewProps = {
   chat: Chat;
   state: AppState;
-  initialDraft?: string;
-  onDraftChange?(prompt: string): void;
-  onSend(prompt: string): boolean;
+  initialDraft?: OutgoingMessage;
+  onDraftChange?(message: OutgoingMessage): void;
+  onSend(message: OutgoingMessage): boolean;
   onDiscardSubmission(): void;
   onListFiles(folder: string): void;
   onSendQueued(requestId: string): void;

@@ -1,6 +1,7 @@
 import type { AgentEventBody } from "@urakle/protocol";
-import type { AgentParser } from "./adapter.ts";
-import { readCodexToolItem, type CodexToolItem } from "./codex-tool-item.ts";
+import type { AgentOutput, AgentParser, ParserOptions } from "./adapter.ts";
+import { codexImageFolder } from "./codex-image-folder.ts";
+import { readCodexToolImages, readCodexToolItem, type CodexToolItem } from "./codex-tool-item.ts";
 import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
 import { createLineParser } from "./line-parser.ts";
 import { isUsableSessionId } from "./session-id.ts";
@@ -14,9 +15,13 @@ const itemTypesNotShown = new Set<unknown>([
   "hook_prompt",
 ]);
 
-export function createCodexParser(): AgentParser {
+const imageGenerationTool = "image_generation";
+
+export function createCodexParser({ env }: ParserOptions = {}): AgentParser {
   const openCallIds = new Set<string>();
   let errorAwaitingTurnEnd: string | undefined;
+  let imageFolder: string | undefined;
+  let hasGeneratedImages = false;
   let hasShownSomething = false;
   let hasUnrecognizedOutput = false;
 
@@ -24,6 +29,7 @@ export function createCodexParser(): AgentParser {
     const event = parseJsonObject(line);
     switch (event?.type) {
       case "thread.started":
+        imageFolder = codexImageFolder(event.thread_id, env);
         return readSession(event);
       case "item.started":
         return readItem(event, readStartedItem);
@@ -34,7 +40,7 @@ export function createCodexParser(): AgentParser {
       case "turn.failed":
         return readTurnFailure(event);
       case "turn.completed":
-        return readTurnCompletion();
+        return [...readGeneratedImages(), ...readTurnCompletion()];
       case "turn.started":
       case "item.updated":
         return [];
@@ -47,7 +53,7 @@ export function createCodexParser(): AgentParser {
   return {
     push(line) {
       const events = lineParser.push(line);
-      if (events.some(({ type }) => type !== "session" && type !== "status")) hasShownSomething = true;
+      if (events.some(isVisible)) hasShownSomething = true;
       return events;
     },
     flush(outcome) {
@@ -65,7 +71,7 @@ export function createCodexParser(): AgentParser {
     return [{ type: "status", message }];
   }
 
-  function readItem({ item }: JsonObject, read: (item: JsonObject) => AgentEventBody[]): AgentEventBody[] {
+  function readItem({ item }: JsonObject, read: (item: JsonObject) => AgentOutput[]): AgentOutput[] {
     if (!isJsonObject(item)) return readUnrecognizedItem();
     if (item.type === "error") return readErrorItem(item);
     errorAwaitingTurnEnd = undefined;
@@ -80,15 +86,24 @@ export function createCodexParser(): AgentParser {
     return [toolCall(callId, tool)];
   }
 
-  function readCompletedItem(item: JsonObject): AgentEventBody[] {
+  function readCompletedItem(item: JsonObject): AgentOutput[] {
     const { id: callId, type, text } = item;
+    if (type === "tool_call" && item.tool === imageGenerationTool) {
+      hasGeneratedImages = true;
+      return readGeneratedImages();
+    }
     if (itemTypesNotShown.has(type) || (type === "agent_message" && text === "")) return [];
     if (type === "agent_message" && isNonEmptyString(text)) return [{ type: "text", text }];
     const tool = readCodexToolItem(item);
     if (tool === undefined || !isNonEmptyString(callId)) return readUnrecognizedItem();
     const result: AgentEventBody = { type: "tool-result", callId, output: tool.output, isError: tool.isError };
     const wasCallSent = openCallIds.delete(callId);
-    return wasCallSent ? [result] : [toolCall(callId, tool), result];
+    const outputs = [result, ...readCodexToolImages(callId, item)];
+    return wasCallSent ? outputs : [toolCall(callId, tool), ...outputs];
+  }
+
+  function readGeneratedImages(): AgentOutput[] {
+    return hasGeneratedImages && imageFolder !== undefined ? [{ type: "image", folder: imageFolder }] : [];
   }
 
   function readUnrecognizedItem(): AgentEventBody[] {
@@ -108,6 +123,10 @@ export function createCodexParser(): AgentParser {
     errorAwaitingTurnEnd = undefined;
     return [{ type: "error", message }];
   }
+}
+
+function isVisible({ type }: AgentOutput): boolean {
+  return type !== "session" && type !== "status" && type !== "image";
 }
 
 function readSession({ thread_id: sessionId }: JsonObject): AgentEventBody[] {

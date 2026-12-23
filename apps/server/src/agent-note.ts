@@ -39,14 +39,24 @@ ${command} run <name> --continue <taskId> <<'TASK'
 TASK
 
 - Every task has an id, shown when you give it and in its result. An agent does not see this conversation, but with --continue it remembers that task and the ones before it.
+- An agent does not see the images of this conversation. When its task is about an image that the user sent, give it the image itself, not your description of it: ${command} run <name> --image <image> <<'TASK'
+  For several images, repeat --image. This works for every image in this chat, also together with --continue, which remembers the images that the agent already got. The image names come with the user's message.
+- For any other image file, such as one that you or an agent made, write its full path in the task instead.
 - When several agents did the earlier work, continue each of them with its own task id, also when one name did several parts. Do not start new ones for it.
 - Use --new after <name> only for an independent look, without any memory, or for extra work at the same time. Without --new and --continue, the agent continues its latest work in this chat.
 - To run several tasks at the same time, add --no-wait to each command, then wait for all of them with one command.
 - If a task is still running, or was started with --no-wait, get its result with: ${command} wait <taskId> [<taskId> ...]
 - Repeat the wait command until every task has ended. Do this before you finish your reply.
 - An agent that needs an answer ends its task with a question. Answer it with --continue and its task id. If you do not know the answer, ask the user in your reply, and pass the user's answer on with --continue.
-- To see the agents and the ids of earlier tasks again: ${command} list
+- To see the agents, the names of all images in this chat and the ids of earlier tasks: ${command} list
 </urakle-agents>`;
+}
+
+export function imageNote(images: string[]): string {
+  return `<urakle-images>
+This note is from urakle. The names of the images in this message, in order: ${images.join(", ")}
+Use a name only to give the image to a named agent, by adding --image <name> after the agent's name in the run command.
+</urakle-images>`;
 }
 
 export function mentionsAgent(prompt: string, agents: NamedAgent[]): boolean {

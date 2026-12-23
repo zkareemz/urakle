@@ -32,6 +32,21 @@ test("every prompt is passed on unchanged and never as an argument", () => {
   }
 });
 
+test("images are passed as files, with one of our own flags after them, also on a follow-up", () => {
+  const images = ["/images/a b.png", "/images/c.jpg"].map((path) => ({ path, mediaType: "image/png" }));
+  const imageArgs = ["--image", "/images/a b.png", "--image", "/images/c.jpg"];
+  const first = codexAdapter.buildCommand({ profile, prompt: "look", images });
+  const followUp = codexAdapter.buildCommand({ profile, prompt: "look", images, sessionId });
+  assert.deepEqual(first.args, ["exec", "--json", ...imageArgs, ...skipChecksArgs, "-"]);
+  assert.deepEqual(followUp.args, ["exec", "--json", "resume", ...imageArgs, ...skipChecksArgs, sessionId, "-"]);
+  assert.deepEqual([first.input, followUp.input], ["look", "look"]);
+});
+
+test("an image path with a comma is refused, because Codex would read it as two files", () => {
+  const images = [{ path: "/Doe, Jo/a.png", mediaType: "image/png" }];
+  assert.throws(() => codexAdapter.buildCommand({ profile, prompt: "look", images }), /contains a comma: \/Doe, Jo\/a\.png/);
+});
+
 test("a session id that could be read as an option, or is empty, is refused", () => {
   for (const invalidId of ["--last", "-c", ""]) {
     assert.throws(() => codexAdapter.buildCommand({ profile, prompt: "hi", sessionId: invalidId }), {

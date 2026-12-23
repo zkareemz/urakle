@@ -1,7 +1,6 @@
-import type { AgentEventBody } from "@urakle/protocol";
-import type { AgentParser } from "./adapter.ts";
+import type { AgentOutput, AgentParser } from "./adapter.ts";
 
-export type LineReader = (line: string) => AgentEventBody[] | undefined;
+export type LineReader = (line: string) => AgentOutput[] | undefined;
 
 export function createLineParser(agentName: string, readLine: LineReader): AgentParser {
   let output: "none" | "unrecognized" | "settled" = "none";

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AgentSkill, Chat, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService, type ChatMessage, type ChatService } from "./chat-service.ts";
+import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
 const onWindows = process.platform === "win32";
@@ -58,14 +60,19 @@ function startService(): void {
   const profile = (id: string, agent = "claude") => ({ id, label: id, agent, binaryPath: join(folder, "agent") });
   service = createChatService({
     store,
-    profiles: [profile("agent"), profile("other"), profile("no-commands", "codex")],
+    profiles: [
+      profile("agent"),
+      profile("other"),
+      { ...profile("no-commands", "codex"), env: { CODEX_HOME: join(folder, "second-account") } },
+    ],
     models: new Map([["agent", { models: [{ id: "big", label: "Big", effortLevels: ["high"] }] }]]),
     limits: {
       ...createLimitsMonitor([], broadcast, async () => undefined),
       refresh: async ({ id }) => void steps.push(`limits of ${id} checked`),
     },
+    images: createImages(join(folder, "images")),
     skills: { cached: () => skills, refresh: async () => skills },
-    protectedFolders: [],
+    protectedFolders: [join(folder, "own")],
     broadcast,
     helper: { command: (chatId) => helperWords(chatId).join(" ") },
     taskWaitLimitMs: 30,
@@ -148,15 +155,15 @@ function handle(message: ChatMessage): ServerMessage[] {
   return replies;
 }
 
-function send(prompt: string, chatId = main.id): FakeRun {
-  assert.deepEqual(handle({ type: "send", chatId, prompt, requestId: crypto.randomUUID() }), []);
+function send(prompt: string, chatId = main.id, images?: string[]): FakeRun {
+  assert.deepEqual(handle({ type: "send", chatId, prompt, images, requestId: crypto.randomUUID() }), []);
   const run = runs.at(-1)!;
   run.line(JSON.parse(sessionLine));
   return run;
 }
 
-function give(agent: string, task = "Check it", fresh = false, continues?: string): { id: string; run: FakeRun } {
-  const id = service.tasks.run({ chatId: main.id, agent, task, fresh, continues });
+function give(agent: string, task = "Check it", fresh = false, continues?: string, images?: string[]): { id: string; run: FakeRun } {
+  const id = service.tasks.run({ chatId: main.id, agent, task, fresh, continues, images });
   const run = runs.at(-1)!;
   run.line(JSON.parse(sessionLine));
   return { id, run };
@@ -772,4 +779,188 @@ test("a stopped or failed turn holds its queue, and nothing starts after it", ()
     "limits of agent checked",
     "main is idle, waiting: Next (held), Later (held)",
   ]);
+});
+
+function saveImage(content: string): Promise<string> {
+  return createImages(join(folder, "images")).save(Buffer.from(`GIF89a${content}`));
+}
+
+function received({ prompt }: FakeRun): { images: string[]; text: string } {
+  const { content } = (JSON.parse(prompt) as { message: { content: { text: string; source: { data: string } }[] } }).message;
+  const images = content.slice(0, -1).map(({ source }) => Buffer.from(source.data, "base64").toString().slice(6));
+  return { images, text: content.at(-1)!.text };
+}
+
+test("the main agent learns the names of a message's images and gives one image itself to a named agent", async () => {
+  const [photo, chart] = [await saveImage("photo"), await saveImage("chart")];
+  const mainRun = send("Ask #review for five tags of the photo", main.id, [photo, chart]);
+  assert.deepEqual(received(mainRun).images, ["photo", "chart"]);
+  assert.match(received(mainRun).text, new RegExp(`<urakle-images>[^]*in order: ${photo}, ${chart}\n[^]*</urakle-images>$`));
+  const { run } = give("review", "Give five tags", false, undefined, [photo, photo]);
+  assert.deepEqual(received(run).images, ["photo"]);
+  assert.match(received(run).text, /\n\nGive five tags$/);
+  const [subChat] = subChats();
+  assert.deepEqual(promptsOf(subChat!.id).map(({ prompt, images }) => [prompt, images]), [["Give five tags", [photo]]]);
+  const started = eventsOf(main.id).find((event) => event.type === "task-started");
+  assert.deepEqual(started?.images, [photo]);
+});
+
+test("images can go to several agents at once, and an earlier image or a new one with follow-up work after a restart", async () => {
+  const photo = await saveImage("photo");
+  const mainRun = send("Ask both about it", main.id, [photo]);
+  const [review, fix] = ["review", "fix"].map((name) => give(name, "Look", false, undefined, [photo]));
+  assert.deepEqual([review, fix].map((task) => received(task!.run).images), [["photo"], ["photo"]]);
+  for (const task of [review, fix]) task!.run.end();
+  mainRun.end();
+  restart();
+  const answer = await saveImage("answer");
+  send("Here is what #review asked for", main.id, [answer]);
+  const followUp = give("review", "Compare them", false, review!.id, [photo, answer]);
+  assert.deepEqual(received(followUp.run), { images: ["photo", "answer"], text: "Compare them" });
+  assert.ok(followUp.run.args.includes("--resume"));
+});
+
+test("the images of a chat are listed with their messages, also for an agent that was added later", async () => {
+  for (const { id } of store.listAgents()) store.deleteAgent(id);
+  const photo = await saveImage("photo");
+  const withoutAgents = send("Look at this\nplease", main.id, [photo]);
+  assert.equal(received(withoutAgents).text, "Look at this\nplease");
+  withoutAgents.end();
+  store.saveAgent({ name: "tags", profileId: "agent" });
+  const later = send("Ask #tags about the photo");
+  assert.match(later.prompt, /<urakle-agents>[^]*names of all images in this chat/);
+  assert.ok(!later.prompt.includes("<urakle-images>"));
+  assert.equal(service.tasks.list(main.id), `#tags\n\nImages in this chat, newest last:\n${photo}: sent with "Look at this"`);
+  assert.deepEqual(received(give("tags", "Look", false, undefined, [photo]).run).images, ["photo"]);
+});
+
+async function until(isTrue: () => boolean, problem: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!isTrue()) {
+    assert.ok(Date.now() < deadline, problem);
+    await sleep(1);
+  }
+}
+
+const finished = (chatId: string) =>
+  until(() => eventsOf(chatId).some(({ type }) => type === "turn-end"), "The turn did not end.");
+
+const imagesIn = (chatId: string) => eventsOf(chatId).flatMap((event) => (event.type === "images" ? [event] : []));
+
+test("images a named agent made are shown in its sub-chat and with its task, once, and deleted with the chat", async () => {
+  const mainRun = send("Ask #review for a logo");
+  const { run } = give("review", "Make a logo");
+  const [subChat] = subChats();
+  writeFileSync(join(folder, "logo.gif"), "GIF89alogo");
+  useTool(run, "shot", "Screenshot", {});
+  const screenshot = { type: "image", source: { type: "base64", data: Buffer.from("GIF89ashot").toString("base64") } };
+  run.line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "shot", content: [screenshot] }] } });
+  run.answer("The logo is in `logo.gif`.");
+  run.end();
+  await finished(subChat!.id);
+  const [toolImages, replyImages] = imagesIn(subChat!.id);
+  assert.equal(toolImages?.callId, "shot");
+  const taskEnd = eventsOf(main.id).find((event) => event.type === "task-ended");
+  assert.deepEqual([taskEnd?.images, taskEnd?.reason], [replyImages?.images, "completed"]);
+  mainRun.answer("#review made logo.gif.");
+  mainRun.end();
+  await finished(main.id);
+  assert.deepEqual(imagesIn(main.id), []);
+  assert.match(runs.at(-1)!.prompt, /The logo is in `logo\.gif`/);
+  runs.at(-1)!.end();
+
+  const other = store.createChat({ profileId: "agent", workingFolder: folder });
+  const otherRun = send("Hello", other.id);
+  otherRun.answer("![logo](logo.gif)");
+  otherRun.end();
+  await finished(other.id);
+  const images = createImages(join(folder, "images"));
+  const shown = [toolImages, replyImages, ...imagesIn(other.id)].flatMap((event) => event!.images);
+  assert.deepEqual(shown.map((name) => images.find(name) !== undefined), [true, true, true]);
+  assert.deepEqual(handle({ type: "delete-chat", chatId: main.id }), []);
+  assert.deepEqual(shown.map((name) => images.find(name) !== undefined), [false, false, true]);
+});
+
+test("an image is stored with the place of its text, and goes when the agent takes that text back", async () => {
+  send("Ask #review for a logo");
+  const { run } = give("review", "Make a logo");
+  const [subChat] = subChats();
+  for (const name of ["draft", "logo"]) writeFileSync(join(folder, `${name}.gif`), `GIF89a${name}`);
+  const say = (uuid: string, text: string, supersedes?: string[]) =>
+    run.line({ type: "assistant", uuid, supersedes, message: { content: [{ type: "text", text }] } });
+  say("old", "Saved draft.gif and logo.gif");
+  await until(() => imagesIn(subChat!.id).length === 2, "The images were not shown.");
+  say("new", "Saved logo.gif", ["old"]);
+  run.end();
+  await finished(subChat!.id);
+  const seqOf = (messageId: string) =>
+    eventsOf(subChat!.id).find((event) => event.type === "text" && event.messageId === messageId)?.seq;
+  const shown = imagesIn(subChat!.id);
+  assert.deepEqual(shown.map(({ afterSeq }) => afterSeq), [seqOf("old"), seqOf("old"), seqOf("new")]);
+  const taskEnd = eventsOf(main.id).find((event) => event.type === "task-ended");
+  assert.deepEqual(taskEnd?.images, shown[2]?.images);
+});
+
+test("files in urakle's own folders are never shown", async () => {
+  mkdirSync(join(folder, "own"));
+  writeFileSync(join(folder, "own", "photo.gif"), "GIF89aown");
+  writeFileSync(join(folder, "photo.gif"), "GIF89aphoto");
+  const run = send("Show both");
+  run.answer(`![own](${join(folder, "own", "photo.gif")}) and ![photo](photo.gif)`);
+  run.end();
+  await finished(main.id);
+  assert.equal(imagesIn(main.id).length, 1);
+});
+
+test("generated images are taken from the folder of the chat's own account", async () => {
+  const chat = store.createChat({ profileId: "no-commands", workingFolder: folder });
+  const generated = join(folder, "second-account", "generated_images", "thread-1");
+  mkdirSync(generated, { recursive: true });
+  const run = send("Draw", chat.id);
+  run.line({ type: "thread.started", thread_id: "thread-1" });
+  writeFileSync(join(generated, "one.gif"), "GIF89aone");
+  run.line({ type: "item.completed", item: { id: "item_0", type: "tool_call", tool: "image_generation" } });
+  run.end();
+  await finished(chat.id);
+  assert.equal(imagesIn(chat.id).length, 1);
+});
+
+test("Stop still shows the images made before it", async () => {
+  const run = send("Make a chart");
+  writeFileSync(join(folder, "chart.gif"), "GIF89achart");
+  run.answer("Saved chart.gif, now the next one.");
+  assert.deepEqual(handle({ type: "stop", chatId: main.id }), []);
+  await finished(main.id);
+  assert.deepEqual(eventsOf(main.id).slice(-3).map(({ type }) => type), ["text", "images", "turn-end"]);
+});
+
+test("image names go with every message that has images, except with commands that are not skills", async () => {
+  const photo = await saveImage("photo");
+  skills = [{ name: "tag", invocation: "/tag " }];
+  const textFor = (prompt: string) => {
+    const run = send(prompt, main.id, [photo]);
+    run.end();
+    return received(run).text;
+  };
+  assert.match(textFor("Hello"), /^Hello\n\n<urakle-agents>[^]*<urakle-images>/);
+  assert.match(textFor("And this"), /^And this\n\n<urakle-images>/);
+  assert.match(textFor("/tag it"), /^\/tag it\n\n<urakle-images>/);
+  assert.equal(textFor("/compact now"), "/compact now");
+});
+
+test("only images that were sent in the chat are given, and a refused task leaves nothing behind", async () => {
+  const [photo, elsewhere, waiting] = [await saveImage("photo"), await saveImage("elsewhere"), await saveImage("waiting")];
+  const other = store.createChat({ profileId: "agent", workingFolder: folder });
+  send("Other chat", other.id, [elsewhere]);
+  send("Look", main.id, [photo]);
+  assert.deepEqual(handle({ type: "send", chatId: main.id, prompt: "Next", images: [waiting], requestId: "next" }), []);
+  for (const name of [elsewhere, waiting, "../urakle.sqlite", "photo.png"]) {
+    assert.throws(() => give("review", "Look", false, undefined, [photo, name]), {
+      message: new RegExp(`^There is no image ${name.replaceAll(".", "\\.")} in this chat\\. .* list\n.*its full path in the task`),
+    });
+  }
+  createImages(join(folder, "images")).remove([photo]);
+  assert.throws(() => give("review", "Look", false, undefined, [photo]), /no longer available/);
+  assert.deepEqual(subChats(), []);
+  assert.ok(!eventsOf(main.id).some(({ type }) => type === "task-started"));
 });

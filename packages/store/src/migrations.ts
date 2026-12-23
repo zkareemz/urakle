@@ -50,6 +50,9 @@ export const migrations: readonly string[] = [
     UNIQUE (chat_id, request_id)
   ) STRICT;
   `,
+  `
+  ALTER TABLE queued_messages ADD COLUMN images TEXT;
+  `,
 ];
 
 export function schemaVersion(db: DatabaseSync): number {

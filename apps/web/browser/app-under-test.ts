@@ -11,24 +11,75 @@ export const stepLimitMs = 10_000;
 export const unfinishedReply = "Half an answer";
 export const promptOf = (prompt: string) => `You: ${prompt}`;
 export const replyTo = (prompt: string) => `Answer to: ${prompt}`;
+export const drawingReply = "Saved as drawing.svg";
+export const logosReply = "Saved logo.svg, wide.svg and icon.svg";
+export const scriptMark = "drawing-script-ran";
 
 const serverEntry = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url));
 
+const drawing =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="teal"/>' +
+  `<script>document.documentElement.setAttribute("class", "${scriptMark}")</script></svg>`;
+const svgWith = (attributes: string, color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><rect width="100%" height="100%" fill="${color}"/></svg>`;
+const logos = {
+  "logo.svg": svgWith('viewBox="0 0 200 100"', "teal"),
+  "wide.svg": svgWith('width="100%" viewBox="0 0 200 100"', "navy"),
+  "icon.svg": svgWith('width="24" height="24"', "crimson"),
+};
+const screenshot =
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMElEQVR4nGP4T2PAMGrBqAU0skDE5g55aNSCUQtGLRi1YNSCUQtGlgVUBKMWjAALAFBYZM9675K9AAAAAElFTkSuQmCC";
+
 const standInAgent = `
+import { execSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
-if (args.includes("--input-format")) process.exit(0);
+if (args.includes("--no-session-persistence")) process.exit(0);
 const print = (message) => console.log(JSON.stringify(message));
 const stream = (text) =>
   print({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
-const prompt = await readAll(process.stdin);
+const input = await readAll(process.stdin);
+const content = args.includes("--input-format") ? JSON.parse(input).message.content : [{ type: "text", text: input }];
+const [prompt] = content.at(-1).text.split("\\n\\n<urakle-");
+const taskCommand = /^(.+) run <name> <<'TASK'$/m.exec(content.at(-1).text)?.[1];
+const firstImage = /in order: ([^,\\s]+)/.exec(content.at(-1).text)?.[1];
+const helpers = { "ask #tagger": ["tagger", "Give tags"], "ask #painter": ["painter", "Please draw"] };
+const [helper, task] = helpers[prompt.split(" ", 2).join(" ")] ?? [];
+const say = (text) => print({ type: "assistant", message: { content: [{ type: "text", text }] } });
+const useTool = (id, name, input, content) => {
+  print({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+  print({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: content(), is_error: false }] } });
+};
+const imageNote = content.length > 1 ? " with images: " + (content.length - 1) : "";
 print({ type: "system", subtype: "init", session_id: "00000000-0000-4000-8000-000000000001" });
 if (prompt === "wait") {
   stream(${JSON.stringify(unfinishedReply)});
   setTimeout(() => {}, 60_000);
+} else if (helper && taskCommand) {
+  const command = taskCommand + " run " + helper + (firstImage ? " --image " + firstImage : "") + " '" + task + "'";
+  let output;
+  useTool("task", "Bash", { command }, () => (output = execSync(command, { encoding: "utf8" })));
+  say(output.trim().split("\\n").at(-1));
+  print({ type: "result", subtype: "success", is_error: false, result: "" });
+} else if (prompt.endsWith("draw")) {
+  writeFileSync("drawing.svg", ${JSON.stringify(drawing)});
+  say(${JSON.stringify(drawingReply)});
+  print({ type: "result", subtype: "success", is_error: false, result: "" });
+} else if (prompt === "make logos") {
+  for (const [name, content] of Object.entries(${JSON.stringify(logos)})) writeFileSync(name, content);
+  say(${JSON.stringify(logosReply)});
+  useTool("check", "Check", {}, () => "Fine");
+  say("Anything else?");
+  print({ type: "result", subtype: "success", is_error: false, result: "" });
+} else if (prompt === "take a screenshot") {
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "${screenshot}" } };
+  useTool("shot", "Screenshot", {}, () => [{ type: "text", text: "Taken" }, image]);
+  say("Here it is.");
+  print({ type: "result", subtype: "success", is_error: false, result: "" });
 } else {
-  const parts = ["Answer ", "to: ", prompt];
+  const parts = ["Answer ", "to: ", prompt + imageNote];
   for (const text of parts) {
     stream(text);
     await delay(50);
@@ -147,6 +198,13 @@ export async function seeText(page: Page, text: string): Promise<void> {
 
 export async function seeTurnEnd(page: Page): Promise<void> {
   await page.locator("header").getByText("Idle", { exact: true }).waitFor();
+}
+
+export async function saveAgent(page: Page, name: string, description: string): Promise<void> {
+  await page.evaluate((agent) => {
+    const socket = new WebSocket(new URL("/ws", location.href.replace("http", "ws")));
+    socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "save-agent", requestId: "one", agent })));
+  }, { name, profileId: "stand-in", description });
 }
 
 export function countOf(page: Page, text: string): Promise<number> {

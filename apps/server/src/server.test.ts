@@ -30,6 +30,7 @@ import {
 } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { installFolder } from "./app-folders.ts";
+import { createImages } from "./images.ts";
 import { startServer, type RunningServer, type ServerOptions } from "./index.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
@@ -141,6 +142,7 @@ function start(options: Partial<ServerOptions> = {}): Promise<RunningServer> {
     profiles: [fakeAgent, missingAgent],
     port: 0,
     webFolder,
+    imagesFolder: join(appDataFolder, "images"),
     protectedFolders: [appDataFolder, installFolder],
     defaultWorkingFolder: workFolder,
     printProblem: (message) => void printedProblems.push(message),
@@ -1397,4 +1399,55 @@ test("a page that does not read holds back its history, while another chat strea
   assert.deepEqual(seqs, Array.from({ length: 600 }, (_, index) => index + 1));
   assert.ok(pages.length > 1);
   assert.ok(stopMs < 5_000, `${stopMs} ms`);
+});
+
+const png = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1");
+
+async function upload(body: Buffer, headers: Record<string, string> = {}): Promise<{ status: number; answer: { name?: string; error?: string } }> {
+  const response = await fetch(`${server.url}/images`, { method: "POST", body: new Uint8Array(body), headers });
+  return { status: response.status, answer: (await response.json()) as { name?: string; error?: string } };
+}
+
+test("an uploaded image can be read back under its name, and only by urakle's own pages", async () => {
+  const { status, answer } = await upload(png, { Origin: server.url });
+  assert.equal(status, 201);
+  const response = await fetch(`${server.url}/images/${answer.name}`);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("cross-origin-resource-policy"), "same-origin");
+  assert.equal((await upload(png, { Origin: "http://example.com" })).status, 403);
+  const foreign = await httpGet(`/images/${answer.name}`, { Host: `example.com:${server.port}` });
+  assert.equal(foreign.statusCode, 403);
+});
+
+test("an SVG drawing from an agent is served so that nothing in it can run or load", async () => {
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+  const kept = await createImages(join(appDataFolder, "images")).keep("chat", Buffer.from(drawing));
+  const response = await fetch(`${server.url}/images/${kept?.name}`);
+  assert.equal(response.headers.get("content-type"), "image/svg+xml");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  const policy = (response.headers.get("content-security-policy") ?? "").split("; ");
+  assert.ok(policy.includes("default-src 'none'") && policy.includes("sandbox"));
+  assert.ok(!policy.some((rule) => rule.startsWith("script-src") || rule.includes("allow-")));
+  assert.equal(await response.text(), drawing);
+});
+
+test("an upload that is not an image or is too large is answered with the reason", async () => {
+  assert.deepEqual(await upload(Buffer.from("<svg/>")), {
+    status: 400,
+    answer: { error: "This is not a PNG, JPEG, GIF or WebP image." },
+  });
+  const tooLarge = await upload(Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]));
+  assert.deepEqual(tooLarge, { status: 400, answer: { error: "The image is larger than 3.75 MB." } });
+});
+
+test("requests for other names or with other methods get no file", async () => {
+  for (const path of ["/images/", "/images/nothing.png", "/images/..%2furakle.sqlite", "/images/../urakle.sqlite"]) {
+    const { statusCode, body } = await httpGet(path);
+    assert.equal(statusCode, 404, path);
+    assert.doesNotMatch(body, /SQLite/);
+  }
+  assert.equal((await httpGet("/images")).statusCode, 405);
+  assert.equal((await fetch(`${server.url}/images/nothing.png`, { method: "DELETE" })).status, 405);
 });

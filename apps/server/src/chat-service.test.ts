@@ -8,6 +8,7 @@ import { protocolVersion, type Chat, type ServerMessage, type StoredEvent } from
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type PageLimits, type Store } from "@urakle/store";
 import { createChatService, type ChatMessage, type ChatService, type Client } from "./chat-service.ts";
+import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
@@ -71,6 +72,7 @@ function startService(historyPage?: PageLimits, usedStore: Store = store): void 
       { id: "fixed", label: "Fixed" },
     ] }]]),
     limits: createLimitsMonitor([], broadcast, async () => undefined),
+    images: createImages(imagesFolder()),
     protectedFolders: [],
     broadcast,
     runCommand: ({ args }) => {
@@ -81,6 +83,8 @@ function startService(historyPage?: PageLimits, usedStore: Store = store): void 
     },
   });
 }
+
+const imagesFolder = () => join(folder, "images");
 
 function withDatabase(work: (db: DatabaseSync) => void): void {
   const db = new DatabaseSync(dbPath);
@@ -616,6 +620,7 @@ test("a later page that cannot be read is reported for its chat", async () => {
     store: failingStore,
     profiles: [],
     limits: createLimitsMonitor([], () => {}, async () => undefined),
+    images: createImages(imagesFolder()),
     protectedFolders: [],
     broadcast: () => {},
     historyPage: { maxEvents: 2, maxBytes: 1024 * 1024 },
@@ -774,4 +779,53 @@ test("messages stay queued while urakle stops, and go away with their chat", () 
   store.close();
   withDatabase((db) => assert.equal(db.prepare("SELECT COUNT(*) AS count FROM queued_messages").get()?.["count"], 0));
   store = openSqliteStore(dbPath);
+});
+
+const png = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1");
+const sendImages = (requestId: string, images: string[]) =>
+  handle({ type: "send", chatId, requestId, prompt: "look", images });
+
+test("images go to the agent with their message and stay with it in the history", async () => {
+  const name = await createImages(imagesFolder()).save(png);
+  assert.deepEqual(sendImages("first", [name]), []);
+  assert.ok(commands[0]?.includes("--input-format"));
+  assert.ok(runs[0]?.input.includes(png.toString("base64")));
+  assert.deepEqual(latestEvents(1), [{ type: "user", prompt: "look", images: [name], requestId: "first" }]);
+  sendImages("second", [name]);
+  send("third");
+  assert.deepEqual(store.getChat(chatId)?.queue?.map(({ images }) => images), [[name], undefined]);
+  runs[0]!.exit(completed);
+  assert.ok(runs[1]?.input.includes(png.toString("base64")));
+  runs[1]!.exit(completed);
+  assert.equal(runs[2]?.input, "hello");
+});
+
+test("a message with an image that is gone is refused before it is saved or queued, and held if it was queued", async () => {
+  const images = createImages(imagesFolder());
+  const name = await images.save(png);
+  const gone = "00000000-0000-4000-8000-000000000001.png";
+  for (const requestId of ["at rest", "during a turn"]) {
+    const before = [listEvents(store, chatId), store.getChat(chatId)];
+    const [refusal] = sendImages(requestId, [gone]);
+    assert.ok(refusal?.type === "error");
+    assert.deepEqual([refusal.requestId, refusal.chatId], [requestId, chatId]);
+    assert.match(refusal.message, /no longer available/);
+    assert.deepEqual([listEvents(store, chatId), store.getChat(chatId)], before);
+    if (runs.length === 0) send("first");
+  }
+  sendImages("second", [name]);
+  images.remove([name]);
+  runs[0]!.exit(completed);
+  assert.deepEqual([runs.length, queued(), store.getChat(chatId)?.status], [1, [["second", true]], "idle"]);
+});
+
+test("deleting a chat deletes the images of its sent and queued messages, and no others", async () => {
+  const images = createImages(imagesFolder());
+  const names = [await images.save(png), await images.save(png), await images.save(png)] as const;
+  sendImages("first", [names[0]]);
+  sendImages("second", [names[1]]);
+  stop();
+  runs[0]!.exit({});
+  assert.deepEqual(handle({ type: "delete-chat", chatId }), []);
+  assert.deepEqual(names.map((name) => images.find(name) !== undefined), [false, false, true]);
 });

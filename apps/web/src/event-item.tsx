@@ -3,6 +3,7 @@ import { ChevronDown, CircleAlert, CircleStop } from "lucide-react";
 import { Button } from "react-aria-components";
 import { ErrorBoundary } from "./error-boundary.tsx";
 import { formatDuration, formatToolInput, previewOf, turnEndText } from "./event-text.ts";
+import { AgentImages, ImageCount } from "./image-strip.tsx";
 import type { ReplyItem } from "./transcript.ts";
 import { RunningDot } from "./ui.tsx";
 
@@ -19,7 +20,7 @@ export function AgentText({ text, streaming }: { text: string; streaming?: boole
   );
 }
 
-export const EventItem = memo(function EventItem({ event, result }: ReplyItem) {
+export const EventItem = memo(function EventItem({ event, result, images }: ReplyItem) {
   switch (event.type) {
     case "text":
       return <AgentText text={event.text} />;
@@ -27,7 +28,9 @@ export const EventItem = memo(function EventItem({ event, result }: ReplyItem) {
       return null;
     case "tool-call":
     case "tool-result":
-      return <ToolList items={[{ event, result }]} />;
+      return <ToolList items={[{ event, result, images }]} />;
+    case "images":
+      return <AgentImages names={images ?? event.images} />;
     case "error":
       return <ErrorMessage text={event.message} />;
     case "turn-end": {
@@ -54,9 +57,9 @@ export const ToolList = memo(function ToolList({ items, running = false, renderT
   return (
     <div>
       {items.map((item, index) => {
-        const { event, result } = item;
+        const { event, result, images } = item;
         if (event.type === "task-started") return <div key={event.seq} className="enter">{renderTask?.(item)}</div>;
-        if (event.type === "tool-result") return <ToolDetails key={event.seq} name="Tool result" result={event} />;
+        if (event.type === "tool-result") return <ToolDetails key={event.seq} name="Tool result" result={event} images={images} />;
         if (event.type !== "tool-call") return null;
         const isRunning = running && result === undefined && index === items.length - 1;
         return (
@@ -65,6 +68,7 @@ export const ToolList = memo(function ToolList({ items, running = false, renderT
             name={event.name}
             input={event.input}
             result={result}
+            images={images}
             startedAt={event.timestamp}
             running={isRunning}
           />
@@ -76,18 +80,20 @@ export const ToolList = memo(function ToolList({ items, running = false, renderT
   before.items.length === after.items.length &&
   before.items.every((item, index) => {
     const next = after.items[index];
-    return item.event === next?.event && item.result === next.result && item.taskEnd === next.taskEnd;
+    return item.event === next?.event && item.result === next.result && item.taskEnd === next.taskEnd &&
+      item.images?.length === next.images?.length;
   }));
 
 type ToolDetailsProps = {
   name: string;
   input?: unknown;
   result?: ReplyItem["result"];
+  images?: string[];
   startedAt?: number;
   running?: boolean;
 };
 
-function ToolDetails({ name, input, result, startedAt, running = false }: ToolDetailsProps) {
+function ToolDetails({ name, input, result, images = [], startedAt, running = false }: ToolDetailsProps) {
   const summary = toolSummary(input);
   return (
     <details className="group enter">
@@ -96,6 +102,7 @@ function ToolDetails({ name, input, result, startedAt, running = false }: ToolDe
         {summary && <span className="min-w-0 truncate font-mono text-[13px] text-faint">{summary}</span>}
         <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-faint opacity-0 transition group-open:rotate-180 group-open:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" />
         <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[13px] text-faint tabular-nums">
+          <ImageCount count={images.length} />
           {running && <RunningDot />}
           {result && (result.isError ? <Failure label="Failed" /> : <span className="sr-only">Succeeded</span>)}
           {startedAt !== undefined && (result
@@ -105,6 +112,7 @@ function ToolDetails({ name, input, result, startedAt, running = false }: ToolDe
       </summary>
       {input !== undefined && <ToolContent label="Input" text={formatToolInput(input)} />}
       {result && <ToolContent label={result.isError ? "Error output" : "Output"} text={result.output} />}
+      {images.length > 0 && <div className="mt-1 mb-2"><AgentImages names={images} /></div>}
     </details>
   );
 }

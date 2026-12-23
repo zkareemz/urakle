@@ -15,6 +15,7 @@ import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
 import type { AgentHelper } from "./agent-note.ts";
 import { listFolder } from "./folder-listing.ts";
+import { requireImages, type Images } from "./images.ts";
 import type { LimitsMonitor } from "./limits.ts";
 import { createMainPrompts, requireSendable, type MainPrompt } from "./main-prompt.ts";
 import { RequestError } from "./request-error.ts";
@@ -26,6 +27,7 @@ import { newWorkingFolderProblem } from "./working-folder.ts";
 export type ChatServiceOptions = {
   store: Store;
   limits: LimitsMonitor;
+  images: Images;
   models?: { get(profileId: string): ModelListing | undefined };
   skills?: SkillDiscovery;
   profiles: Profile[];
@@ -63,6 +65,7 @@ const editsAgents = (message: ChatMessage) => message.type === "save-agent" || m
 export function createChatService({
   store,
   limits,
+  images,
   models,
   skills,
   profiles,
@@ -76,7 +79,16 @@ export function createChatService({
 }: ChatServiceOptions): ChatService {
   const serverStartedAt = Date.now();
   const historyLoads = new WeakMap<Client, Map<string, symbol>>();
-  const turns = createRunningTurns({ store, limits, protectedFolders, helper, runCommand, requireProfile, broadcast });
+  const turns = createRunningTurns({
+    store,
+    limits,
+    images,
+    protectedFolders,
+    helper,
+    runCommand,
+    requireProfile,
+    broadcast,
+  });
   const tasks = createTasks({
     store,
     command: (chatId) => helper?.command(chatId) ?? "",
@@ -197,7 +209,9 @@ export function createChatService({
     if (chatIds.some((id) => turns.runningOrSurviving(id) !== undefined)) {
       throw new RequestError("Stop the running chat before deleting it.", chatId);
     }
+    const imageNames = chatIds.flatMap((id) => store.listImages(id));
     store.deleteChat(chatId);
+    images.remove(imageNames);
     tasks.forget(chatId);
     for (const id of chatIds) broadcast({ type: "chat-deleted", chatId: id });
   }
@@ -244,22 +258,24 @@ export function createChatService({
     );
   }
 
-  function send({ chatId, prompt, requestId }: SendMessage, client: Client) {
+  function send({ chatId, prompt, requestId, images: imageNames }: SendMessage, client: Client) {
     const chat = requireChat(chatId);
     if (store.hasPrompt(chatId, requestId)) return sendHistory(chatId, client);
     if (chat.parent !== undefined) throw new RequestError("Only the main agent can write in this chat.", chatId);
     if (chat.queue?.some((message) => message.requestId === requestId)) return client.reply({ type: "chat", chat });
-    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, prompt, requestId));
+    const newMessage = { requestId, prompt, ...(imageNames && imageNames.length > 0 && { images: imageNames }) };
+    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, newMessage));
     if (prompt.trim() === "") throw emptyMessage(chatId);
-    prompts.requireSendable(chat, prompt);
-    broadcast({ type: "chat", chat: store.queueMessage(chatId, { requestId, prompt }) });
+    prompts.requireSendable(chat, newMessage);
+    requireImages(images, chatId, imageNames);
+    broadcast({ type: "chat", chat: store.queueMessage(chatId, newMessage) });
   }
 
   function sendQueued({ chatId, requestId }: QueuedMessageRequest) {
     const chat = requireChat(chatId);
     const message = chat.queue?.find((queued) => queued.requestId === requestId);
     if (message === undefined) throw notQueued(chatId);
-    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, message.prompt, requestId));
+    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, message));
     announce(store.releaseQueued(chatId, requestId));
   }
 
@@ -276,7 +292,7 @@ export function createChatService({
       const next = chat?.queue?.find(({ held }) => !held);
       if (chat === undefined || next === undefined) return false;
       if (turns.isRefusingNew()) holdQueue(chatId);
-      else beginMainTurn(chat, prompts.forMessage(chat, next.prompt, next.requestId));
+      else beginMainTurn(chat, prompts.forMessage(chat, next));
     } catch (error) {
       holdQueue(chatId);
       reportProblem(chatId, error);

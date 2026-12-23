@@ -1,6 +1,7 @@
 import type { JsonValue } from "@urakle/protocol";
 import { isJsonObject, isNonEmptyString, type JsonObject } from "./json.ts";
-import { toolOutputText } from "./tool-output.ts";
+import type { AgentImage } from "./adapter.ts";
+import { toolImages, toolOutputText } from "./tool-output.ts";
 
 export type CodexToolItem = {
   name: string;
@@ -33,6 +34,10 @@ export function readCodexToolItem(item: JsonObject): CodexToolItem | undefined {
     default:
       return undefined;
   }
+}
+
+export function readCodexToolImages(callId: string, { type, result }: JsonObject): AgentImage[] {
+  return type === "mcp_tool_call" && isJsonObject(result) ? toolImages(callId, result.content) : [];
 }
 
 function knownField(name: string, value: JsonValue | undefined): JsonObject {

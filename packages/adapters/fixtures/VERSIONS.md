@@ -115,6 +115,39 @@ The adapters send every prompt over stdin and then close it. Checked on 2026-12-
 - agy reads plain text from stdin when `-p` is missing. `-p ""` exits 1 with `Error: empty prompt`. `/help` and `/clear` then behave as with `-p`. With `--input-format stream-json` agy refuses `/help`, so the adapter does not use it.
 - agy keeps 192,000 bytes of a prompt, including about 420 bytes that it adds, puts `<truncated N bytes>` after them and reports success.
 
+## Images
+
+Checked on 2026-12-23 on macOS with `claude` 2.1.357 (`--model haiku`), `codex` 0.179.0 and `agy` 1.6.3, with the skip-permissions flags. Each agent got a first turn and a follow-up, each with a generated picture of a colored shape, and named both correctly. Every run exited 0 with an empty stderr.
+
+| File | Command, with the prompt on stdin |
+| --- | --- |
+| `claude/image.jsonl` | `claude -p --output-format stream-json --verbose --include-partial-messages --dangerously-skip-permissions --input-format stream-json`; `/shape-check now`, a skill of the working folder |
+| `codex/image.jsonl` | `codex exec --json --image <path> --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -` |
+| `agy/image.jsonl` | `agy --output-format stream-json --dangerously-skip-permissions`, with the path of the image at the end of the prompt |
+
+- Claude Code takes one JSON line, `{"type":"user","message":{"role":"user","content":[…]}}`, with base64 `image` blocks and a `text` block, and ends once stdin is closed. `--resume <id>` works with it.
+- Claude Code runs a skill at the start of the text itself only if the `text` block comes last. With the text first, the model got `/shape-check now` as text and called the `Skill` tool. So the adapter puts the images first.
+- Codex takes `--image` after `resume` too. The option takes several values and splits them at commas, so the adapter always puts a flag after it and refuses a path with a comma.
+- agy's JSON input accepts [only text blocks](https://antigravity.google/docs/cli/headless.md). It opened an image outside the working folder with `read_file`, whose result has no `output`.
+
+### Images from agents
+
+Checked on 2026-12-23 on macOS with the same versions. The runs worked in a folder with a small `sample.png`; `sample` is a local MCP server whose tool `sample_image` returns a text and a small PNG. Every run exited 0 with an empty stderr. In the fixtures, the skill text that Codex read, agy's tool list and Claude's account details are shortened, and agy's streamed text is split anew.
+
+| File | Command, with the prompt on stdin |
+| --- | --- |
+| `codex/generated-image.jsonl` | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -`; make one simple picture |
+| `codex/tool-images.jsonl` | the same with `-c mcp_servers.sample.command=… -c mcp_servers.sample.args=…`; look at `sample.png` and call `sample_image` |
+| `agy/generated-image.jsonl` | `agy --output-format stream-json --dangerously-skip-permissions`; make one simple picture |
+| `agy/opened-image.jsonl` | the same; look at `sample.png` |
+| `claude/tool-images.jsonl` | `claude -p --output-format stream-json --verbose --include-partial-messages --dangerously-skip-permissions --model haiku --strict-mcp-config --mcp-config …`; write `drawing.svg`, look at `sample.png` and call `sample_image` |
+
+- Codex reports a generated image only as an item `{"type":"tool_call","tool":"image_generation"}`, without a path or data, and the reply did not name the file. The file was in `$CODEX_HOME/generated_images/<thread id>/`. So the parser reports that folder.
+- Codex reports its own image viewer the same way (`view_image`), without the path. The result of an MCP tool has the image as `{"type":"image","data":…,"mimeType":…}`.
+- agy generated the image in a sub-agent, opened the file with `read_file` and embedded its full path in the reply (`![…](/…/.gemini/antigravity-cli/brain/<conversation id>/….jpg)`).
+- agy's `read_file` step has the path of an opened image in `tool_info.parameters.Path`, but no image. agy has no option for an MCP server of a single run, so images from its MCP tools were not captured.
+- Claude Code puts opened images and those of MCP tools into the tool result as `{"type":"image","source":{"type":"base64","data":…}}`. For an MCP tool it adds a text block with the path of its own copy.
+
 ## Prompts that start with `-`
 
 These were passed as arguments, which the adapters no longer do.

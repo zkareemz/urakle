@@ -7,6 +7,7 @@ import type { SkillsQuery } from "@urakle/adapters";
 import type { AgentSkill, Profile, ServerMessage } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService } from "./chat-service.ts";
+import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { runProfileQuery } from "./profile-query.ts";
 import { createSkillDiscovery, type SkillDiscovery } from "./skills.ts";
@@ -60,6 +61,7 @@ function serviceWith(skills: SkillDiscovery | undefined, protectedFolders: strin
   const service = createChatService({
     store, skills, protectedFolders, broadcast, profiles: [profile],
     limits: createLimitsMonitor([], broadcast, async () => undefined),
+    images: createImages(join(folder, "images")),
   });
   const replies: ServerMessage[] = [];
   const client = { reply: (message: ServerMessage) => void replies.push(message), drained: async () => true };

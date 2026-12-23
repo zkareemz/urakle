@@ -10,11 +10,12 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowUp, Bot, File, Square } from "lucide-react";
-import type { NamedAgent, ProfileSummary } from "@urakle/protocol";
+import { maxImagesPerMessage, type NamedAgent, type ProfileSummary } from "@urakle/protocol";
 import { agentToken } from "./agent-menu.ts";
 import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
 import { readDraft, renderDraft, selectOffset, selectedRange } from "./editor-dom.ts";
 import { fileToken } from "./file-menu.ts";
+import { ImageStrip } from "./image-strip.tsx";
 import {
   chipMark,
   draftFromPrompt,
@@ -26,6 +27,8 @@ import {
   withoutChipMarks,
   type Draft,
 } from "./message-draft.ts";
+import { attachedImages, outgoingMessage, type OutgoingMessage } from "./outgoing-message.ts";
+import { pastedImages, uploadImage } from "./pasted-image.ts";
 import { recallPrompt } from "./prompt-history.ts";
 import { skillToken } from "./skill-menu.ts";
 import { buildMenu, keyOf, SuggestionMenu, type ActiveToken, type Insertion } from "./suggestion-menu.tsx";
@@ -39,8 +42,8 @@ type MessageInputProps = {
   running?: boolean;
   enabled: boolean;
   autoFocus?: boolean;
-  initialDraft?: string;
-  onDraftChange?(prompt: string): void;
+  initialDraft?: OutgoingMessage;
+  onDraftChange?(message: OutgoingMessage): void;
   previousPrompts?: readonly string[];
   submission: Submission | undefined;
   skills?: ChatSkills;
@@ -48,7 +51,7 @@ type MessageInputProps = {
   agents?: readonly NamedAgent[];
   profiles?: readonly ProfileSummary[];
   onListFiles?(folder: string): void;
-  onSend(prompt: string): boolean;
+  onSend(message: OutgoingMessage): boolean;
   onDiscardSubmission(): void;
   onStop?(): void;
 };
@@ -74,7 +77,9 @@ export function MessageInput({
   onDiscardSubmission,
   onStop,
 }: MessageInputProps) {
-  const [draft, setDraft] = useState(() => draftFromPrompt(initialDraft ?? ""));
+  const [draft, setDraft] = useState(() => draftFromPrompt(initialDraft?.prompt ?? ""));
+  const [images, setImages] = useState(() => attachedImages(initialDraft?.images));
+  const [imageProblem, setImageProblem] = useState<string>();
   const [sentDraft, setSentDraft] = useState<Draft>();
   const [cursor, setCursor] = useState(draft.text.length);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -91,8 +96,13 @@ export function MessageInput({
     return sentDraft && promptOf(sentDraft) === submittedPrompt ? sentDraft : draftFromPrompt(submittedPrompt);
   }, [draft, sentDraft, submittedPrompt]);
   const prompt = promptOf(shown);
+  const shownImages = submission === undefined ? images : attachedImages(submission.images);
   const awaitingServer = submission !== undefined && submission.status !== "not-sent";
-  const canSend = enabled && !awaitingServer && prompt.trim() !== "";
+  const isAddingImages = shownImages.some(({ name }) => name === undefined);
+  const hasText = prompt.trim() !== "";
+  const canSend = enabled && !awaitingServer && !isAddingImages && hasText;
+  const usualHint = hint ?? (running ? "Sent when this turn ends" : "Shift + Enter for a new line");
+  const shownHint = shownImages.length > 0 && !hasText && !hint ? "Add a message to send" : usualHint;
   const activeToken = (text: string, at: number): ActiveToken | undefined => {
     if (awaitingServer) return undefined;
     const skill = skills && skillToken(text, at);
@@ -123,8 +133,8 @@ export function MessageInput({
   });
 
   useEffect(() => {
-    latest.current.onDraftChange?.(promptOf(draft));
-  }, [draft]);
+    latest.current.onDraftChange?.(outgoingMessage(promptOf(draft), images));
+  }, [draft, images]);
 
   useEffect(() => {
     if (fileFolder === undefined) {
@@ -169,14 +179,48 @@ export function MessageInput({
   }, [menuOpen, active, menuId]);
 
   const submit = () => {
-    if (!canSend || !onSend(prompt)) return;
+    if (!canSend || !onSend(outgoingMessage(prompt, shownImages))) return;
     setSentDraft(shown);
     setDraft(emptyDraft);
+    setImages([]);
+    setImageProblem(undefined);
     setRecalled(undefined);
   };
 
+  const takeBackSubmission = () => {
+    if (submission === undefined) return;
+    onDiscardSubmission();
+    setDraft(shown);
+    setImages(shownImages);
+  };
+
+  const attachImages = (files: File[]) => {
+    if (awaitingServer) return;
+    const room = maxImagesPerMessage - shownImages.length;
+    takeBackSubmission();
+    setImageProblem(files.length > room ? `A message can have at most ${maxImagesPerMessage} images.` : undefined);
+    for (const file of files.slice(0, room)) {
+      const key = crypto.randomUUID();
+      setImages((current) => [...current, { key }]);
+      uploadImage(file).then(
+        (name) => setImages((current) => current.map((image) => (image.key === key ? { key, name } : image))),
+        (error: unknown) => {
+          setImages((current) => current.filter((image) => image.key !== key));
+          setImageProblem(error instanceof Error ? error.message : String(error));
+        },
+      );
+    }
+  };
+
+  const removeImage = (key: string) => {
+    takeBackSubmission();
+    setImages((current) => current.filter((image) => image.key !== key));
+    setImageProblem(undefined);
+    editor.current?.focus();
+  };
+
   const edit = (next: Draft, at: number) => {
-    if (submission !== undefined) onDiscardSubmission();
+    takeBackSubmission();
     setDraft(next);
     setRecalled(undefined);
     setActiveIndex(0);
@@ -271,6 +315,8 @@ export function MessageInput({
         {menu && (
           <SuggestionMenu id={menuId} menu={menu} active={active} onHover={setActiveIndex} onPick={pick} />
         )}
+        <ImageStrip images={shownImages} className="px-1.5 pt-1 pb-2" onRemove={awaitingServer ? undefined : removeImage} />
+        {imageProblem && <p role="alert" className="px-1.5 pb-1.5 text-[13px] text-danger">{imageProblem}</p>}
         <div className="relative">
           {shown.text === "" && (
             <span
@@ -300,6 +346,8 @@ export function MessageInput({
             onKeyDown={onKeyDown}
             onPaste={(event) => {
               event.preventDefault();
+              const pasted = pastedImages(event.clipboardData);
+              if (pasted.length > 0) return attachImages(pasted);
               replaceSelection(withoutChipMarks(event.clipboardData.getData("text/plain")).replace(/\r\n?/g, "\n"));
             }}
             onCopy={(event) => onCopy(event, false)}
@@ -316,7 +364,7 @@ export function MessageInput({
         </div>
         <div className="@container mt-2 flex items-center gap-2 pl-1.5">
           <span className="hidden shrink-0 text-[13px] text-faint @lg:block">
-            {hint ?? (running ? "Sent when this turn ends" : "Shift + Enter for a new line")}
+            {shownHint}
           </span>
           <div className="ml-auto flex min-w-0 items-center text-sm">{choice}</div>
           {running && (

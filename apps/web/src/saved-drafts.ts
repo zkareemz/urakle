@@ -1,20 +1,23 @@
 import type { Submission } from "./chat-state.ts";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const draftPrefix = "urakle:draft:";
+const draftImagesPrefix = "urakle:draft-images:";
 export const newChatDraft = "new-chat";
 const submissionsKey = "urakle:submissions";
 
-export function loadDraft(storage: DraftStorage | undefined, chatId: string): string | undefined {
-  return attempt(() => storage?.getItem(draftPrefix + chatId) ?? undefined);
+export function loadDraft(storage: DraftStorage | undefined, chatId: string): OutgoingMessage | undefined {
+  const prompt = attempt(() => storage?.getItem(draftPrefix + chatId) ?? undefined);
+  const images = attempt(() => imageNames(JSON.parse(storage?.getItem(draftImagesPrefix + chatId) ?? "null")));
+  if (prompt === undefined && images === undefined) return undefined;
+  return { prompt: prompt ?? "", ...(images && { images }) };
 }
 
-export function saveDraft(storage: DraftStorage | undefined, chatId: string, prompt: string): void {
-  attempt(() => {
-    if (prompt === "") storage?.removeItem(draftPrefix + chatId);
-    else storage?.setItem(draftPrefix + chatId, prompt);
-  });
+export function saveDraft(storage: DraftStorage | undefined, chatId: string, { prompt, images }: OutgoingMessage): void {
+  saveItem(storage, draftPrefix + chatId, prompt === "" ? undefined : prompt);
+  saveItem(storage, draftImagesPrefix + chatId, images && JSON.stringify(images));
 }
 
 export function loadSubmissions(storage: DraftStorage | undefined): Record<string, Submission> {
@@ -29,10 +32,7 @@ export function loadSubmissions(storage: DraftStorage | undefined): Record<strin
 }
 
 export function saveSubmissions(storage: DraftStorage | undefined, submissions: Record<string, Submission>): void {
-  attempt(() => {
-    if (Object.keys(submissions).length === 0) storage?.removeItem(submissionsKey);
-    else storage?.setItem(submissionsKey, JSON.stringify(submissions));
-  });
+  saveItem(storage, submissionsKey, Object.keys(submissions).length === 0 ? undefined : JSON.stringify(submissions));
 }
 
 export function sessionDrafts(): DraftStorage | undefined {
@@ -41,9 +41,22 @@ export function sessionDrafts(): DraftStorage | undefined {
 
 function restoredSubmission(value: unknown): Submission | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { requestId, prompt, status } = value as Record<string, unknown>;
+  const { requestId, prompt, images: savedImages, status } = value as Record<string, unknown>;
   if (typeof requestId !== "string" || typeof prompt !== "string") return undefined;
-  return { requestId, prompt, status: status === "not-sent" ? "not-sent" : "unconfirmed" };
+  const images = imageNames(savedImages);
+  return { requestId, prompt, ...(images && { images }), status: status === "not-sent" ? "not-sent" : "unconfirmed" };
+}
+
+function imageNames(value: unknown): string[] | undefined {
+  const isUsable = Array.isArray(value) && value.length > 0 && value.every((name) => typeof name === "string");
+  return isUsable ? value : undefined;
+}
+
+function saveItem(storage: DraftStorage | undefined, key: string, value: string | undefined): void {
+  attempt(() => {
+    if (value === undefined) storage?.removeItem(key);
+    else storage?.setItem(key, value);
+  });
 }
 
 function attempt<Result>(action: () => Result): Result | undefined {

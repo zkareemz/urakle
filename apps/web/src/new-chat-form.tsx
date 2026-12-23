@@ -6,6 +6,7 @@ import { AgentPicker, ChoiceSummary, type AgentChoice } from "./agent-picker.tsx
 import type { Submission } from "./chat-state.ts";
 import { MessageInput } from "./message-input.tsx";
 import { modelSelection } from "./model-selection.ts";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 import { recentFolders } from "./recent-folders.ts";
 import { field, NoApprovalNote, Unfold } from "./ui.tsx";
 
@@ -19,11 +20,11 @@ type NewChatFormProps = {
   ready: boolean;
   connected: boolean;
   autoFocus: boolean;
-  initialDraft?: string;
-  onDraftChange?(prompt: string): void;
+  initialDraft?: OutgoingMessage;
+  onDraftChange?(message: OutgoingMessage): void;
   onPick?(requestId: string): boolean;
   onDiscardMessage(): void;
-  onCreate(profileId: string, workingFolder: string, selection: ModelSelection, prompt: string): boolean;
+  onCreate(profileId: string, workingFolder: string, selection: ModelSelection, message: OutgoingMessage): boolean;
 };
 
 const folderButton = "h-9 max-w-60 truncate rounded-lg px-2.25 text-faint transition-colors data-hovered:text-ink data-selected:text-ink";
@@ -138,7 +139,7 @@ export function NewChatForm({
         agents={agents}
         profiles={profiles}
         enabled={canCreate}
-        onSend={(prompt) => onCreate(choice.profileId, folder, { model, effort }, prompt)}
+        onSend={(message) => onCreate(choice.profileId, folder, { model, effort }, message)}
         onDiscardSubmission={onDiscardMessage}
       >
         <Unfold id={pickerId} open={pickerOpen}>

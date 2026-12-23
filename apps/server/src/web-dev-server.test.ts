@@ -18,7 +18,7 @@ let webDevUrl: URL;
 before(async () => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), "urakle-web-dev-")));
   store = openSqliteStore(join(folder, "urakle.sqlite"));
-  server = await startServer({ store, profiles: [], port: 0, webFolder: folder, protectedFolders: [folder], printProblem: () => {} });
+  server = await startServer({ store, profiles: [], port: 0, webFolder: folder, imagesFolder: join(folder, "images"), protectedFolders: [folder], printProblem: () => {} });
   webDevServer = await startWebDevServer(server.url, 0);
   webDevUrl = new URL(webDevServer.url);
 });
@@ -77,6 +77,15 @@ test("forwards the page's WebSocket to the server", async () => {
   } finally {
     socket.close();
   }
+});
+
+test("forwards image uploads and reads to the server", async () => {
+  const image = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1");
+  const headers = { Origin: webDevUrl.origin };
+  const uploaded = await fetch(new URL("/images", webDevUrl), { method: "POST", body: new Uint8Array(image), headers });
+  const { name } = (await uploaded.json()) as { name: string };
+  const read = await fetch(new URL(`/images/${name}`, webDevUrl));
+  assert.deepEqual(Buffer.from(await read.arrayBuffer()), image);
 });
 
 test("accepts the WebSocket only from the dev server's own origin", async () => {

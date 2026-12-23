@@ -9,6 +9,7 @@ import {
   isObject,
   isOptional,
   isString,
+  isStringList,
   isTrue,
   parseJson,
   type Fields,
@@ -100,7 +101,13 @@ function isChat(value: unknown): boolean {
 }
 
 function isQueuedMessage(value: unknown): boolean {
-  return isObject(value) && isString(value.requestId) && isString(value.prompt) && isOptional(value.held, isTrue);
+  return (
+    isObject(value) &&
+    isString(value.requestId) &&
+    isString(value.prompt) &&
+    isOptional(value.images, isStringList) &&
+    isOptional(value.held, isTrue)
+  );
 }
 
 function isNamedAgent(value: unknown): boolean {
@@ -141,7 +148,7 @@ function isModel(value: unknown): boolean {
     isString(value.id) &&
     isString(value.label) &&
     isOptional(value.resolvedModel, isString) &&
-    isOptional(value.effortLevels, (levels) => isListOf(levels, isString)) &&
+    isOptional(value.effortLevels, isStringList) &&
     isOptional(value.defaultEffort, isString) &&
     isOptional(value.isDefault, isBoolean)
   );

@@ -3,16 +3,20 @@ import type { Chat, ChatEvent, Profile, PromptOrigin, ServerMessage, TaskEventBo
 import type { run } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import type { AgentHelper } from "./agent-note.ts";
+import { createImageFiles } from "./image-files.ts";
+import { requireImages, type Images } from "./images.ts";
 import type { LimitsMonitor } from "./limits.ts";
 import { RequestError } from "./request-error.ts";
 import { runsOnlyTaskCommands } from "./task-command.ts";
 import { titleOf } from "./tasks.ts";
 import { startTurn, type Turn, type TurnEndBody } from "./turn.ts";
+import { createTurnImages } from "./turn-images.ts";
 import { protectedFolderProblem } from "./working-folder.ts";
 
 export type NewTurn = {
   prompt: string;
   sentPrompt?: string;
+  images?: string[];
   requestId?: string;
   origin?: PromptOrigin;
   onEvent?(event: ChatEvent): void;
@@ -22,6 +26,7 @@ export type NewTurn = {
 export type RunningTurnsOptions = {
   store: Store;
   limits: LimitsMonitor;
+  images: Images;
   protectedFolders: string[];
   helper?: AgentHelper;
   runCommand?: typeof run;
@@ -48,6 +53,7 @@ const survivorMessage =
 export function createRunningTurns({
   store,
   limits,
+  images,
   protectedFolders,
   helper,
   runCommand,
@@ -57,7 +63,8 @@ export function createRunningTurns({
   const turns = new Map<string, Turn>();
   const survivors = new Map<string, Turn>();
   const stoppingChats = new Set<string>();
-  let isRefusing = false;
+  const files = createImageFiles(protectedFolders);
+  const shutdown = new AbortController();
 
   return {
     has: (chatId) => turns.has(chatId),
@@ -73,15 +80,13 @@ export function createRunningTurns({
       if (turn !== undefined) return turn.record(body);
       broadcast({ type: "event", event: store.appendEvent(chatId, body) });
     },
-    refuseNew() {
-      isRefusing = true;
-    },
-    isRefusingNew: () => isRefusing,
+    refuseNew: () => shutdown.abort(),
+    isRefusingNew: () => shutdown.signal.aborted,
   };
 
-  function begin(chat: Chat, { prompt, sentPrompt, requestId, origin, onEvent, onEnd }: NewTurn) {
+  function begin(chat: Chat, { prompt, sentPrompt, images: imageNames, requestId, origin, onEvent, onEnd }: NewTurn) {
     const chatId = chat.id;
-    if (isRefusing) throw new RequestError("urakle is stopping.", chatId);
+    if (shutdown.signal.aborted) throw new RequestError("urakle is stopping.", chatId);
     if (turns.has(chatId)) {
       throw new RequestError("This chat is already running. Stop it or wait for it to finish.", chatId);
     }
@@ -97,6 +102,8 @@ export function createRunningTurns({
     const problem = protectedFolderProblem(chat.workingFolder, protectedFolders);
     if (problem !== undefined) throw new RequestError(problem, chatId);
 
+    const savedImages = requireImages(images, chatId, imageNames);
+
     const turn = startTurn({
       store,
       chat,
@@ -104,6 +111,7 @@ export function createRunningTurns({
       adapter,
       prompt,
       sentPrompt,
+      images: savedImages,
       requestId,
       origin,
       title: chat.title === "" && origin === undefined ? titleOf(prompt) : undefined,
@@ -111,6 +119,7 @@ export function createRunningTurns({
         helper && chat.parent === undefined
           ? (command) => runsOnlyTaskCommands(command, helper.command(chatId))
           : undefined,
+      collectImages: (show) => createTurnImages({ images, files, chat, shutdown: shutdown.signal, show }),
       publish(message) {
         broadcast(message);
         if (message.type === "event") onEvent?.(message.event);

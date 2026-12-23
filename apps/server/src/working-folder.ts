@@ -9,11 +9,13 @@ export function newWorkingFolderProblem(folder: string, protectedFolders: string
 }
 
 export function protectedFolderProblem(folder: string, protectedFolders: string[]): string | undefined {
-  const target = realOrResolved(folder);
-  const isProtected = protectedFolders.some((protectedFolder) => isSameOrInside(target, realOrResolved(protectedFolder)));
-  return isProtected
+  return isInProtectedFolder(realOrResolved(folder), protectedFolders)
     ? `The working folder cannot be ${appName}'s own folder or its app-data folder, or a folder inside them: ${folder}`
     : undefined;
+}
+
+export function isInProtectedFolder(realPath: string, protectedFolders: string[]): boolean {
+  return protectedFolders.some((protectedFolder) => isSameOrInside(realPath, realOrResolved(protectedFolder)));
 }
 
 function isSameOrInside(folder: string, parent: string): boolean {

@@ -64,6 +64,8 @@ const otherWork: Record<string, string> = {
   "a very long task": `${command} run fix '${"x".repeat(300_000)}'`,
 };
 
+taskOnly["images"] = `${command} run fix --image 11111111-1111-4111-8111-111111111111.png --no-wait ${task}`;
+
 const hostile: Record<string, string> = {
   "command before": `${other}; ${command} list`,
   "command after": `${command} run fix ${task}\n${other}`,

@@ -10,6 +10,7 @@ import type { TurnEndBody } from "./turn.ts";
 export type SubTurn = {
   prompt: string;
   sentPrompt: string;
+  images?: string[];
   onEvent(event: ChatEvent): void;
   onEnd(end: TurnEndBody): void;
 };
@@ -28,7 +29,14 @@ export type TaskOptions = {
   waitLimitMs?: number;
 };
 
-export type TaskRequest = { chatId: string; agent: string; task: string; fresh: boolean; continues?: string };
+export type TaskRequest = {
+  chatId: string;
+  agent: string;
+  task: string;
+  fresh: boolean;
+  continues?: string;
+  images?: string[];
+};
 
 export type ResultCarrier = "message" | "automatic-turn";
 
@@ -63,6 +71,7 @@ type Task = {
 const maxRunningTasks = 8;
 const maxTitleLength = 80;
 const maxListedTasks = 30;
+const maxListedMessages = 30;
 
 export function createTasks({
   store,
@@ -86,8 +95,11 @@ export function createTasks({
       const agents = store.listAgents().map(({ name, description }) => `#${name}${description ? `: ${description}` : ""}`);
       const given = store.listTasks(chatId).slice(-maxListedTasks);
       const earlier = given.map(({ taskId, agentName, task }) => `${taskId} #${agentName}: ${titleOf(task)}`);
+      const messages = store.listMessagesWithImages(chatId).slice(-maxListedMessages);
+      const images = messages.map((message) => `${message.images.join(", ")}: sent with "${titleOf(message.prompt)}"`);
       return [
         agents.length > 0 ? agents.join("\n") : "The user has not set up any named agents.",
+        ...(images.length > 0 ? [`Images in this chat, newest last:\n${images.join("\n")}`] : []),
         ...(earlier.length > 0 ? [`Earlier tasks in this chat, newest last:\n${earlier.join("\n")}`] : []),
       ].join("\n\n");
     },
@@ -121,7 +133,7 @@ export function createTasks({
     },
   };
 
-  function run({ chatId, agent: name, task, fresh, continues }: TaskRequest): string {
+  function run({ chatId, agent: name, task, fresh, continues, images: imageNames = [] }: TaskRequest): string {
     const mainChat = requireMainTurn(chatId);
     if (isStopping(chatId)) throw new RequestError(chatStoppedMessage, chatId);
     if (task.trim() === "") throw new RequestError("The task is empty.", chatId);
@@ -131,6 +143,7 @@ export function createTasks({
     if (agent === undefined && earlier === undefined) {
       throw new RequestError(`There is no agent named #${name}. The agents are: ${agentNames()}.`, chatId);
     }
+    const images = requireSentImages(chatId, imageNames);
     const running = runningTasks(chatId);
     if (running.length >= maxRunningTasks) {
       throw new RequestError(`${maxRunningTasks} tasks are already running. Wait for one to end first.`, chatId);
@@ -151,10 +164,11 @@ export function createTasks({
       startSubTurn(subChat, {
         prompt: task,
         sentPrompt: text,
+        images,
         onEvent: reader.read,
         onEnd(end) {
           if (end.reason === "completed") rememberBriefing(subChat.id, briefing);
-          endTask(id, reader.result(end), end);
+          endTask(id, reader.result(end), end, reader.images());
         },
       });
     } catch (error) {
@@ -170,7 +184,8 @@ export function createTasks({
       mayContinueChat: true,
     });
     try {
-      record(chatId, { type: "task-started", taskId: id, agentName: name, subChatId: subChat.id, task });
+      const start = { type: "task-started", taskId: id, agentName: name, subChatId: subChat.id, task } as const;
+      record(chatId, images.length > 0 ? { ...start, images } : start);
     } catch (error) {
       stopTurn(subChat.id);
       throw error;
@@ -188,6 +203,17 @@ export function createTasks({
       );
     }
     return earlier;
+  }
+
+  function requireSentImages(chatId: string, names: string[]): string[] {
+    const sent = new Set(store.listMessagesWithImages(chatId).flatMap(({ images }) => images));
+    const unknown = names.find((name) => !sent.has(name));
+    if (unknown === undefined) return [...new Set(names)];
+    throw new RequestError(
+      `There is no image ${unknown} in this chat. See the images of this chat with: ${command(chatId)} list\n` +
+        "For any other image file, write its full path in the task instead.",
+      chatId,
+    );
   }
 
   function rememberBriefing(subChatId: string, briefing: string) {
@@ -232,12 +258,12 @@ export function createTasks({
     return parts.join("\n\n");
   }
 
-  function endTask(id: string, result: TaskResult, end: TurnEndBody) {
+  function endTask(id: string, result: TaskResult, end: TurnEndBody, images: string[]) {
     const task = tasks.get(id);
     if (task === undefined) return;
     task.result = result;
     try {
-      record(task.chatId, taskEnd(id, end));
+      record(task.chatId, { ...taskEnd(id, end), ...(images.length > 0 && { images }) });
     } catch (error) {
       reportProblem(task.chatId, error);
     }

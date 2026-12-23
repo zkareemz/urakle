@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { AgentEventBody, AgentLimits } from "@urakle/protocol";
+import type { AgentLimits } from "@urakle/protocol";
+import type { AgentOutput } from "./adapter.ts";
 import { createClaudeParser } from "./claude-parser.ts";
 
 const fixtureFolder = join(import.meta.dirname, "../fixtures/claude");
 const firstSession = "00000000-0000-4000-8000-000000000001";
 
-const firstTurnEvents: AgentEventBody[] = [
+const firstTurnEvents: AgentOutput[] = [
   { type: "session", sessionId: firstSession },
   {
     type: "tool-call",
@@ -23,7 +24,7 @@ const firstTurnEvents: AgentEventBody[] = [
   { type: "text", text: "The command ran successfully and printed `hi`.", messageId: "00000000-0000-4000-8000-000000000023" },
 ];
 
-const failedCommandEvents: AgentEventBody[] = [
+const failedCommandEvents: AgentOutput[] = [
   { type: "session", sessionId: "00000000-0000-4000-8000-000000000053" },
   {
     type: "tool-call",
@@ -51,7 +52,7 @@ function fixtureLines(name: string): string[] {
 
 test("usage reports contain only the two limit windows, separate from chat events", () => {
   const updates: AgentLimits[] = [];
-  const parser = createClaudeParser((limits) => updates.push(limits));
+  const parser = createClaudeParser({ onLimits: (limits) => updates.push(limits) });
   const events = fixtureLines("first-turn.jsonl").flatMap((line) => parser.push(line));
   assert.deepEqual(events, firstTurnEvents);
   assert.ok(updates.length > 0);
@@ -63,7 +64,7 @@ test("usage reports contain only the two limit windows, separate from chat event
 
 test("invalid limits are ignored without losing a valid window or treating zero as missing", () => {
   const updates: AgentLimits[] = [];
-  const parser = createClaudeParser((limits) => updates.push(limits));
+  const parser = createClaudeParser({ onLimits: (limits) => updates.push(limits) });
   function report(unifiedWindows: unknown) {
     parser.push(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows } }));
   }
@@ -83,12 +84,12 @@ function pushAndFlush(lines: string[]) {
   return { pushed, flushed: parser.flush?.() ?? [] };
 }
 
-function parse(lines: string[]): AgentEventBody[] {
+function parse(lines: string[]): AgentOutput[] {
   const { pushed, flushed } = pushAndFlush(lines);
   return [...pushed, ...flushed];
 }
 
-function parseMessages(...messages: unknown[]): AgentEventBody[] {
+function parseMessages(...messages: unknown[]): AgentOutput[] {
   return parse(messages.map((message) => JSON.stringify(message)));
 }
 
@@ -158,6 +159,32 @@ test("fixture: a resumed turn reports its session again", () => {
   ]);
 });
 
+test("a skill run with an image gives its reply like any other turn", () => {
+  const pieces = ["SKIL", "LRAN. The image sh", "ows a solid red circle on", " a white background."];
+  assert.deepEqual(parse(fixtureLines("image.jsonl")), [
+    { type: "session", sessionId: "00000000-0000-4000-8000-000000000160" },
+    ...pieces.map((text) => ({ type: "text-delta", text })),
+    { type: "text", text: pieces.join(""), messageId: "00000000-0000-4000-8000-000000000177" },
+  ]);
+});
+
+test("fixture: images that tools return follow the results they came with", () => {
+  const events = parse(fixtureLines("tool-images.jsonl"));
+  const images = events.flatMap((event, index) => (event.type === "image" ? [{ event, previous: events[index - 1] }] : []));
+  assert.deepEqual(images.map(({ event }) => event.callId), ["toolu_0006", "toolu_0008"]);
+  for (const { event, previous } of images) {
+    assert.ok("base64" in event && Buffer.from(event.base64, "base64").toString("latin1").startsWith("\x89PNG"));
+    assert.ok(previous?.type === "tool-result" && previous.callId === event.callId && previous.output.includes("[image]"));
+  }
+  assert.match(events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join(""), /`drawing\.svg`/);
+});
+
+test("image blocks without usable data are left out", () => {
+  const content = [{ type: "image" }, { type: "image", source: { type: "url", url: "https://example.com/a.png" } }, { type: "image", source: { data: "" } }, { type: "image", source: null, data: 7 }];
+  const message = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "call", content }] } };
+  assert.deepEqual(parseMessages(message).map(({ type }) => type), ["tool-result"]);
+});
+
 test("fixture: a prompt that starts with a dash gets a normal reply", () => {
   assert.deepEqual(parse(fixtureLines("dash-prompt.jsonl")), [
     { type: "session", sessionId: "00000000-0000-4000-8000-000000000041" },
@@ -222,9 +249,9 @@ test("fixture: a sub-agent's tool calls are shown between its start and its repo
 
 test("two parsers fed in turns do not affect each other", () => {
   const runs = [
-    { parser: createClaudeParser(), lines: fixtureLines("first-turn.jsonl"), events: [] as AgentEventBody[] },
-    { parser: createClaudeParser(), lines: fixtureLines("failed-command.jsonl"), events: [] as AgentEventBody[] },
-    { parser: createClaudeParser(), lines: fixtureLines("first-turn.jsonl"), events: [] as AgentEventBody[] },
+    { parser: createClaudeParser(), lines: fixtureLines("first-turn.jsonl"), events: [] as AgentOutput[] },
+    { parser: createClaudeParser(), lines: fixtureLines("failed-command.jsonl"), events: [] as AgentOutput[] },
+    { parser: createClaudeParser(), lines: fixtureLines("first-turn.jsonl"), events: [] as AgentOutput[] },
   ];
   const longest = Math.max(...runs.map(({ lines }) => lines.length));
   for (let index = 0; index < longest; index++) {
@@ -673,7 +700,8 @@ for (const [name, content, output] of toolOutputs) {
   test(`not captured: a tool result with ${name} becomes text`, () => {
     const contentField = content === undefined ? "" : `,"content":${content}`;
     const line = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"one"${contentField}}]}}`;
-    assert.deepEqual(parse([line]), [{ type: "tool-result", callId: "one", output, isError: false }]);
+    const events = parse([line]).filter(({ type }) => type !== "image");
+    assert.deepEqual(events, [{ type: "tool-result", callId: "one", output, isError: false }]);
   });
 }
 

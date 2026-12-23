@@ -29,7 +29,24 @@ As long as this is open:
 - An output line over 32 million characters is left out; the chat shows an error in its place.
 - Chat messages can reach agy commands that may change the user's agy setup, such as `/config`.
 
+- For Codex, the file paths of pasted images are in the process list. Codex cannot take a path with a comma, so if the path of the app-data folder has one, a message with an image fails and the chat says why.
+- If the chosen model cannot read images, the chat shows whatever the agent answers. urakle does not check it first.
+- An image that was pasted but not sent is removed at a start of urakle once it is a day old. A message that still has it is then refused until you remove the image.
+
+## Images from agents
+- An image that the agent only saves, without naming its file in the reply, is not shown, unless Codex generated it or a tool returned it. A file that is only named, not embedded, also needs to be made or changed during the turn.
+- Codex does not say where it saves generated images. urakle shows the new files in the session's folder under `generated_images` in the Codex folder, so if a Codex version saves them elsewhere, they are not shown.
+- Codex does not say which image it opens with its own viewer (`view_image`), so that one is not shown. Images from its MCP tools are.
+- Images that agy gets from MCP servers or its browser were not tried: agy takes MCP servers only from the user's own setup.
+- Looking for image files is a best guess. It checks at most 10 names per text, 50 tool images per turn and 10 new files of a folder at a time, and does not know a folder the agent changed to in its shell. Paths on the network (`\\server\share`) are never read.
+- urakle waits at most 3 seconds at the end of a turn for images to be saved. Slower ones, as from a network drive, are missing.
+- Every image shown takes disk space until its chat is deleted, up to 20 MB each. There is no overall limit.
+- An SVG file without `xmlns` appears as "Image unavailable", because browsers do not show it as an image.
+- Images on the web, video and PDF files are not shown.
+
 ## Named agents
+- The main agent decides which images a named agent gets. If it gives none, the named agent sees only the text of the task; the task's line then shows no images.
+- An image that a named agent makes reaches another agent only as the path of its file, which the main agent has to write in the task. The other agent opens the file itself.
 - After a restart, running tasks are marked as failed and results that were not collected are not sent. They stay readable in the sub-chat.
 - A result is cut after 20,000 characters, or earlier if several results are sent together.
 - If a CLI cuts or changes the output of the task helper, the same result can be sent twice.
@@ -55,5 +72,7 @@ As long as this is open:
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey, the message box, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
-- Prompts over stdin with real CLIs on Linux and Windows. They were tried on macOS only.
+- The web app is tested in Chromium only, and only its main journey, the message box, images from agents, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- Prompts over stdin and pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
+- Pasting images in browsers other than Chromium.
+- Images from real agents on Linux and Windows, and the paths of image files that agents name on Windows.

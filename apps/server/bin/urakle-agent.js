@@ -4,6 +4,7 @@ import { Agent, request } from "node:http";
 const usage = `Usage: urakle-agent.js --server <url> --chat <id> <command>
   list                             list the named agents and the earlier tasks of the chat
   run <name> [options] [task]      give an agent a task; without [task] it is read from standard input
+      --image <name>               give it this image of the chat; repeat it for more images
       --continue <taskId>          continue the work of that earlier task, with its memory
       --new                        start without memory of earlier tasks
       --no-wait                    do not wait for the result
@@ -23,22 +24,28 @@ async function readCommand(args) {
   if (action === "wait" && rest.length > 0) return { server, body: { chatId, action, taskIds: rest } };
   if (action !== "run" || !rest[0]) throw new Error(usage);
   const [name, ...words] = rest;
-  const { fresh, continues, wait } = readOptions(words);
+  const options = readOptions(words);
   const task = words.length > 0 ? words.join(" ") : await readStandardInput();
   const agent = name.replace(/^#/, "");
-  return { server, body: { chatId, action, agent, task, fresh, continues, wait } };
+  return { server, body: { chatId, action, agent, task, ...options } };
 }
 
 function readOptions(words) {
-  const options = { fresh: false, continues: undefined, wait: true };
-  while (words[0] === "--new" || words[0] === "--no-wait" || words[0] === "--continue") {
+  const options = { fresh: false, continues: undefined, images: [], wait: true };
+  while (["--new", "--no-wait", "--continue", "--image"].includes(words[0])) {
     const option = words.shift();
     if (option === "--new") options.fresh = true;
     if (option === "--no-wait") options.wait = false;
-    if (option === "--continue") options.continues = words.shift();
-    if (option === "--continue" && !options.continues) throw new Error(usage);
+    if (option === "--continue") options.continues = requiredValue(words);
+    if (option === "--image") options.images.push(requiredValue(words));
   }
   return options;
+}
+
+function requiredValue(words) {
+  const value = words.shift();
+  if (!value) throw new Error(usage);
+  return value;
 }
 
 async function readStandardInput() {

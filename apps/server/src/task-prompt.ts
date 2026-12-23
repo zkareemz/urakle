@@ -5,6 +5,7 @@ export type TaskPrompt = { text: string; briefing: string };
 
 const replyAdvice =
   "Another agent gave you this task. It receives only your last message, so put everything it needs to know in there. " +
+  "If you made image files, name their full paths. " +
   "If you cannot go on without an answer, ask your question as your last message. The answer comes as your next task.";
 
 export function taskPrompt(

@@ -52,6 +52,34 @@ test("consecutive tool calls and results form one block, broken by any other eve
   );
 });
 
+test("images of a tool stay with it, also when other tools ran in between, and other images are part of the reply", () => {
+  const other = { ...call, callId: "b" } as StoredEventBody;
+  const toolImages: StoredEventBody = { type: "images", images: ["shot.png"], callId: "a" };
+  const replyImages: StoredEventBody = { type: "images", images: ["chart.png"] };
+  const reply = read(user, call, result, other, toolImages, toolImages, replyImages)[0]?.reply;
+  assert.deepEqual(reply?.map(({ event, images }) => [event.seq, images]), [
+    [2, ["shot.png"]],
+    [7, ["chart.png"]],
+    [4, undefined],
+  ]);
+  assert.deepEqual(read(user, { ...toolImages, callId: "unknown" })[0]?.reply, []);
+});
+
+test("images are placed below the text that names them, also when they were saved later, and are joined", () => {
+  const text = (text: string, messageId?: string): StoredEventBody => ({ type: "text", text, messageId });
+  const images = (name: string, afterSeq: number): StoredEventBody => ({ type: "images", images: [name], afterSeq });
+  const shown = (...events: StoredEventBody[]) =>
+    read(user, ...events)[0]?.reply.map(({ event, images }) => (event.type === "images" ? images : event.seq));
+  assert.deepEqual(shown(text("a.png b.png"), call, result, text("Next"), images("a.png", 2), images("b.png", 2), images("c.png", 5)),
+    [2, ["a.png", "b.png"], 3, 5, ["c.png"]]);
+  assert.deepEqual(shown(text("a.png"), call, images("a.png", 2), result), [2, ["a.png"], 3]);
+  assert.deepEqual(shown(images("a.png", 1), text("Done")), [["a.png"], 3]);
+  assert.deepEqual(
+    shown(text("a.png", "old"), images("a.png", 2), { type: "text-replaced", messageIds: ["old"] }, text("a.png", "new"), images("a.png", 5)),
+    [5, ["a.png"]],
+  );
+});
+
 const task: StoredEventBody = { type: "task-started", taskId: "t", agentName: "review", subChatId: "s", task: "Check" };
 
 test("a task folds its end into its line, also when it ends after the turn or in a later one", () => {

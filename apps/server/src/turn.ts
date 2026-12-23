@@ -1,17 +1,19 @@
-import type { AgentAdapter, AgentParser } from "@urakle/adapters";
+import type { AgentAdapter, AgentOutput, AgentParser } from "@urakle/adapters";
 import type {
-  AgentEventBody,
   AgentLimits,
   Chat,
   Profile,
   PromptOrigin,
   ServerMessage,
+  StoredEvent,
   StoredEventBody,
 } from "@urakle/protocol";
 import { run, type RunExit, type RunHandle } from "@urakle/runner";
 import type { SavedChange, Store } from "@urakle/store";
+import type { SavedImage } from "./images.ts";
 import { maskSecrets } from "./mask-secrets.ts";
 import { reportsRefusal } from "./task-command.ts";
+import type { TurnImages, TurnImagesOptions } from "./turn-images.ts";
 
 type ToolCallBody = Extract<StoredEventBody, { type: "tool-call" }>;
 
@@ -33,10 +35,12 @@ export type TurnOptions = {
   adapter: AgentAdapter;
   prompt: string;
   sentPrompt?: string;
+  images?: SavedImage[];
   requestId?: string;
   origin?: PromptOrigin;
   title?: string;
   isTaskCommand?(command: string): boolean;
+  collectImages(show: TurnImagesOptions["show"]): TurnImages;
   publish(message: ServerMessage): void;
   onLimits(limits: AgentLimits): void;
   onEnd(end: TurnEndBody): void;
@@ -56,10 +60,12 @@ export function startTurn({
   adapter,
   prompt,
   sentPrompt = prompt,
+  images = [],
   requestId,
   origin,
   title,
   isTaskCommand,
+  collectImages,
   publish,
   onLimits,
   onEnd,
@@ -78,15 +84,25 @@ export function startTurn({
   let unsavedEnd: TurnEndBody | undefined;
   let isStopping = false;
   const taskCallIds = new Set<string>();
+  const agentImages = collectImages((names, place) => guard(() => void record({ type: "images", images: names, ...place })));
 
   const { model, effort } = chat;
-  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort, origin }, title));
+  const imageNames = images.length > 0 ? images.map(({ name }) => name) : undefined;
+  const userEvent = { type: "user", prompt, images: imageNames, requestId, model, effort, origin } as const;
+  publishSaved(store.beginTurn(chatId, userEvent, title));
   try {
-    const { input, ...command } = adapter.buildCommand({ profile, prompt: sentPrompt, sessionId, model, effort });
+    const { input, ...command } = adapter.buildCommand({
+      profile,
+      prompt: sentPrompt,
+      images,
+      sessionId,
+      model,
+      effort,
+    });
     agentEnv = command.env;
-    parser = adapter.createParser(onLimits);
+    parser = adapter.createParser({ env: agentEnv, onLimits });
     handle = runCommand({ ...command, cwd: chat.workingFolder, pipeStdin: true });
-    handle.onLine((line) => guard(() => parser?.push(line).forEach(handleReportedEvent)));
+    handle.onLine((line) => guard(() => parser?.push(line).forEach(handleReportedOutput)));
     handle.onSkippedLine(() => guard(() => record({ type: "error", message: skippedLineMessage })));
     handle.onExit(finish);
     handle.writeInput(input);
@@ -111,7 +127,11 @@ export function startTurn({
   }
 
   function finish(exit: RunExit) {
-    guard(() => parser?.flush?.({ stoppedByUser: exit.stoppedByUser }).forEach(handleEvent));
+    guard(() => parser?.flush?.({ stoppedByUser: exit.stoppedByUser }).forEach(handleOutput));
+    agentImages.whenSaved(() => finishSaved(exit));
+  }
+
+  function finishSaved(exit: RunExit) {
     guard(() => forgetLostSession(exit));
     const { stoppedByUser, spawnError } = exit;
     if (stoppedByUser && spawnError !== null) attempt(() => record({ type: "error", message: spawnError }));
@@ -142,13 +162,14 @@ export function startTurn({
     }
   }
 
-  function handleReportedEvent(body: AgentEventBody) {
-    endedWithReportedError = body.type === "error";
-    if (body.type === "error") reportedErrors.push(body.message);
-    handleEvent(body);
+  function handleReportedOutput(output: AgentOutput) {
+    endedWithReportedError = output.type === "error";
+    if (output.type === "error") reportedErrors.push(output.message);
+    handleOutput(output);
   }
 
-  function handleEvent(body: AgentEventBody) {
+  function handleOutput(body: AgentOutput) {
+    if (body.type === "image") return agentImages.add(body, { afterSeq: lastSeq });
     if (body.type === "text-delta" || body.type === "status") {
       publish({ type: "event", event: { ...body, chatId, seq: lastSeq, timestamp: Date.now() } });
       return;
@@ -158,7 +179,9 @@ export function startTurn({
       sessionId = body.sessionId;
       return;
     }
-    record(marked(body));
+    const { seq } = record(marked(body));
+    if (body.type === "text") agentImages.addMentioned(body.text, { afterSeq: seq, messageId: body.messageId });
+    if (body.type === "text-replaced") agentImages.withdraw(body.messageIds);
   }
 
   function marked(body: StoredEventBody): StoredEventBody {
@@ -181,10 +204,12 @@ export function startTurn({
     }
   }
 
-  function record(body: StoredEventBody) {
+  function record(body: StoredEventBody): StoredEvent {
+    if (body.type === "task-ended") agentImages.markShown(body.images ?? []);
     const event = store.appendEvent(chatId, body);
     lastSeq = event.seq;
     publish({ type: "event", event });
+    return event;
   }
 
   function publishSaved({ event, chat }: SavedChange) {

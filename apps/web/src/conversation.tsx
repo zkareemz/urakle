@@ -4,6 +4,8 @@ import type { Chat } from "@urakle/protocol";
 import { profileOf, type AppState } from "./chat-state.ts";
 import { ErrorBoundary, UnshownPart } from "./error-boundary.tsx";
 import { AgentText, EventItem, ToolList } from "./event-item.tsx";
+import { ImageStrip } from "./image-strip.tsx";
+import { attachedImages } from "./outgoing-message.ts";
 import { TaskLine } from "./task-line.tsx";
 import { replyBlocks, transcript, type ReplyItem, type UserMessage } from "./transcript.ts";
 import { RunningDot } from "./ui.tsx";
@@ -25,6 +27,7 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
   const history = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const lastScrollTop = useRef(0);
   const openSubChat = useRef(onOpenSubChat);
   const latestPrompt = turns.at(-1)?.user?.seq;
   const submission = state.submissions[chat.id];
@@ -90,7 +93,9 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
       className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       onScroll={({ currentTarget }) => {
         const { scrollHeight, scrollTop, clientHeight } = currentTarget;
-        following.current = scrollHeight - scrollTop - clientHeight < 32;
+        const isAtEnd = scrollHeight - scrollTop - clientHeight < 32;
+        if (isAtEnd || scrollTop < lastScrollTop.current) following.current = isAtEnd;
+        lastScrollTop.current = scrollTop;
       }}
     >
       <div aria-hidden className="pointer-events-none sticky top-0 z-10 -mb-6 h-6 bg-linear-to-b from-surface to-transparent" />
@@ -121,7 +126,7 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
                     >
                       {block.kind === "tools"
                         ? <ToolList items={block.items} running={active && position === blocks.length - 1} renderTask={renderTask} />
-                        : <EventItem event={block.item.event} result={block.item.result} />}
+                        : <EventItem {...block.item} />}
                     </ErrorBoundary>
                   ))}
                   {active && liveText !== undefined && <AgentText text={liveText} streaming />}
@@ -165,6 +170,7 @@ function Prompt({ message }: { message: UserMessage }) {
       {isFromMainAgent
         ? <span className="mb-1 block text-xs text-faint">Main agent</span>
         : <span className="sr-only">You: </span>}
+      <ImageStrip images={attachedImages(message.images)} className="mt-1 mb-2" />
       {message.prompt}
     </div>
   );

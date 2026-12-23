@@ -15,6 +15,7 @@ import {
 import { ChatView } from "./chat-view.tsx";
 import { DeleteChat } from "./delete-chat.tsx";
 import { NewChatForm } from "./new-chat-form.tsx";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 import { folderName } from "./recent-folders.ts";
 import { newChatDraft } from "./saved-drafts.ts";
 import { SettingsView } from "./settings-view.tsx";
@@ -28,14 +29,14 @@ type AppViewProps = {
   dispatch(action: Action): void;
   send(message: ClientMessage): boolean;
   initialFormOpen?: boolean;
-  initialDraft?: string;
+  initialDraft?: OutgoingMessage;
   initialSettingsOpen?: boolean;
   drafts?: SavedDrafts;
 };
 
 type SavedDrafts = {
-  load(chatId: string): string | undefined;
-  save(chatId: string, prompt: string): void;
+  load(chatId: string): OutgoingMessage | undefined;
+  save(chatId: string, message: OutgoingMessage): void;
 };
 
 const wideScreen = window.matchMedia("(min-width: 48rem)");
@@ -232,13 +233,13 @@ export function AppView({
               connected={connected}
               autoFocus={wideScreen.matches && !settingsOpen}
               initialDraft={initialDraft ?? drafts?.load(newChatDraft)}
-              onDraftChange={(prompt) => drafts?.save(newChatDraft, prompt)}
+              onDraftChange={(message) => drafts?.save(newChatDraft, message)}
               onPick={state.folderPicker ? (requestId) => send({ type: "pick-folder", requestId }) : undefined}
               onDiscardMessage={() => dispatch({ type: "discard-first-message" })}
-              onCreate={(profileId, workingFolder, selection, prompt) => {
+              onCreate={(profileId, workingFolder, selection, message) => {
                 const requestId = crypto.randomUUID();
                 const sent = send({ type: "create-chat", requestId, profileId, workingFolder, ...selection });
-                if (sent) dispatch({ type: "create-chat-sent", requestId, prompt });
+                if (sent) dispatch({ type: "create-chat-sent", requestId, ...message });
                 return sent;
               }}
             />
@@ -249,13 +250,13 @@ export function AppView({
             <ChatView
               key={chat.id}
               initialDraft={initialDraft ?? drafts?.load(chat.id)}
-              onDraftChange={(prompt) => drafts?.save(chat.id, prompt)}
+              onDraftChange={(message) => drafts?.save(chat.id, message)}
               chat={chat}
               state={state}
-              onSend={(prompt) => {
+              onSend={(message) => {
                 const requestId = state.submissions[chat.id]?.requestId ?? crypto.randomUUID();
-                const sent = send({ type: "send", requestId, chatId: chat.id, prompt });
-                if (sent) dispatch({ type: "prompt-sent", chatId: chat.id, requestId, prompt });
+                const sent = send({ type: "send", requestId, chatId: chat.id, ...message });
+                if (sent) dispatch({ type: "prompt-sent", chatId: chat.id, requestId, ...message });
                 return sent;
               }}
               onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId: chat.id })}

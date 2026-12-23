@@ -10,7 +10,8 @@ const cutNotice = "\n\n[The result was cut here because it is too long. The user
 const separator = "\n\n";
 
 export function createResultReader() {
-  let texts: { text: string; messageId?: string }[] = [];
+  let texts: { text: string; messageId?: string; seq: number }[] = [];
+  let madeImages: { images: string[]; afterSeq?: number }[] = [];
   let errors: string[] = [];
 
   return {
@@ -20,10 +21,16 @@ export function createResultReader() {
         errors = [];
       }
       if (event.type === "text-replaced") {
-        texts = texts.filter(({ messageId }) => messageId === undefined || !event.messageIds.includes(messageId));
+        const isReplaced = ({ messageId }: { messageId?: string }) =>
+          messageId !== undefined && event.messageIds.includes(messageId);
+        const replacedSeqs = texts.filter(isReplaced).map(({ seq }) => seq);
+        texts = texts.filter((text) => !isReplaced(text));
+        madeImages = madeImages.filter(({ afterSeq }) => afterSeq === undefined || !replacedSeqs.includes(afterSeq));
       }
+      if (event.type === "images" && event.callId === undefined) madeImages.push(event);
       if (event.type === "error") errors.push(event.message);
     },
+    images: (): string[] => [...new Set(madeImages.flatMap(({ images }) => images))],
     result(end: TurnEndBody): TaskResult {
       const failure = end.reason === "failed" ? end.errorText : "";
       const problems = [...errors, failure].filter((text) => text !== "").map((text) => `Error: ${text}`);

@@ -6,7 +6,9 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Agent**: An AI coding assistant that urakle drives, e.g. Claude Code, Codex, agy. urakle never calls a model directly; it runs the agent's CLI.
 
-**Agent event**: One thing an agent did during a turn: text, a tool call, a tool result, an error. `AgentEventBody` is the version without chat info (what adapters produce); `ChatEventBody` also covers the events the server makes (`user`, `turn-end`); `ChatEvent` adds `chatId`, `seq` and `timestamp` (what is sent to the browser live). `StoredEvent` is a `ChatEvent` without the live-only kinds, `text-delta` and `status` (what is saved and sent as history). The store gives each stored event the next `seq` in its chat.
+**Agent event**: One thing an agent did during a turn: text, a tool call, a tool result, an error. `AgentEventBody` is the version without chat info (what adapters produce); `ChatEventBody` also covers the events the server makes (`user`, `images`, `turn-end`); `ChatEvent` adds `chatId`, `seq` and `timestamp` (what is sent to the browser live). `StoredEvent` is a `ChatEvent` without the live-only kinds, `text-delta` and `status` (what is saved and sent as history). The store gives each stored event the next `seq` in its chat.
+
+**Agent image**: An image that an agent made or saw, shown in the chat. A parser reports it as data, as a path or as the folder the CLI saves new images in; the server also looks for image files that a reply names. The server keeps a copy in the `images` folder of the app-data folder, under a name made from the main chat's id and the content, and stores an `images` event with the names. With a `callId` the image belongs to that tool call, otherwise to the reply, below the event whose `seq` is in `afterSeq`. Images from a named agent's replies also go with its `task-ended` event. Not the same as a pasted image.
 
 **Agent kind**: A string id for an agent type, e.g. `claude`, `codex`, `agy`. Open set: adding an agent adds a kind.
 
@@ -47,6 +49,8 @@ Terms used in urakle's code and docs, alphabetical.
 **Named agent**: A profile, model and effort level saved under a name in Settings, with an optional description and optional instructions. `#name` in a message mentions it. The main agent gives it tasks when a message, a skill or another text it follows asks for it. Not the same as a sub-agent, which an agent CLI starts by itself.
 
 **Parser**: A per-turn object from `adapter.createParser()` that turns output lines into agent events. One per turn, so concurrent chats never share state.
+
+**Pasted image**: An image from the clipboard that is sent with a message. The page uploads it when it is pasted; the server saves it under a new name in the `images` folder of the app-data folder. Messages, drafts and stored events carry only that name. Each adapter decides how its agent gets the file. The main agent can give it to a named agent by that name.
 
 **Process group**: A set of processes that can be signalled together. The agent starts in one of its own; a process it starts can move to another.
 

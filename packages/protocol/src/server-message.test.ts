@@ -195,3 +195,19 @@ test("queued messages of a chat are validated", () => {
     assert.equal(parse({ ...message, chat: { ...chat, queue: [invalid] } }), "incompatible");
   }
 });
+
+test("images of a sent or queued message are lists of names", () => {
+  const sent = (images: unknown) => ({ type: "event", event: event({ type: "user", prompt: "look", images }) });
+  const queued = (images: unknown) => ({ type: "chat", chat: { ...chat, queue: [{ requestId: "r", prompt: "look", images }] } });
+  for (const message of [sent, queued]) {
+    assert.deepEqual(parse(message(["one.png"])), message(["one.png"]));
+    for (const images of [null, "one.png", [1]]) assert.equal(parse(message(images)), "incompatible", JSON.stringify(images));
+  }
+});
+
+test("a task may carry images", () => {
+  const started = (images: unknown) =>
+    ({ type: "event", event: event({ type: "task-started", taskId: "t", agentName: "a", subChatId: "s", task: "Check", images }) });
+  assert.deepEqual(parse(started(["one.png"])), started(["one.png"]));
+  assert.equal(parse(started("one.png")), "incompatible");
+});

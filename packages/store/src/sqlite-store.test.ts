@@ -810,3 +810,32 @@ test("pages flag damaged events and skip unknown kinds without stopping early", 
   assert.deepEqual(pages.flatMap(({ events }) => events), listEvents(store, chat.id));
   assert.deepEqual(pages[2]?.events[0], unreadable(chat.id, 5));
 });
+
+test("images are kept with sent and queued messages and listed per chat or for all, without damaged events", () => {
+  const store = open();
+  const [first, second] = [store.createChat(newChat).id, store.createChat(newChat).id];
+  store.beginTurn(first, { type: "user", prompt: "look", images: ["a.png", "b.png"], requestId: "one" });
+  store.queueMessage(first, { requestId: "two", prompt: "and this", images: ["c.png"] });
+  store.beginTurn(second, { type: "user", prompt: "look", images: ["d.png"] });
+  store.appendEvent(second, { type: "user", prompt: "no images" });
+  close(store);
+  const db = new DatabaseSync(dbPath);
+  const insert = db.prepare("INSERT INTO events VALUES (?, ?, 0, 'user', ?)");
+  insert.run(second, 98, "not json");
+  insert.run(second, 99, '{"type":"user","prompt":"x","images":"d.png"}');
+  db.close();
+
+  const next = open();
+  assert.deepEqual(next.getChat(first)?.queue, [{ requestId: "two", prompt: "and this", images: ["c.png"], held: true }]);
+  assert.deepEqual(listEvents(next, first)[0], { ...listEvents(next, first)[0], images: ["a.png", "b.png"] });
+  assert.deepEqual(next.listImages(first).sort(), ["a.png", "b.png", "c.png"]);
+  assert.deepEqual(next.listImages(second), ["d.png"]);
+  assert.deepEqual(next.listImages().sort(), ["a.png", "b.png", "c.png", "d.png"]);
+  next.appendEvent(first, { type: "images", images: ["made.svg"] });
+  next.appendEvent(first, { type: "images", images: ["tool.png"], callId: "call" });
+  assert.deepEqual(next.listImages(first).sort(), ["a.png", "b.png", "c.png", "made.svg", "tool.png"]);
+  assert.deepEqual(next.listMessagesWithImages(first), [{ prompt: "look", images: ["a.png", "b.png"] }]);
+  assert.deepEqual(next.listMessagesWithImages(second), [{ prompt: "look", images: ["d.png"] }]);
+  next.deleteChat(first);
+  assert.deepEqual(next.listImages(), ["d.png"]);
+});

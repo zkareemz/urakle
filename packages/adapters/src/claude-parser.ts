@@ -1,10 +1,10 @@
 import type { AgentEventBody, AgentLimits, UsageWindow } from "@urakle/protocol";
-import type { AgentParser } from "./adapter.ts";
+import type { AgentOutput, AgentParser, ParserOptions } from "./adapter.ts";
 import { claudeRetryMessage } from "./claude-retry.ts";
 import { isJsonObject, isNonEmptyString, parseJsonObject, type JsonObject } from "./json.ts";
 import { createLineParser } from "./line-parser.ts";
 import { isUsableSessionId } from "./session-id.ts";
-import { toolOutputText } from "./tool-output.ts";
+import { toolImages, toolOutputText } from "./tool-output.ts";
 
 const blockTypesNotShown = new Set<unknown>(["thinking", "redacted_thinking"]);
 
@@ -27,7 +27,7 @@ function readLimits(info: unknown): AgentLimits | undefined {
   return limits;
 }
 
-export function createClaudeParser(onLimits?: (limits: AgentLimits) => void): AgentParser {
+export function createClaudeParser({ onLimits }: ParserOptions = {}): AgentParser {
   const sentTexts = new Map<string, string | undefined>();
   let sentSessionId: string | undefined;
   let errorsAwaitingResult: string[] = [];
@@ -136,7 +136,7 @@ export function createClaudeParser(onLimits?: (limits: AgentLimits) => void): Ag
   }
 }
 
-function isVisible({ type }: AgentEventBody): boolean {
+function isVisible({ type }: AgentOutput): boolean {
   return type === "text" || type === "tool-call" || type === "tool-result" || type === "error";
 }
 
@@ -185,10 +185,11 @@ function readToolCall({ id: callId, name, input }: JsonObject): AgentEventBody[]
   return [{ type: "tool-call", callId, name, input: input ?? {} }];
 }
 
-function readToolResult(block: JsonObject): AgentEventBody[] {
+function readToolResult(block: JsonObject): AgentOutput[] {
   const { type, tool_use_id: callId, content, is_error: isError } = block;
   if (type !== "tool_result" || !isNonEmptyString(callId)) return [];
-  return [{ type: "tool-result", callId, output: toolOutputText(content), isError: isError === true }];
+  const result = { type: "tool-result", callId, output: toolOutputText(content), isError: isError === true } as const;
+  return [result, ...toolImages(callId, content)];
 }
 
 function isFailedResult(message: JsonObject): boolean {

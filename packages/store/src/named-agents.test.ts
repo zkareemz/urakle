@@ -133,6 +133,15 @@ test("a database from before queued messages keeps its agents, sub-chats and tas
   assert.equal(store.getChat("main")?.queue, undefined);
 });
 
+test("a database from before images keeps its queued messages, held as after any restart", () => {
+  createDatabase(4, `
+    INSERT INTO chats VALUES ('main', '', 'p', '/work', 's1', 'idle', 1, NULL, NULL, NULL, NULL, NULL);
+    INSERT INTO queued_messages (chat_id, request_id, prompt, held) VALUES ('main', 'one', 'Hi', 0);
+  `);
+  assert.deepEqual(store.getChat("main")?.queue, [{ requestId: "one", prompt: "Hi", held: true }]);
+  assert.deepEqual(store.listImages(), []);
+});
+
 test("tasks are listed per chat, oldest first, without damaged ones", () => {
   const [first, second] = [1, 2].map(() => store.createChat({ profileId: "p", workingFolder: folder }).id) as [string, string];
   const task = (taskId: string) => ({ type: "task-started", taskId, agentName: "review", subChatId: "s", task: "Check" }) as const;

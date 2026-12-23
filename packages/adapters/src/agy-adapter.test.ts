@@ -31,6 +31,15 @@ test("every prompt is passed on unchanged and never as an argument", () => {
   }
 });
 
+test("images are named by their paths after the prompt", () => {
+  const images = ["/images/a.png", "/images/b.jpg"].map((path) => ({ path, mediaType: "image/png" }));
+  const input = "look\n\nImages attached to this message, as files. Open them to see them:\n/images/a.png\n/images/b.jpg";
+  const first = agyAdapter.buildCommand({ profile, prompt: "look", images });
+  const followUp = agyAdapter.buildCommand({ profile, prompt: "look", images, sessionId });
+  assert.deepEqual([first.args, first.input], [fixedArgs, input]);
+  assert.deepEqual([followUp.args, followUp.input], [followUpArgs, input]);
+});
+
 test("a session id that could be read as an option, or is empty, is refused", () => {
   for (const invalidId of ["--continue", "-c", ""]) {
     assert.throws(() => agyAdapter.buildCommand({ profile, prompt: "hi", sessionId: invalidId }), {

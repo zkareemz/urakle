@@ -1,13 +1,13 @@
 import type { AgentSkill, Chat, ChatEvent, FolderEntry, NamedAgent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { OutgoingMessage } from "./outgoing-message.ts";
 import { folderName } from "./recent-folders.ts";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
 export type Notice = { message: string; chatId?: string };
 
-export type Submission = {
+export type Submission = OutgoingMessage & {
   requestId: string;
-  prompt: string;
   status: "ready" | "sending" | "unconfirmed" | "not-sent";
 };
 
@@ -53,9 +53,9 @@ export type Action =
   | { type: "select-chat"; chatId: string | undefined }
   | { type: "open-sub-chat"; chatId: string | undefined }
   | { type: "agent-sent"; requestId: string }
-  | { type: "create-chat-sent"; requestId: string; prompt: string }
+  | ({ type: "create-chat-sent"; requestId: string } & OutgoingMessage)
   | { type: "discard-first-message" }
-  | { type: "prompt-sent"; chatId: string; requestId: string; prompt: string }
+  | ({ type: "prompt-sent"; chatId: string; requestId: string } & OutgoingMessage)
   | { type: "discard-submission"; chatId: string }
   | { type: "dismiss-notice" };
 
@@ -112,17 +112,11 @@ export function reduce(state: AppState, action: Action): AppState {
     case "agent-sent":
       return { ...state, agentRequest: { requestId: action.requestId, status: "saving" }, notice: undefined };
     case "create-chat-sent":
-      return {
-        ...state,
-        firstMessage: { requestId: action.requestId, prompt: action.prompt, status: "sending" },
-        notice: undefined,
-      };
+      return { ...state, firstMessage: sending(action), notice: undefined };
     case "discard-first-message":
       return { ...state, firstMessage: undefined };
-    case "prompt-sent": {
-      const { chatId, requestId, prompt } = action;
-      return withSubmission(state, chatId, { requestId, prompt, status: "sending" });
-    }
+    case "prompt-sent":
+      return withSubmission(state, action.chatId, sending(action));
     case "discard-submission":
       return { ...state, submissions: without(state.submissions, action.chatId) };
     case "dismiss-notice":
@@ -262,6 +256,10 @@ function withSubmission(state: AppState, chatId: string, submission: Submission)
   return { ...state, submissions: { ...state.submissions, [chatId]: submission } };
 }
 
+function sending({ requestId, prompt, images }: { requestId: string } & OutgoingMessage): Submission {
+  return { requestId, prompt, ...(images && { images }), status: "sending" };
+}
+
 function notSent(submission: Submission | undefined): Submission | undefined {
   return submission && { ...submission, status: "not-sent" };
 }
@@ -357,8 +355,11 @@ function without<Value>(record: Record<string, Value>, key: string): Record<stri
 export function withoutReplacedTexts(events: StoredEvent[]): StoredEvent[] {
   const replacedIds = new Set(events.flatMap((event) => (event.type === "text-replaced" ? event.messageIds : [])));
   if (replacedIds.size === 0) return events;
-  return events.filter(
-    (event) => event.type !== "text" || event.messageId === undefined || !replacedIds.has(event.messageId),
+  const isReplaced = (event: StoredEvent) =>
+    event.type === "text" && event.messageId !== undefined && replacedIds.has(event.messageId);
+  const replacedSeqs = new Set(events.filter(isReplaced).map(({ seq }) => seq));
+  return events.filter((event) =>
+    event.type === "images" ? !replacedSeqs.has(event.afterSeq ?? 0) : !replacedSeqs.has(event.seq),
   );
 }
 

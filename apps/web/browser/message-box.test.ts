@@ -8,10 +8,12 @@ import {
   createChat,
   messageBox,
   replyTo,
+  saveAgent,
   seeText,
   seeTurnEnd,
   sendMessage,
   startApp,
+  startNewChat,
   stopButton,
   unfinishedReply,
   type AppUnderTest,
@@ -68,6 +70,27 @@ async function paste(page: Page, text: string): Promise<void> {
     box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
   }, text);
 }
+
+async function pasteImage(page: Page, { side = 40, text = "" } = {}): Promise<void> {
+  await messageBox(page).evaluate(async (box, pasted) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = pasted.side;
+    canvas.height = 20;
+    const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([image!], "image.png", { type: "image/png" }));
+    if (pasted.text !== "") clipboardData.setData("text/plain", pasted.text);
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, { side, text });
+}
+
+const attached = (page: Page) => page.locator("form").getByRole("list", { name: "Images" }).getByRole("img");
+const sentImages = (page: Page) => conversation(page).getByRole("list", { name: "Images" }).getByRole("img");
+const widthOf = (page: Page, name: string) =>
+  attached(page).and(page.getByAltText(name)).evaluate(async (image) => {
+    await (image as HTMLImageElement).decode();
+    return (image as HTMLImageElement).naturalWidth;
+  });
 
 test("Shift+Enter and pasted line breaks stay in the message, and Enter sends it and empties the box", async () => {
   const page = await openChat();
@@ -139,11 +162,7 @@ test("a named agent is picked from its menu, with its setup, and cut as its name
   const ownApp = await startApp();
   t.after(() => ownApp.close());
   const page = await openChat(ownApp);
-  await page.evaluate(() => {
-    const socket = new WebSocket(new URL("/ws", location.href.replace("http", "ws")));
-    const agent = { name: "review", profileId: "stand-in", description: "Finds bugs" };
-    socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "save-agent", requestId: "one", agent })));
-  });
+  await saveAgent(page, "review", "Finds bugs");
   await page.keyboard.type("ask #r");
   await options(page, "Agents").first().waitFor();
   assert.match(await options(page, "Agents").innerText(), /^#review\s[^]*Stand-in[^]*Finds bugs$/);
@@ -199,4 +218,88 @@ test("text that was not sent is still in the box after a reload", async () => {
   await page.reload();
   await messageBox(page).waitFor();
   await seeBox(page, "half a thought @notes.md ");
+});
+
+test("a pasted image is shown, can be removed, and is sent with the message and kept in the chat", async () => {
+  const page = await openChat();
+  await pasteImage(page);
+  await attached(page).first().waitFor();
+  assert.ok(await page.getByRole("button", { name: "Send message" }).isDisabled());
+  await pasteImage(page, { side: 5000 });
+  await attached(page).nth(1).waitFor();
+  assert.deepEqual([await widthOf(page, "Image 1"), await widthOf(page, "Image 2")], [40, 2000]);
+  await page.getByRole("button", { name: "Remove image 2" }).click();
+  await attached(page).nth(1).waitFor({ state: "detached" });
+  await page.keyboard.type("look");
+  await page.reload();
+  await attached(page).first().waitFor();
+  await seeBox(page, "look");
+  await messageBox(page).click();
+  await page.keyboard.press("Enter");
+  await seeText(page, replyTo("look with images: 1"));
+  await seeSentPrompt(page, "look");
+  assert.equal(await attached(page).count(), 0);
+  await page.reload();
+  await sentImages(page).first().waitFor();
+  assert.equal(await sentImages(page).count(), 1);
+});
+
+test("an image pasted into a new chat goes with its first message", async () => {
+  const page = await app.openPage();
+  await startNewChat(page);
+  await messageBox(page).click();
+  await pasteImage(page);
+  await attached(page).first().waitFor();
+  await page.keyboard.type("look");
+  await page.keyboard.press("Enter");
+  await seeText(page, replyTo("look with images: 1"));
+  assert.equal(await sentImages(page).count(), 1);
+});
+
+test("a message sent during a turn keeps its image while it waits", async () => {
+  const page = await openChat();
+  await sendMessage(page, "wait");
+  await seeText(page, unfinishedReply);
+  await pasteImage(page);
+  await attached(page).first().waitFor();
+  await sendMessage(page, "next");
+  await queued(page).getByRole("img", { name: "1 image" }).waitFor();
+  await stopButton(page).click();
+  await queued(page).getByRole("button", { name: "Send now" }).click();
+  await seeText(page, replyTo("next with images: 1"));
+});
+
+test("text is pasted instead of an image of it, and more than five images are refused", async () => {
+  const page = await openChat();
+  await pasteImage(page, { text: "a table" });
+  await seeBox(page, "a table");
+  assert.equal(await attached(page).count(), 0);
+  for (let count = 1; count <= 5; count++) {
+    await pasteImage(page);
+    await attached(page).nth(count - 1).waitFor();
+  }
+  await pasteImage(page);
+  await page.getByText("A message can have at most 5 images.").waitFor();
+  assert.equal(await attached(page).count(), 5);
+});
+
+test("an image is handed to a named agent, which shows in the chat and in the sub-chat", async (t) => {
+  const ownApp = await startApp();
+  t.after(() => ownApp.close());
+  const page = await openChat(ownApp);
+  await saveAgent(page, "tagger", "Tags photos");
+  await page.keyboard.type("ask #tag");
+  await options(page, "Agents").first().click();
+  await chip(page, "tagger").waitFor();
+  await pasteImage(page);
+  await attached(page).first().waitFor();
+  await page.keyboard.type("to classify this photo");
+  await page.keyboard.press("Enter");
+  await seeText(page, "Give tags with images: 1");
+  const task = conversation(page).getByRole("button", { name: /#tagger/ });
+  await task.getByRole("img", { name: "1 image" }).waitFor();
+  await task.click();
+  const subChat = page.getByRole("dialog");
+  await subChat.getByText("Main agent").waitFor();
+  await subChat.getByRole("img", { name: "Image 1" }).waitFor();
 });

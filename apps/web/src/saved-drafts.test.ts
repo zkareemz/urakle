@@ -22,24 +22,35 @@ const failingStorage: DraftStorage = {
 
 test("a draft is kept per chat and an empty one is removed", () => {
   const storage = memoryStorage();
-  saveDraft(storage, "a", 'read @"my notes.md"');
-  saveDraft(storage, "b", "other");
-  assert.equal(loadDraft(storage, "a"), 'read @"my notes.md"');
-  assert.equal(loadDraft(storage, "b"), "other");
-  saveDraft(storage, "a", "");
+  saveDraft(storage, "a", { prompt: 'read @"my notes.md"' });
+  saveDraft(storage, "b", { prompt: "other" });
+  assert.deepEqual(loadDraft(storage, "a"), { prompt: 'read @"my notes.md"' });
+  assert.deepEqual(loadDraft(storage, "b"), { prompt: "other" });
+  saveDraft(storage, "a", { prompt: "" });
   assert.equal(loadDraft(storage, "a"), undefined);
   assert.equal(storage.items.size, 1);
+});
+
+test("a draft keeps its images, also without text, and leaves nothing behind when they are removed", () => {
+  const storage = memoryStorage();
+  const withImage = { prompt: "", images: ["one.png"] };
+  saveDraft(storage, "a", withImage);
+  assert.deepEqual(loadDraft(storage, "a"), withImage);
+  storage.setItem("urakle:draft-images:a", "not json");
+  assert.equal(loadDraft(storage, "a"), undefined);
+  saveDraft(storage, "a", { prompt: "" });
+  assert.equal(storage.items.size, 0);
 });
 
 test("submissions come back unconfirmed, a not-sent one stays not-sent, and none leaves nothing stored", () => {
   const storage = memoryStorage();
   saveSubmissions(storage, {
     a: { requestId: "one", prompt: "hello", status: "sending" },
-    b: { requestId: "two", prompt: "again", status: "not-sent" },
+    b: { requestId: "two", prompt: "again", images: ["one.png"], status: "not-sent" },
   });
   assert.deepEqual(loadSubmissions(storage), {
     a: { requestId: "one", prompt: "hello", status: "unconfirmed" },
-    b: { requestId: "two", prompt: "again", status: "not-sent" },
+    b: { requestId: "two", prompt: "again", images: ["one.png"], status: "not-sent" },
   });
   saveSubmissions(storage, {});
   assert.equal(storage.items.size, 0);
@@ -57,7 +68,7 @@ test("damaged or foreign stored submissions are left out", () => {
 
 test("storage that is missing or refuses access loses drafts without failing", () => {
   for (const storage of [undefined, failingStorage]) {
-    saveDraft(storage, "a", "text");
+    saveDraft(storage, "a", { prompt: "text", images: ["one.png"] });
     saveSubmissions(storage, { a: { requestId: "one", prompt: "hello", status: "sending" } });
     assert.equal(loadDraft(storage, "a"), undefined);
     assert.deepEqual(loadSubmissions(storage), {});
