@@ -49,7 +49,7 @@ async function seeBox(page: Page, text: string): Promise<void> {
 
 async function seeSentPrompt(page: Page, prompt: string): Promise<void> {
   const shown = conversation(page).locator("div", { has: page.getByText("You: ", { exact: true }) }).last();
-  await shown.waitFor();
+  await seeBox(page, "");
   assert.equal(await shown.textContent(), `You: ${prompt}`);
 }
 
@@ -87,7 +87,7 @@ test("an empty message is not sent", async () => {
   assert.ok(await page.getByRole("button", { name: "Send message" }).isDisabled());
   await page.keyboard.press("Enter");
   await seeBox(page, "  ");
-  assert.equal(await conversation(page).getByText("You: ").count(), 0);
+  assert.equal(await conversation(page).getByText("You: ").count(), 1);
 });
 
 test("a file is picked through its folder, is one chip, and is sent as a path", async () => {

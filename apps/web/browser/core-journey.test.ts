@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import {
   conversation,
   countOf,
-  createChat,
+  startNewChat,
   messageBox,
   promptOf,
   replyTo,
@@ -30,12 +30,13 @@ test("a chat is created, streams, stops, goes on and looks the same after a relo
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
 
-  await createChat(page);
+  await startNewChat(page);
   await sendMessage(page, "hello");
   await seeText(page, replyTo("hello"));
   await seeTurnEnd(page);
 
-  await sendMessage(page, "wait");
+  await page.keyboard.type("wait");
+  await page.keyboard.press("Enter");
   await seeText(page, unfinishedReply);
   await stopButton(page).click();
   await seeText(page, "Stopped.");
@@ -60,7 +61,7 @@ test("a chat is created, streams, stops, goes on and looks the same after a relo
 
 test("a message that is too long is refused with the reason, stays in the box and can be shortened", async () => {
   const page = await app.openPage();
-  await createChat(page);
+  await startNewChat(page);
   await messageBox(page).click();
   await page.keyboard.insertText("x".repeat(1_000_000));
   await page.keyboard.press("Enter");

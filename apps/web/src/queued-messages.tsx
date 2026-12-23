@@ -14,12 +14,12 @@ export function QueuedMessages({ messages, running, connected, onSend, onRemove 
   if (messages.length === 0) return null;
   return (
     <section aria-label="Queued messages" className="relative z-10 mx-auto w-full max-w-3xl px-4 pb-1 sm:px-6">
-      <ul className="max-h-[24dvh] divide-y divide-line overflow-y-auto rounded-2xl border border-line bg-panel">
+      <ul className="max-h-[24dvh] overflow-y-auto">
         {messages.map(({ requestId, prompt, held }) => (
-          <li key={requestId} className="flex items-center gap-2.5 py-1.5 pr-1.5 pl-3.5 text-sm">
-            <span className="shrink-0 text-muted">{held ? <Pause size={15} /> : <Clock size={15} />}</span>
+          <li key={requestId} className="enter flex min-h-9 items-center gap-2.5 text-sm">
+            <span className="shrink-0 text-faint">{held ? <Pause size={15} /> : <Clock size={15} />}</span>
             <span className="min-w-0 flex-1 truncate" title={prompt}>{prompt}</span>
-            <span className="sr-only shrink-0 text-xs text-muted sm:not-sr-only">{held ? "On hold" : "Queued"}</span>
+            <span className="sr-only shrink-0 text-[13px] text-faint sm:not-sr-only">{held ? "On hold" : "Queued"}</span>
             {held && (
               <ActionButton variant="secondary" className="h-8! px-3!" isDisabled={!connected} onPress={() => onSend(requestId)}>
                 {running ? "Send next" : "Send now"}

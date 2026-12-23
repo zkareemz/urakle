@@ -1,9 +1,10 @@
-import { lazy, memo, Suspense, useState, type ReactNode } from "react";
-import { Check, ChevronDown, CircleAlert, CircleStop, Terminal, X } from "lucide-react";
+import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, CircleAlert, CircleStop } from "lucide-react";
 import { Button } from "react-aria-components";
 import { ErrorBoundary } from "./error-boundary.tsx";
-import { formatToolInput, previewOf, turnEndText } from "./event-text.ts";
+import { formatDuration, formatToolInput, previewOf, turnEndText } from "./event-text.ts";
 import type { ReplyItem } from "./transcript.ts";
+import { RunningDot } from "./ui.tsx";
 
 const Markdown = lazy(() => import("./agent-markdown.ts").then(({ AgentMarkdown }) => ({ default: AgentMarkdown })));
 
@@ -45,21 +46,34 @@ function toolSummary(input: unknown): string | undefined {
   if (typeof value === "string") return value.split("\n", 1)[0]?.slice(0, 120);
 }
 
-type ToolListProps = { items: ReplyItem[]; renderTask?(item: ReplyItem): ReactNode };
+type ToolListProps = { items: ReplyItem[]; running?: boolean; renderTask?(item: ReplyItem): ReactNode };
 
-export const ToolList = memo(function ToolList({ items, renderTask }: ToolListProps) {
+export const stepRow = "-mx-3 flex min-h-8 w-[calc(100%+1.5rem)] items-center gap-2.5 rounded-lg px-3 py-1 text-left text-sm transition-colors";
+
+export const ToolList = memo(function ToolList({ items, running = false, renderTask }: ToolListProps) {
   return (
-    <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel text-[13px]">
-      {items.map((item) => {
+    <div>
+      {items.map((item, index) => {
         const { event, result } = item;
-        if (event.type === "task-started") return <div key={event.seq}>{renderTask?.(item)}</div>;
+        if (event.type === "task-started") return <div key={event.seq} className="enter">{renderTask?.(item)}</div>;
         if (event.type === "tool-result") return <ToolDetails key={event.seq} name="Tool result" result={event} />;
         if (event.type !== "tool-call") return null;
-        return <ToolDetails key={event.seq} name={event.name} input={event.input} result={result} />;
+        const isRunning = running && result === undefined && index === items.length - 1;
+        return (
+          <ToolDetails
+            key={event.seq}
+            name={event.name}
+            input={event.input}
+            result={result}
+            startedAt={event.timestamp}
+            running={isRunning}
+          />
+        );
       })}
     </div>
   );
-}, (before, after) => before.renderTask === after.renderTask && before.items.length === after.items.length &&
+}, (before, after) => before.renderTask === after.renderTask && before.running === after.running &&
+  before.items.length === after.items.length &&
   before.items.every((item, index) => {
     const next = after.items[index];
     return item.event === next?.event && item.result === next.result && item.taskEnd === next.taskEnd;
@@ -69,22 +83,25 @@ type ToolDetailsProps = {
   name: string;
   input?: unknown;
   result?: ReplyItem["result"];
+  startedAt?: number;
+  running?: boolean;
 };
 
-function ToolDetails({ name, input, result }: ToolDetailsProps) {
+function ToolDetails({ name, input, result, startedAt, running = false }: ToolDetailsProps) {
   const summary = toolSummary(input);
   return (
-    <details className="group">
-      <summary className="flex items-center gap-2.5 px-3.5 py-2 text-muted -outline-offset-2 hover:bg-soft [&::-webkit-details-marker]:hidden">
-        <Terminal size={16} />
-        <span className="truncate font-medium text-ink">{name}</span>
-        {summary && <span className="min-w-0 flex-1 truncate font-mono text-xs">{summary}</span>}
-        <span className="ml-auto">
-          {result && (result.isError
-            ? <Failure label="Error" />
-            : <Success label="Succeeded" />)}
+    <details className="group enter">
+      <summary className={`${stepRow} hover:bg-soft [&::-webkit-details-marker]:hidden`}>
+        <span className="shrink-0 truncate font-medium">{name}</span>
+        {summary && <span className="min-w-0 truncate font-mono text-[13px] text-faint">{summary}</span>}
+        <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-faint opacity-0 transition group-open:rotate-180 group-open:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" />
+        <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[13px] text-faint tabular-nums">
+          {running && <RunningDot />}
+          {result && (result.isError ? <Failure label="Failed" /> : <span className="sr-only">Succeeded</span>)}
+          {startedAt !== undefined && (result
+            ? <Duration milliseconds={result.timestamp - startedAt} />
+            : running && <Elapsed since={startedAt} />)}
         </span>
-        <ChevronDown size={15} className="group-open:rotate-180" />
       </summary>
       {input !== undefined && <ToolContent label="Input" text={formatToolInput(input)} />}
       {result && <ToolContent label={result.isError ? "Error output" : "Output"} text={result.output} />}
@@ -93,17 +110,26 @@ function ToolDetails({ name, input, result }: ToolDetailsProps) {
 }
 
 export function Failure({ label }: { label: string }) {
-  return <span className="flex items-center gap-1 text-danger"><X size={15} />{label}</span>;
+  return <span className="text-danger">{label}</span>;
 }
 
-export function Success({ label }: { label: string }) {
-  return <span className="flex text-success"><Check size={16} /><span className="sr-only">{label}</span></span>;
+export function Duration({ milliseconds }: { milliseconds: number }) {
+  return milliseconds < 500 ? null : formatDuration(milliseconds);
+}
+
+export function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return formatDuration(now - since);
 }
 
 function ToolContent({ label, text }: { label: string; text: string }) {
   return (
-    <div className="border-t border-line px-4 py-3">
-      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+    <div className="mt-1 mb-2 rounded-xl bg-soft px-4 py-3">
+      <p className="mb-1 text-xs text-faint">{label}</p>
       <pre className="max-h-80 overflow-auto text-xs leading-5 whitespace-pre-wrap">{text}</pre>
     </div>
   );

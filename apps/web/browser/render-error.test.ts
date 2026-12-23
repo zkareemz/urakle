@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Page, Route } from "playwright-core";
 import {
-  createChat,
+  startNewChat,
   replyTo,
   seeText,
   seeTurnEnd,
@@ -35,7 +35,7 @@ async function openPageWithMarkdown(answer: (route: Route) => Promise<void>): Pr
   const page = await app.openPage();
   await page.route(markdownFile, answer);
   await page.reload();
-  await createChat(page);
+  await startNewChat(page);
   return page;
 }
 
@@ -73,7 +73,9 @@ test("a message that cannot be rendered affects only itself", async () => {
 
 test("an error outside a message offers a way back to the chats", async () => {
   const page = await app.openPage();
-  await createChat(page);
+  await startNewChat(page);
+  await sendMessage(page, "hello");
+  await seeTurnEnd(page);
   await page.addInitScript(() => {
     window.ResizeObserver = class {
       constructor() {

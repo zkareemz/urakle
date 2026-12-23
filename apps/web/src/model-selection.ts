@@ -11,16 +11,14 @@ export function modelSelection(models: AgentModel[] = [], choice: ModelSelection
   return {
     model,
     effort,
-    modelOptions: withKept(models, model, (id) => id),
-    effortOptions: withKept(levels.map((id) => ({ id, label: effortLabel(id) })), effort, effortLabel),
+    modelOptions: withKept(models, model),
     hasDefaultModel: models.some(({ isDefault }) => isDefault),
-    hasDefaultEffort: option?.defaultEffort !== undefined,
   };
 }
 
-function withKept(options: SelectionOption[], keptId: string | undefined, labelOf: (id: string) => string) {
+function withKept(options: SelectionOption[], keptId: string | undefined) {
   if (keptId === undefined || options.some(({ id }) => id === keptId)) return options;
-  return [...options, { id: keptId, label: `${labelOf(keptId)} (not available right now)` }];
+  return [...options, { id: keptId, label: `${keptId} (not available right now)` }];
 }
 
 export function effortLabel(level: string) {
@@ -29,6 +27,10 @@ export function effortLabel(level: string) {
 }
 
 export function selectionLabel({ model, effort }: ModelSelection, models?: AgentModel[]) {
-  const label = models?.find(({ id }) => id === model)?.label;
-  return [label ?? model ?? "Default model", effort ? effortLabel(effort) : "Default effort"].join(" · ");
+  const label = modelLabel({ model }, models);
+  return effort ? `${label} ${effortLabel(effort).toLowerCase()}` : `${label}, default effort`;
+}
+
+export function modelLabel({ model }: ModelSelection, models?: AgentModel[]) {
+  return models?.find(({ id }) => id === model)?.label ?? model ?? "Default model";
 }

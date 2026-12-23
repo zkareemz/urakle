@@ -1,12 +1,13 @@
 import { useMemo } from "react";
-import { LoaderCircle, Square } from "lucide-react";
+import { Square } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
+import { AgentLogo } from "./agent-logo.tsx";
 import { isConnected, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
 import { MessageInput } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
 import { QueuedMessages } from "./queued-messages.tsx";
-import { ActionButton } from "./ui.tsx";
+import { ActionButton, RunningDot } from "./ui.tsx";
 
 type ChatViewProps = {
   chat: Chat;
@@ -50,8 +51,8 @@ export function ChatView({
     <>
       <Conversation chat={chat} state={state} onOpenSubChat={onOpenSubChat} />
       {!running && workingAgents.length > 0 && (
-        <div className="relative z-10 mx-auto flex w-full max-w-3xl items-center gap-2 px-4 pb-2 text-sm text-muted sm:px-6" role="status">
-          <LoaderCircle size={15} className="motion-safe:animate-spin" />
+        <div className="relative z-10 mx-auto flex w-full max-w-3xl items-center gap-2.5 px-4 pb-2 text-sm text-muted sm:px-6" role="status">
+          <RunningDot label="" />
           <span className="min-w-0 flex-1 truncate">
             Still working: {workingAgents.map(({ parent }) => `#${parent?.agentName}`).join(", ")}
           </span>
@@ -68,12 +69,18 @@ export function ChatView({
         onRemove={onRemoveQueued}
       />
       <MessageInput
-        profile={label}
-        agent={profile?.agent}
+        choice={(
+          <span className="mr-1 flex min-w-0 items-center gap-2 px-1 text-muted" title={label}>
+            <AgentLogo agent={profile?.agent} size={17} />
+            <span className="sr-only">{label}</span>
+            <span className="truncate">{selectionLabel(chat, profile?.models)}</span>
+          </span>
+        )}
+        placeholder={events?.length === 0 ? "Message the agent" : undefined}
+        autoFocus={state.submissions[chat.id]?.status === "ready"}
         initialDraft={initialDraft}
         onDraftChange={onDraftChange}
         previousPrompts={previousPrompts}
-        selection={selectionLabel(chat, profile?.models)}
         submission={state.submissions[chat.id]}
         skills={state.skills[chat.id]}
         files={state.files[chat.id]}
@@ -81,7 +88,7 @@ export function ChatView({
         profiles={state.profiles}
         onListFiles={onListFiles}
         running={running}
-        connected={connected}
+        enabled={connected}
         onSend={onSend}
         onDiscardSubmission={onDiscardSubmission}
         onStop={onStop}

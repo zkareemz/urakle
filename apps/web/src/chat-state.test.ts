@@ -157,20 +157,50 @@ test("reconnecting after deletion elsewhere clears the selection, prompt and not
 });
 
 test("the chat this client asked for is added on top and selected", () => {
-  const asked = reduce(connected("a"), { type: "create-chat-sent", requestId: "mine" });
+  const asked = reduce(connected("a"), { type: "create-chat-sent", requestId: "mine", prompt: "hello" });
   const added = apply(asked, { type: "chat", chat: chat("c") });
   assert.equal(added.selectedChatId, "a");
   const created = apply(added, { type: "chat-created", requestId: "mine", chatId: "c" });
   assert.deepEqual(created.chats.map(({ id }) => id), ["c", "a", "b"]);
   assert.equal(created.selectedChatId, "c");
-  assert.equal(created.pendingRequestId, undefined);
+  assert.equal(created.firstMessage, undefined);
+  assert.deepEqual(created.submissions.c, { requestId: "mine", prompt: "hello", status: "ready" });
+});
+
+test("a first message stays in the new chat when the chat could not be created", () => {
+  const asked = reduce(connected(), { type: "create-chat-sent", requestId: "mine", prompt: "hello" });
+  const unsent = { requestId: "mine", prompt: "hello", status: "not-sent" };
+  const failures = [
+    apply(asked, { type: "error", message: "Bad folder" }),
+    reduce(asked, { type: "connection", status: "closed" }),
+    reduce(asked, { type: "incompatible" }),
+    reconnected(asked),
+  ];
+  for (const failed of failures) {
+    assert.deepEqual(failed.firstMessage, unsent);
+    const late = apply(failed, { type: "chat-created", requestId: "mine", chatId: "b" });
+    assert.equal(late.selectedChatId, undefined);
+  }
+  assert.match(visibleNotice(failures[1]!)?.message ?? "", /connection was lost before your message/);
+  assert.equal(reduce(failures[0]!, { type: "discard-first-message" }).firstMessage, undefined);
+});
+
+test("a first message whose connection is lost before it leaves is reported as not sent", () => {
+  const asked = reduce(connected(), { type: "create-chat-sent", requestId: "mine", prompt: "hello" });
+  const created = apply(asked, { type: "chat-created", requestId: "mine", chatId: "a" });
+  const closed = reduce(created, { type: "connection", status: "closed" });
+  assert.equal(closed.submissions.a?.status, "unconfirmed");
+  const back = apply(reconnected(closed), { type: "history", chatId: "a", events: [] });
+  assert.equal(back.submissions.a?.status, "not-sent");
+  assert.equal(back.submissions.a?.prompt, "hello");
+  assert.equal(visibleNotice(back)?.chatId, "a");
 });
 
 test("an identical chat created elsewhere while this client waits for its own is not selected", () => {
-  const asked = reduce(connected("a"), { type: "create-chat-sent", requestId: "mine" });
+  const asked = reduce(connected("a"), { type: "create-chat-sent", requestId: "mine", prompt: "hello" });
   const twin = apply(asked, { type: "chat", chat: { ...chat("mine"), id: "twin" } });
   assert.equal(twin.selectedChatId, "a");
-  assert.equal(twin.pendingRequestId, "mine");
+  assert.equal(twin.firstMessage?.requestId, "mine");
   const mine = apply(
     twin,
     { type: "chat", chat: chat("mine") },
@@ -196,9 +226,9 @@ test("a chat update replaces the chat in place", () => {
 });
 
 test("an error without a chat ends a pending chat creation and is shown", () => {
-  const asked = reduce(connected(), { type: "create-chat-sent", requestId: "mine" });
+  const asked = reduce(connected(), { type: "create-chat-sent", requestId: "mine", prompt: "hello" });
   const failed = apply(asked, { type: "error", message: "Bad folder" });
-  assert.equal(failed.pendingRequestId, undefined);
+  assert.equal(failed.firstMessage?.status, "not-sent");
   assert.deepEqual(visibleNotice(failed), { message: "Bad folder" });
   assert.equal(reduce(failed, { type: "dismiss-notice" }).notice, undefined);
 });
@@ -414,9 +444,14 @@ test("a history that was requested before the prompt was sent does not mark it a
 });
 
 test("an incompatible server blocks sending but keeps chats and prompts until a compatible init", () => {
-  const before = sent(reduce(connected("a"), { type: "create-chat-sent", requestId: "new" }));
+  const before = sent(reduce(connected("a"), { type: "create-chat-sent", requestId: "new", prompt: "hello" }));
   const blocked = reduce(before, { type: "incompatible" });
-  assert.deepEqual(blocked, { ...before, incompatible: true, ready: false, pendingRequestId: undefined });
+  assert.deepEqual(blocked, {
+    ...before,
+    incompatible: true,
+    ready: false,
+    firstMessage: { requestId: "new", prompt: "hello", status: "not-sent" },
+  });
   const recovered = reconnected(blocked);
   assert.equal(recovered.incompatible, false);
   assert.equal(recovered.ready, true);

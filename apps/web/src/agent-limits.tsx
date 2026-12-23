@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { CalendarDays, Clock3, Gauge, PanelRightClose, X } from "lucide-react";
+import { Gauge, X } from "lucide-react";
 import { Dialog, DialogTrigger, Meter, Modal, ModalOverlay } from "react-aria-components";
-import type { AgentLimits, LimitWindows, ProfileSummary, UsageWindow } from "@urakle/protocol";
+import type { ProfileSummary, UsageWindow } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { ActionButton } from "./ui.tsx";
+import { currentPercent, highUsage, limitGroups, periodLabel, periodName } from "./usage.ts";
 
 type LimitsProps = {
   profiles: ProfileSummary[];
@@ -14,10 +15,13 @@ export function LimitsDrawer(props: LimitsProps) {
   return (
     <DialogTrigger>
       <ActionButton variant="icon" aria-label="Show agent limits">
-        <Gauge size={19} />
+        <Gauge size={18} strokeWidth={1.75} />
       </ActionButton>
-      <ModalOverlay isDismissable className="fixed inset-0 z-10 flex justify-end bg-black/25">
-        <Modal className="h-full w-80 max-w-full bg-panel shadow-xl">
+      <ModalOverlay
+        isDismissable
+        className="fixed inset-0 z-10 flex justify-end bg-black/35 transition-opacity duration-150 data-entering:opacity-0 data-exiting:opacity-0"
+      >
+        <Modal className="h-full w-72 max-w-full bg-surface pl-7 shadow-float transition-transform duration-200 ease-out data-entering:translate-x-8 data-exiting:translate-x-8">
           <Dialog aria-label="Agent limits" className="h-full outline-none">
             {({ close }) => <AgentLimitsPanel {...props} onClose={close} drawer />}
           </Dialog>
@@ -27,18 +31,8 @@ export function LimitsDrawer(props: LimitsProps) {
   );
 }
 
-function limitGroups(limits?: AgentLimits): (LimitWindows & { name?: string })[] {
-  return limits?.groups?.length ? limits.groups : [limits ?? {}];
-}
-
 function localTime(time: number) {
   return new Date(time).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-}
-
-function shortPeriod(hours?: number) {
-  if (!hours) return "Short-term";
-  if (hours === 1) return "Hourly";
-  return Number.isInteger(hours) ? `${hours}-hour` : `${Math.round(hours * 60)}-minute`;
 }
 
 export function AgentLimitsPanel({ profiles, ready, onClose, drawer }: LimitsProps & { onClose(): void; drawer?: boolean }) {
@@ -54,38 +48,46 @@ export function AgentLimitsPanel({ profiles, ready, onClose, drawer }: LimitsPro
   }, [profiles, now]);
 
   return (
-    <aside aria-label="Agent limits" className="flex h-full w-full shrink-0 flex-col border-l border-line bg-panel">
-      <div className="flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5">
-        <Gauge size={18} className="text-muted" />
-        <h2 className="flex-1 text-[15px] font-semibold tracking-tight">Agent limits</h2>
-        <ActionButton variant="icon" aria-label="Hide agent limits" onPress={onClose}>
-          {drawer ? <X size={18} /> : <PanelRightClose size={18} />}
+    <aside aria-label="Agent limits" className="flex h-full w-full shrink-0 flex-col pt-4 pr-7">
+      <div className="flex h-8 shrink-0 items-center text-[13.5px] text-faint">
+        <h2 className="flex-1">Limits</h2>
+        <ActionButton variant="icon" className="-mr-2" aria-label="Hide agent limits" onPress={onClose}>
+          {drawer ? <X size={18} strokeWidth={1.75} /> : <Gauge size={18} strokeWidth={1.75} />}
         </ActionButton>
       </div>
-      <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto px-5">
+      <div className="mt-4 -mr-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-3 pb-4">
         {profiles.length === 0 && (
-          <p className="py-6 text-sm text-muted">{ready ? "No agents available" : "Waiting for profiles…"}</p>
+          <p className="text-[13px] text-faint">{ready ? "No agents available" : "Waiting for profiles…"}</p>
         )}
         {profiles.map(({ id, label, agent, limits }) => (
-          <section key={id} className="space-y-4 py-5">
-            <h3 className="flex items-center gap-2.5 text-sm font-semibold wrap-anywhere">
-              <AgentLogo agent={agent} size={26} />{label}
-            </h3>
-            {limitGroups(limits).map(({ name, hourly, weekly }, index) => {
-              const title = name ? `${label} ${name}` : label;
-              return (
-                <div key={index} className="space-y-3">
-                  {name && <h4 className="text-xs font-medium wrap-anywhere">{name}</h4>}
-                  <LimitRow name={title} period={shortPeriod(hourly?.hours)} usage={hourly} now={now} />
-                  <LimitRow name={title} period="Weekly" usage={weekly} now={now} />
-                </div>
-              );
-            })}
-            {limits?.reportedAt && (
-              <p className="text-[11px] text-muted">
-                {limits.refreshFailed ? "Refresh failed · Last updated" : "Updated"} {localTime(limits.reportedAt)}
-              </p>
-            )}
+          <section key={id} className="flex gap-2.75">
+            <AgentLogo agent={agent} size={18} />
+            <div className="min-w-0 flex-1">
+              <h3
+                className="mb-1.5 text-[13.5px] leading-4.5 wrap-anywhere"
+                title={limits?.reportedAt === undefined ? undefined : `Updated ${localTime(limits.reportedAt)}`}
+              >
+                {label}
+              </h3>
+              {limitGroups(limits).map(({ name, hourly, weekly }, index) => {
+                const title = name ? `${label} ${name}` : label;
+                return (
+                  <div key={index} className="space-y-2 not-first-of-type:mt-3">
+                    {name && <h4 className="text-[12.5px] text-muted wrap-anywhere">{name}</h4>}
+                    <LimitRow
+                      name={`${title} ${periodName(hourly?.hours)} limit used`}
+                      period={periodLabel(hourly?.hours)}
+                      usage={hourly}
+                      now={now}
+                    />
+                    <LimitRow name={`${title} weekly limit used`} period="Week" usage={weekly} now={now} />
+                  </div>
+                );
+              })}
+              {limits?.refreshFailed && limits.reportedAt !== undefined && (
+                <p className="mt-2 text-xs text-faint">Refresh failed. Last updated {localTime(limits.reportedAt)}.</p>
+              )}
+            </div>
           </section>
         ))}
       </div>
@@ -101,31 +103,29 @@ type LimitRowProps = {
 };
 
 function LimitRow({ name, period, usage, now }: LimitRowProps) {
-  const Icon = period === "Weekly" ? CalendarDays : Clock3;
-  const label = <span className="flex items-center gap-1.5 text-muted"><Icon size={14} />{period}</span>;
-  if (!usage || (usage.resetsAt !== undefined && usage.resetsAt <= now)) {
+  const value = currentPercent(usage, now);
+  if (usage === undefined || value === undefined) {
     return (
-      <div className="flex items-center justify-between text-xs text-muted">
-        {label}<span>Unavailable</span>
+      <div className="flex items-center justify-between text-[12.5px] leading-4.5 text-faint">
+        <span>{period}</span><span>Unavailable</span>
       </div>
     );
   }
-  const value = Math.round(usage.usedPercent);
-  const color = value >= 100 ? "bg-danger" : value >= 80 ? "bg-amber-500" : "bg-success";
+  const isHigh = value >= highUsage;
+  const resets = usage.resetsAt === undefined ? undefined : `Resets ${localTime(usage.resetsAt)}`;
   return (
-    <Meter aria-label={`${name} ${period} limit used`} value={value} className="space-y-2 text-xs">
-      <div className="flex items-center justify-between">
-        {label}
-        <span className="font-medium tabular-nums">{value}% used</span>
+    <Meter aria-label={name} value={value} className="block text-[12.5px] leading-4.5 text-faint">
+      <div className="flex items-center justify-between" title={resets}>
+        <span>{period}</span>
+        <span className={`tabular-nums ${isHigh ? "text-warning" : "text-muted"}`}>{value}%</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-hover">
-        <div className={`h-full rounded-full ${color}`} style={{ width: `${value}%` }} />
+      <div className="mt-0.75 h-0.75 overflow-hidden rounded-full bg-soft">
+        <div
+          className={`h-full rounded-full transition-[width] duration-500 ease-out ${isHigh ? "bg-warning" : "bg-muted"}`}
+          style={{ width: `${Math.min(value, 100)}%` }}
+        />
       </div>
-      {usage.resetsAt !== undefined && (
-        <p className="text-[11px] text-muted">
-          Resets {localTime(usage.resetsAt)}
-        </p>
-      )}
+      {resets && <p className={isHigh ? "mt-1 text-xs" : "sr-only"}>{resets}</p>}
     </Meter>
   );
 }

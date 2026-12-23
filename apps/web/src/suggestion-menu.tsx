@@ -86,13 +86,13 @@ type SuggestionMenuProps = {
 export function SuggestionMenu({ id, menu, active, onHover, onPick }: SuggestionMenuProps) {
   if (menu.items.length === 0) {
     return (
-      <p role="status" className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-2xl border border-outline bg-surface px-4 py-3 text-sm text-muted shadow-lg">
+      <p role="status" className="pop absolute inset-x-0 bottom-full z-20 mb-2 rounded-2xl bg-float px-4 py-3 text-sm text-muted shadow-float">
         {menu.empty}
       </p>
     );
   }
   return (
-    <div className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col rounded-2xl border border-outline bg-surface p-1 shadow-lg">
+    <div className="pop absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col rounded-2xl bg-float p-1.5 shadow-float">
       <ul id={id} role="listbox" aria-label={menu.label} className="min-h-0 overflow-y-auto">
         {menu.items.map((item, index) => (
           <li
@@ -100,7 +100,7 @@ export function SuggestionMenu({ id, menu, active, onHover, onPick }: Suggestion
             id={`${id}-${index}`}
             role="option"
             aria-selected={index === active}
-            className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 aria-selected:bg-soft"
+            className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 aria-selected:bg-lift/60"
             onMouseDown={(event) => event.preventDefault()}
             onMouseMove={() => index !== active && onHover(index)}
             onClick={() => onPick(index)}

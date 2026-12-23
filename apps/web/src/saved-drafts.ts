@@ -3,6 +3,7 @@ import type { Submission } from "./chat-state.ts";
 export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const draftPrefix = "urakle:draft:";
+export const newChatDraft = "new-chat";
 const submissionsKey = "urakle:submissions";
 
 export function loadDraft(storage: DraftStorage | undefined, chatId: string): string | undefined {

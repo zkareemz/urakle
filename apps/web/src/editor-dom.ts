@@ -5,7 +5,7 @@ export type TextRange = { start: number; end: number };
 export type ChipIcons = Record<Chip["kind"], Node | null>;
 
 const chipClass =
-  "mx-px mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-soft px-1.5 align-top text-[0.92em] leading-5 font-medium select-none";
+  "mx-px mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-lift px-1.5 align-top text-[0.92em] leading-5 font-medium select-none";
 
 export function readDraft(root: HTMLElement): Draft {
   const draft: Draft = { text: "", chips: [] };
