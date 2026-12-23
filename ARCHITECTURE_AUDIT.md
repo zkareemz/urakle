@@ -239,7 +239,8 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 **Left for 2.9:**
 
 - [ ] CI is green on the release commit, on all three systems.
-- [ ] npm and Homebrew: 0.4.0 skipped both steps, because the repository has no `NPM_TOKEN` or `HOMEBREW_TAP_TOKEN` secret. Add them, or remove both from the README.
+- [ ] npm, kept for the beta: publish 0.4.0 by hand once, because `urakle` is not on npm yet. Then, at most 2 days before the release, add `release.yml` as a trusted publisher on npmjs.com and allow `npm publish`. No token is stored; npm ends direct publishing with tokens in January 2027.
+- [ ] Homebrew, kept for the beta: the tap has 0.4.0, updated by hand, because the repository has no `HOMEBREW_TAP_TOKEN` secret. Add it, or keep updating the tap by hand.
 - [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there.
 - [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent.
 - [ ] The restrictions from section 2 are in the release notes.

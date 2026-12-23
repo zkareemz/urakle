@@ -42,13 +42,6 @@ jobs:
               --title "$GITHUB_REF_NAME" \
               --generate-notes
           fi
-      - name: Publish to npm
-        if: env.NODE_AUTH_TOKEN != ''
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          npm publish "dist/release/urakle-${VERSION}.tgz" --access public
       - name: Update Homebrew tap
         if: env.HOMEBREW_TAP_TOKEN != ''
         env:
@@ -66,3 +59,23 @@ jobs:
             git commit -m "urakle ${GITHUB_REF_NAME}"
             git push
           fi
+
+  publish-npm:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          registry-url: "https://registry.npmjs.org"
+      - name: Publish to npm as a trusted publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TARBALL="urakle-${GITHUB_REF_NAME#v}.tgz"
+          gh release download "$GITHUB_REF_NAME" --pattern "$TARBALL"
+          npx --yes npm@11.21.3 publish "./$TARBALL" --access public --tag latest
