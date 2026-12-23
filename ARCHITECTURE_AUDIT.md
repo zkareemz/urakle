@@ -2,6 +2,8 @@
 
 **Verdict: No-Go** today for the planned beta: a public install for macOS, Linux and Windows. The design is sound and needs no rewrite. Once the blockers in section 4 are closed, the verdict becomes **Conditional Go**, limited to computers with one OS account.
 
+**Continuing in a new session? Start with [section 7](#7-what-is-left-start-here).** The verdict above and sections 1 to 4 describe version 0.4.0.
+
 | | |
 | --- | --- |
 | **Revision** | `798df2d` on `main`, version 0.4.0 |
@@ -165,6 +167,8 @@ These are cheap and beta users will notice them: AUDIT-003 (render errors), AUDI
 Phase 0 ──► Phase 1 ──► Phase 2 ──► public beta ──► Phase 3
 ```
 
+Phases 0 to 3 are done, except for step 2.9. Section 7 lists what is left.
+
 Each row should be its own pull request. `[x]` means done, `[~]` means started; steps without a mark are open.
 
 ### Phase 0: containment and security fixes
@@ -204,7 +208,7 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - **T2 and T3 are on `main` as `todo` tests,** so they run and fail without turning CI red. They were tried against throwaway fixes and passed. Nothing reports a `todo` test that starts to pass: 2.1 and 2.5 must remove the mark (`failsUntilInitIsImmediate`, `failsUntilFixed`).
 - **1.1:** the browser tool is `playwright-core`, run by `node:test` in `apps/web/browser`, on Linux CI only. T4 does not check chat titles or the half-written reply after Stop, because AUDIT-010 and AUDIT-009 change them.
 - **1.3:** the Windows job runs all tests. Those that cannot work on Windows are skipped with the reason.
-- **1.4:** a GitHub ruleset on `main` requires the four CI jobs. Admins can bypass it, because GitHub often has no macOS runner free. A renamed CI job must be renamed in the ruleset too.
+- **1.4:** a GitHub ruleset on `main` requires the three CI jobs: Linux, Windows and the browser tests. macOS was left out on 2026-12-23, because GitHub often has no macOS runner free; the tests run there by hand. Admins can bypass the ruleset. A renamed CI job must be renamed in it too.
 - **2.4:** the Windows tests found two gaps, kept as `todo` tests on Windows (`failsOnWindows` in `run.test.ts`):
   - When urakle is force-killed or exits without stopping its agents, the agent ends, but a helper that it started detached keeps running.
   - Arguments that are too long give "Could not start the command (ENAMETOOLONG)" instead of saying what is too long. Step 2.6 covers the message box, not this text.
@@ -238,12 +242,12 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 
 **Left for 2.9:**
 
-- [ ] CI is green on the release commit, on all three systems.
-- [ ] npm, kept for the beta: publish 0.4.0 by hand once, because `urakle` is not on npm yet. Then, at most 2 days before the release, add `release.yml` as a trusted publisher on npmjs.com and allow `npm publish`. No token is stored; npm ends direct publishing with tokens in January 2027.
-- [ ] Homebrew, kept for the beta: the tap has 0.4.0, updated by hand, because the repository has no `HOMEBREW_TAP_TOKEN` secret. Add it, or keep updating the tap by hand.
-- [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there.
-- [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent.
-- [ ] The restrictions from section 2 are in the release notes.
+- [x] CI is green on the release commit, and `pnpm test` passes on a Mac. Done for 0.5.0; repeat for each release.
+- [ ] npm, kept for the beta: publish the current version by hand once, because `urakle` is not on npm yet. Then add `release.yml` as a trusted publisher on npmjs.com, at most 2 days before the next release, and allow `npm publish`. No token is stored; npm ends direct publishing with tokens in January 2027.
+- [ ] Homebrew, kept for the beta: the tap has 0.5.0, updated by hand, because the repository has no `HOMEBREW_TAP_TOKEN` secret. Add it, or keep updating the tap by hand.
+- [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there. Done for 0.5.0 with `install.sh` on macOS only.
+- [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent. On macOS the first turn, the follow-up and the long prompt were tried through the adapters and the runner, not in the app.
+- [x] The restrictions from section 2 are in the release notes. Done for 0.5.0.
 
 **During the beta, in this order:** AUDIT-013 (limit automatic turns, since they cost users money), AUDIT-009 (keep Claude's half-written reply), AUDIT-012 (a second start opens the running urakle), AUDIT-018 to 020 (installers and release), then AUDIT-021 to 029.
 
@@ -310,3 +314,33 @@ urakle sends no usage data, so these signals can only come from beta reports. Th
 - **Include the port in the cookie's name.** Browsers share cookies between all ports of `127.0.0.1`, so two running copies of urakle would overwrite each other's.
 
 **Approving agent actions in the browser.** Today every agent acts without asking, and the README says so. If testers avoid real projects for that reason, move it to the front, after steps 3.3 and 3.4.
+
+---
+
+## 7. What Is Left (Start Here)
+
+**State on 2026-12-23:** version 0.5.0 is released on GitHub and in the Homebrew tap, and everything is on `main`. Phases 0 to 3 are done, except for step 2.9. The public beta stays **No-Go** until rows 1 to 3 below are done.
+
+### Missing, in this order
+
+| # | What | Finding | Who | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | Publish to npm by hand once, then set up the trusted publisher. The README and the website already offer `npx urakle`, which fails until then. The `publish-npm` job of the 0.5.0 release failed for this reason | AUDIT-032, step 2.9 | Owner: needs the npm login | `npx urakle --version` works, and the job passes in the next release |
+| 2 | Try each real agent CLI in the app on macOS, Linux and Windows, as listed in step 2.9 | AUDIT-031 | Owner: needs the systems and accounts | The runs and CLI versions are recorded here |
+| 3 | Install from npm and Homebrew, and upgrade from 0.4.0 on Linux and Windows | AUDIT-032 | Owner | Old chats are still there |
+| 4 | Pause after a number of automatic turns in a row (T11) | AUDIT-013 | Agent | T11 passes |
+| 5 | Keep Claude's half-written reply after Stop (T8). Needs one recorded real run that is stopped | AUDIT-009 | Agent, with the owner's approval for the run | T8 passes |
+| 6 | A second start opens the running urakle | AUDIT-012 | Agent | |
+| 7 | Installers check checksums and swap folders safely; the release job gets fewer rights and compares the tag with `package.json` | AUDIT-018 to 020 | Agent | |
+| 8 | The remaining small findings | AUDIT-021 to 029 | Agent | |
+| 9 | Fewer props for `ChatView` and `MessageInput`; the sidebar does not re-render on every streamed text | Rest of D8 | Agent, only if it gets in the way | |
+
+Before leaving beta: access control for the local server (AUDIT-001) and approving agent actions in the browser. See section 6. Rows 4 to 8 are described in `AUDIT_PART2_SECURITY_RELIABILITY.md`; its line numbers are from 0.4.0.
+
+### Good to know
+
+- **Merging:** `main` requires the Linux, Windows and browser checks, so work goes through a pull request. A push to a branch without one starts no CI. macOS is not in CI: run `pnpm typecheck`, `pnpm test` and `pnpm test:browser` on a Mac.
+- **Releasing:** change the version in the root `package.json` in a pull request, merge it, wait for CI on `main`, then push the tag `v<version>`. That builds the GitHub release. Then replace its notes, and copy `urakle.rb` from the release into `Formula/` of `zkareemz/homebrew-tap`.
+- **Real CLIs:** tests never call them. Ask the owner before each run, because it uses their accounts, and use a throwaway folder. What was learned is in `packages/adapters/fixtures/VERSIONS.md`.
+- **Prompts:** every adapter sends the prompt over stdin and declares `maxPromptBytes`. agy cuts a message after 192,000 bytes and still reports success, so its limit is 180,000. That value was calculated, not tried with a real message.
+- **Not known:** whether agy's limit also applied to prompts passed as arguments in 0.4.0. It probably did.
