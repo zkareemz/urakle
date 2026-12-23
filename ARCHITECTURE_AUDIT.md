@@ -204,7 +204,7 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - **T2 and T3 are on `main` as `todo` tests,** so they run and fail without turning CI red. They were tried against throwaway fixes and passed. Nothing reports a `todo` test that starts to pass: 2.1 and 2.5 must remove the mark (`failsUntilInitIsImmediate`, `failsUntilFixed`).
 - **1.1:** the browser tool is `playwright-core`, run by `node:test` in `apps/web/browser`, on Linux CI only. T4 does not check chat titles or the half-written reply after Stop, because AUDIT-010 and AUDIT-009 change them.
 - **1.3:** the Windows job runs all tests. Those that cannot work on Windows are skipped with the reason.
-- **1.4:** a GitHub ruleset on `main` requires the four CI jobs. Admins can bypass it, because GitHub often has no macOS runner free. A renamed CI job must be renamed in the ruleset too.
+- **1.4:** a GitHub ruleset on `main` requires the three CI jobs: Linux, Windows and the browser tests. macOS was left out on 2026-12-23, because GitHub often has no macOS runner free; the tests run there by hand. Admins can bypass the ruleset. A renamed CI job must be renamed in it too.
 - **2.4:** the Windows tests found two gaps, kept as `todo` tests on Windows (`failsOnWindows` in `run.test.ts`):
   - When urakle is force-killed or exits without stopping its agents, the agent ends, but a helper that it started detached keeps running.
   - Arguments that are too long give "Could not start the command (ENAMETOOLONG)" instead of saying what is too long. Step 2.6 covers the message box, not this text.
@@ -238,7 +238,7 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 
 **Left for 2.9:**
 
-- [ ] CI is green on the release commit, on all three systems.
+- [ ] CI is green on the release commit, and `pnpm test` passes on a Mac.
 - [ ] npm, kept for the beta: publish 0.4.0 by hand once, because `urakle` is not on npm yet. Then, at most 2 days before the release, add `release.yml` as a trusted publisher on npmjs.com and allow `npm publish`. No token is stored; npm ends direct publishing with tokens in January 2027.
 - [ ] Homebrew, kept for the beta: the tap has 0.4.0, updated by hand, because the repository has no `HOMEBREW_TAP_TOKEN` secret. Add it, or keep updating the tap by hand.
 - [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there.

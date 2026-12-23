@@ -51,6 +51,7 @@ As long as this is open:
 - The `@` list shows the first 1,000 entries of a folder; there is no search across the project.
 
 ## Not tried yet
+- CI does not run on macOS. Run `pnpm typecheck` and `pnpm test` on a Mac before a release.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
 - The web app is tested in Chromium only, and only its main journey, the message box, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
