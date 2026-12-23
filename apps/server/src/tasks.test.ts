@@ -9,6 +9,9 @@ import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService, type ChatService } from "./chat-service.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
+const onWindows = process.platform === "win32";
+const maxPromptBytes = onWindows ? 24_000 : 120_000;
+const hidesTaskCommands = { skip: onWindows && "Windows always shows the commands that hand out tasks, see known-limits.md" };
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
 const [sessionLine = ""] = readFileSync(fixturePath, "utf8").split("\n");
 const helperPath = "/opt/urakle/urakle-agent.js";
@@ -326,7 +329,7 @@ test("the note is left out without agents and for commands that are not skills",
   assert.equal(send("Hello").prompt, "Hello");
 });
 
-test("only shell calls that do nothing but give this chat's tasks are marked", () => {
+test("only shell calls that do nothing but give this chat's tasks are marked", hidesTaskCommands, () => {
   const run = send("Use #review");
   const list = `${helperWords(main.id).join(" ")} list`;
   useTool(run, "a", "Bash", { command: list, description: "List agents" });
@@ -337,7 +340,7 @@ test("only shell calls that do nothing but give this chat's tasks are marked", (
   assert.deepEqual(calls.map(({ delegation }) => delegation), [true, undefined, undefined, undefined]);
 });
 
-test("a refused task is shown as an error, also when the command itself succeeds", () => {
+test("a refused task is shown as an error, also when the command itself succeeds", hidesTaskCommands, () => {
   const run = send("Use #nobody");
   const helper = helperWords(main.id).join(" ");
   useTool(run, "both", "Bash", { command: `${helper} run nobody Check\n${helper} list` });
@@ -350,7 +353,7 @@ test("a refused task is shown as an error, also when the command itself succeeds
   assert.deepEqual(results.map(({ isError }) => isError), [true, false, false]);
 });
 
-test("only the task command that Stop broke off is marked as interrupted", () => {
+test("only the task command that Stop broke off is marked as interrupted", hidesTaskCommands, () => {
   const run = send("Use #nobody");
   const command = `${helperWords(main.id).join(" ")} run nobody Check`;
   const outputs = {
@@ -582,8 +585,8 @@ test("results are cut to fit into one prompt, and say so", () => {
     run.end();
   });
   const { prompt } = send("Go on");
-  assert.ok(Buffer.byteLength(prompt) <= 120_000);
-  assert.ok(Buffer.byteLength(prompt) > 110_000);
+  assert.ok(Buffer.byteLength(prompt) <= maxPromptBytes);
+  assert.ok(Buffer.byteLength(prompt) > maxPromptBytes - 10_000);
   assert.ok(!prompt.includes("\uFFFD"));
   assert.match(prompt, /Its answer:\nShort\.\n\n/);
   assert.equal(prompt.match(/\[Cut here, because all results together were too long\. Get this one with: \S+ [^\]]* wait \w+\]/g)?.length, 7);

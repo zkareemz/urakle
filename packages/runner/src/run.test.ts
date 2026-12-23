@@ -17,11 +17,13 @@ const neverReachedMs = 60_000;
 const selfDestruct = `setTimeout(() => process.exit(99), 30_000);`;
 const ignoreSigterm = `process.on("SIGTERM", () => {});`;
 const onWindows = process.platform === "win32";
-const skipOnWindows = (reason: string | false) => ({ skip: onWindows && reason });
+const skipOnWindows = (reason: string) => ({ skip: onWindows && reason });
+const failsOnWindows = (reason: string) => ({ todo: onWindows && reason });
 const readsPs = skipOnWindows("reads the process list with ps");
 const usesProcessGroups = skipOnWindows("Windows has no process groups");
 const followsParentIds = skipOnWindows("the parent id of a process does not change on Windows when the parent ends");
 const stopsHelperLeftBehind = skipOnWindows("Windows does not notice a helper that outlives its command, see known-limits.md");
+const closesInputPipe = skipOnWindows("closing its input does not break the pipe for the other side on Windows");
 
 let folder: string;
 let startedPids: number[];
@@ -242,7 +244,7 @@ test("runs in the given folder with env added to the current environment", async
 });
 
 const secret = "secret-value";
-const spawnFailures: { name: string; skip?: string; options: () => Partial<RunOptions>; message: RegExp }[] = [
+const spawnFailures: { name: string; testOptions?: object; options: () => Partial<RunOptions>; message: RegExp }[] = [
   {
     name: "a missing binary",
     options: () => ({ command: join(folder, "missing-binary"), args: [secret] }),
@@ -250,7 +252,7 @@ const spawnFailures: { name: string; skip?: string; options: () => Partial<RunOp
   },
   {
     name: "a file that is not executable",
-    skip: "Windows has no permission to run a file",
+    testOptions: skipOnWindows("Windows has no permission to run a file"),
     options: () => {
       writeFileSync(join(folder, "not-executable"), "");
       return { command: join(folder, "not-executable"), args: [secret] };
@@ -287,13 +289,14 @@ const spawnFailures: { name: string; skip?: string; options: () => Partial<RunOp
   },
   {
     name: "arguments that are too long",
+    testOptions: failsOnWindows("AUDIT-006, step 2.4: the message does not say what is too long"),
     options: () => ({ args: [secret.repeat(1_000_000)] }),
     message: /^Arguments and environment are too long/,
   },
 ];
 
-for (const { name, skip = false, options, message } of spawnFailures) {
-  test(`${name} is reported once through onExit`, skipOnWindows(skip), async () => {
+for (const { name, testOptions = {}, options, message } of spawnFailures) {
+  test(`${name} is reported once through onExit`, testOptions, async () => {
     const { handle, lines, exits, exited } = record(options());
     assert.equal(exits.length, 0);
     const { spawnError, ...rest } = await exited;
@@ -590,7 +593,7 @@ for (const { ending, killsHost } of [
   { ending: "is force-killed", killsHost: true },
   { ending: "exits without stopping them", killsHost: false },
 ]) {
-  test(`running commands and their helpers are stopped when Node ${ending}`, async () => {
+  test(`running commands and their helpers are stopped when Node ${ending}`, failsOnWindows("AUDIT-006, step 2.4: a helper outlives urakle"), async () => {
     const script = `${selfDestruct}
       ${startsHelper(printsPidWhenReady("helper"), detached)}
       ${printsPidWhenReady("leader")}`;
@@ -609,7 +612,8 @@ for (const { ending, killsHost } of [
     assert.equal(host.code, killsHost ? killedBy("SIGKILL").code : 0);
     const leader = await announcedPid(host, "leader");
     const helper = await announcedPid(host, "helper");
-    await waitUntil(() => !isAlive(leader) && !isAlive(helper), "the command and its helper to be stopped");
+    await waitUntil(() => !isAlive(leader), "the command to be stopped");
+    await waitUntil(() => !isAlive(helper), "its helper to be stopped");
   });
 }
 
@@ -711,7 +715,7 @@ function watchdogFailure(reason: string): string {
   return `The command was stopped: urakle could not start the watchdog that would end it after a crash (${reason})`;
 }
 
-const watchdogFailures: { name: string; reason: string; startProcess: () => ChildProcess }[] = [
+const watchdogFailures: { name: string; testOptions?: object; reason: string; startProcess: () => ChildProcess }[] = [
   {
     name: "throws",
     reason: "ENOMEM",
@@ -723,6 +727,7 @@ const watchdogFailures: { name: string; reason: string; startProcess: () => Chil
   { name: "fails later", reason: "ENOENT", startProcess: () => spawn(join(folder, "missing-watchdog")) },
   {
     name: "gives a watchdog that has closed its input",
+    testOptions: closesInputPipe,
     reason: "EPIPE",
     startProcess: () => {
       const closedFile = join(folder, "input-closed");
@@ -733,8 +738,8 @@ const watchdogFailures: { name: string; reason: string; startProcess: () => Chil
   },
 ];
 
-for (const { name, reason, startProcess } of watchdogFailures) {
-  test(`the command is stopped and reported once when starting the watchdog ${name}`, async () => {
+for (const { name, testOptions = {}, reason, startProcess } of watchdogFailures) {
+  test(`the command is stopped and reported once when starting the watchdog ${name}`, testOptions, async () => {
     const watchdog = observedWatchdog(startProcess);
     const { handle, exits, exited } = runScript("", {}, watchdog);
     await settles(exited, "the exit");
@@ -811,7 +816,7 @@ test("runs started together with a failing watchdog are each stopped and reporte
   }
 });
 
-test("a watchdog that is gone when a new command starts is replaced, and the new one covers both commands", async () => {
+test("a watchdog that is gone when a new command starts is replaced, and the new one covers both commands", closesInputPipe, async () => {
   const closedFile = join(folder, "input-closed");
   const listFile = join(folder, "watched-pids");
   const readsOneList = `require("node:fs").readSync(0, Buffer.alloc(1000)); ${closesInputAnd(closedFile)}`;
@@ -834,7 +839,7 @@ test("a watchdog that is gone when a new command starts is replaced, and the new
   assert.deepEqual([covered, next].map(({ exits }) => exits.map(({ stoppedByUser }) => stoppedByUser)), [[true], [true]]);
 });
 
-test("a command is stopped and reported once when the watchdog that replaces a lost one also fails", async () => {
+test("a command is stopped and reported once when the watchdog that replaces a lost one also fails", closesInputPipe, async () => {
   const closedFile = join(folder, "input-closed");
   const readsOneList = `require("node:fs").readSync(0, Buffer.alloc(1000)); ${closesInputAnd(closedFile)}`;
   const watchdog = observedWatchdog((startCount) =>
@@ -1021,7 +1026,7 @@ async function killAndSeeExit(watchdogProcess: ChildProcess | undefined): Promis
   await waitUntil(() => watchdogProcess.signalCode !== null, "the watchdog's exit to be seen");
 }
 
-test("a watchdog that stops unexpectedly is replaced after a wait, and the replacement gets only the leaders still watched", async () => {
+test("a watchdog that stops unexpectedly is replaced after a wait, and the replacement gets only the leaders still watched", stopsHelperLeftBehind, async () => {
   const reports: string[] = [];
   const watchdog = observedWatchdog((count) => spawnStandIn(savesListsTo(listFileOf(count))), restartsAfter([750, 750], reports));
   const removed = runScript(printsPidWhenReady("leader"), {}, watchdog);

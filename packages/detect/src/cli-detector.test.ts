@@ -111,12 +111,15 @@ test("a PATH folder reached through a link and .. is the one the system uses", {
   assert.deepEqual(await find([throughLink, next]), { found: true, binaryPath });
 });
 
-test("ignores empty and relative PATH entries", async (t) => {
+test("ignores empty and relative PATH entries", async () => {
   writeProgram(join(folder, binaryFile("some-cli")));
   const previousFolder = process.cwd();
-  t.after(() => process.chdir(previousFolder));
   process.chdir(folder);
-  assert.deepEqual(await find(["", ".", relative(tmpdir(), folder)]), notFound);
+  try {
+    assert.deepEqual(await find(["", ".", relative(tmpdir(), folder)]), notFound);
+  } finally {
+    process.chdir(previousFolder);
+  }
 });
 
 test("Windows PATH search ignores relative and POSIX-only entries", async () => {

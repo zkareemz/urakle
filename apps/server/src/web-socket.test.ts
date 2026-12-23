@@ -104,6 +104,7 @@ test("reads a frame that arrives one byte at a time", async () => {
 });
 
 const mebibyte = 1024 * 1024;
+const systemTakesOneMessageOfAnySize = process.platform === "win32";
 
 type SilentPage = { socket: Socket; connection: WebSocketConnection; closed(): boolean };
 
@@ -128,8 +129,9 @@ function connectWithoutReading(): Promise<SilentPage> {
     });
     outgoing.on("upgrade", (_response, socket) => {
       socket.on("error", () => {});
-      if (accepted) resolve({ socket, connection: accepted, closed: () => closed });
-      else reject(new Error("The server did not accept the connection"));
+      if (!accepted) return reject(new Error("The server did not accept the connection"));
+      if (systemTakesOneMessageOfAnySize) accepted.send("x".repeat(mebibyte));
+      resolve({ socket, connection: accepted, closed: () => closed });
     });
     outgoing.on("error", reject);
     outgoing.end();
