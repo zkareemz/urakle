@@ -116,7 +116,7 @@ Codex's npm package is a Node script and takes the safe path, as does a directly
 
 - [x] Launchers that point to an `.exe` are resolved and started directly. Batch files that cannot be resolved are refused with a message naming `binaryPath`.
 - [x] The unused copy of this code in `packages/detect` is deleted, not patched (part of D5).
-- [ ] Prompts with line breaks, `"`, `&`, `%` and `^` arrive unchanged on Windows CI (T6). *Written and added to the Windows job; not run there yet.*
+- [x] Prompts with line breaks, `"`, `&`, `%` and `^` arrive unchanged on Windows CI (T6).
 - [ ] Installing into a non-ASCII folder works from `cmd.exe` and PowerShell (T12).
 
 #### 2. AUDIT-004: do not wait for agent CLIs (M, with AUDIT-005)
@@ -135,7 +135,7 @@ This matters more than its Medium rating suggests: agents act without asking, so
 
 | # | ID | What is unknown | Release criteria |
 | --- | --- | --- | --- |
-| 3 | AUDIT-006 | Whether starting, streaming, Stop and resuming work on Windows | The core flow runs on Windows CI with a stand-in agent, and no agent process survives Stop |
+| 3 | AUDIT-006 (closed 2026-12-23) | Whether starting, streaming, Stop and resuming work on Windows. They do, with a stand-in agent; step 2.4 lists two smaller gaps | The core flow runs on Windows CI with a stand-in agent, and no agent process survives Stop |
 | 4 | AUDIT-031 (new) | The deleted notes say no real agent CLI was ever run on Linux or on a Windows desktop. No later run is recorded | On macOS, Linux and Windows, with each real CLI: one turn, a follow-up, Stop, a signed-out attempt, a long prompt and one task for a named agent. Record the CLI versions. The task helper's quoting has never been tried on Windows |
 | 5 | AUDIT-032 (new) | Whether CI is green on this commit, and whether the npm and Homebrew steps run or are skipped silently (`release.yml:47-50`). GitHub and npm were not checked | CI green on the release commit; one install from each channel offered, plus an upgrade from 0.4.0 that keeps old chats |
 
@@ -173,13 +173,13 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 | --- | --- | --- | --- |
 | `[x]` 0.1 Restore a short `plan.md` and a known-limits file with both owner decisions; fix the links and the "proof of concept" line | AUDIT-030 | docs | S |
 | `[x]` 0.2 State the restrictions in the README | AUDIT-001 | docs | S |
-| `[~]` 0.3 Start `.exe` launchers directly, refuse batch files that cannot be resolved, delete the unused copy; write T6 first | AUDIT-002, part of D5 | `packages/runner`, `packages/detect`, CI | M |
+| `[x]` 0.3 Start `.exe` launchers directly, refuse batch files that cannot be resolved, delete the unused copy; write T6 first | AUDIT-002, part of D5 | `packages/runner`, `packages/detect`, CI | M |
 | `[x]` 0.4 Send the security headers | AUDIT-014 | `static-files.ts` | S |
 
 - **Acceptance:** T6 passes on Windows CI. The headers are on every page and file, with code blocks and the WebSocket still working. The README and `AGENTS.md` have no dead links.
 - **Rollback:** each step can be reverted alone and none changes stored data. Reverting 0.3 reopens the unsafe launch path, so prefer fixing it forward.
 
-**Status, 2026-12-23:** implemented. Step 0.3 stays open until T6 has passed on Windows CI. Notes for later steps:
+**Status, 2026-12-23:** done. T6 passed on Windows CI. Notes for later steps:
 
 - **0.3 also covers pnpm launchers, and npm launchers with Node options.** They took the unsafe path as well. The resolver was checked against launchers written by seven released versions of npm's and pnpm's generators.
 - **2.1:** a refused batch file gives its reason in the chat, but its missing models, limits and skills stay unexplained until AUDIT-005 is fixed.
@@ -189,9 +189,9 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 
 | Step | Protects | Modules | Effort |
 | --- | --- | --- | --- |
-| `[~]` 1.1 Browser tests T4 (create, send, stream, Stop, reload) and T5 (connection cut while sending) | Core journey, all of Phase 3 | `apps/web`, CI | M |
+| `[x]` 1.1 Browser tests T4 (create, send, stream, Stop, reload) and T5 (connection cut while sending) | Core journey, all of Phase 3 | `apps/web`, CI | M |
 | `[x]` 1.2 T2 (CLI that never answers) and T3 (render error), written to fail for now | AUDIT-003, 004 | `apps/server`, `apps/web` | S |
-| `[~]` 1.3 Run the core flow on Windows CI with a stand-in agent, then move the skipped tests over | AUDIT-006 | CI, `apps/server`, `packages/runner` | M |
+| `[x]` 1.3 Run the core flow on Windows CI with a stand-in agent, then move the skipped tests over | AUDIT-006 | CI, `apps/server`, `packages/runner` | M |
 | `[~]` 1.4 Pin the pnpm version; require typecheck, build and tests on all three systems before merging | Every later step | `package.json`, CI | S |
 
 - **Decision needed first:** 1.1 adds a browser test tool as a development dependency. It is justified, because the message box is the least protected part of the main journey.
@@ -199,7 +199,7 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - **Acceptance:** T4 and T5 pass on today's behaviour; T2 and T3 fail for the expected reason. Merge those two together with their fixes, so that `main` stays green.
 - **Rollback:** tests and CI only. Remove a flaky test instead of retrying it.
 
-**Status, 2026-12-23:** implemented and passing on macOS. Steps 1.1 and 1.3 stay open until they have passed on CI, step 1.4 until GitHub requires the checks. Notes for later steps:
+**Status, 2026-12-23:** 1.1 to 1.3 are done and pass on CI. Step 1.4 stays open until GitHub requires the checks. Notes for later steps:
 
 - **T2 and T3 are on `main` as `todo` tests,** so they run and fail without turning CI red. They were tried against throwaway fixes and passed. Nothing reports a `todo` test that starts to pass: 2.1 and 2.5 must remove the mark (`failsUntilInitIsImmediate`, `failsUntilFixed`).
 - **1.1:** the browser tool is `playwright-core`, run by `node:test` in `apps/web/browser`, on Linux CI only. T4 does not check chat titles or the half-written reply after Stop, because AUDIT-010 and AUDIT-009 change them.
