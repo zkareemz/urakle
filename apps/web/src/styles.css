@@ -10,16 +10,17 @@
 
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
-  --color-surface: light-dark(#ffffff, #1a1b20);
-  --color-soft: light-dark(#f1f2f5, #26282f);
-  --color-lift: light-dark(#dfe1e7, #3d404b);
-  --color-float: light-dark(#ffffff, #2f323b);
-  --color-ink: light-dark(#1a1b20, #e9eaee);
-  --color-muted: light-dark(#4e525d, #a9adb8);
-  --color-faint: light-dark(#666a76, #9297a3);
-  --color-point: light-dark(#868b98, #7b8090);
+  --spacing-panel: 16.75rem;
+  --color-surface: light-dark(#ffffff, var(--base-900));
+  --color-soft: light-dark(var(--base-100), var(--base-800));
+  --color-lift: light-dark(var(--base-200), var(--base-700));
+  --color-float: light-dark(#ffffff, color-mix(in oklab, var(--base-700), var(--base-800)));
+  --color-ink: light-dark(var(--base-900), var(--base-200));
+  --color-muted: light-dark(var(--base-600), color-mix(in oklab, var(--base-300), var(--base-400)));
+  --color-faint: light-dark(color-mix(in oklab, var(--base-500), var(--base-600)), var(--base-400));
+  --color-point: color-mix(in oklab, var(--base-400), var(--base-500));
   --color-accent: light-dark(#2c5cc5, #a9c8f5);
-  --color-on-accent: light-dark(#ffffff, #15171c);
+  --color-on-accent: light-dark(#ffffff, var(--base-950));
   --color-warning: light-dark(#96590a, #f0b95a);
   --color-danger: light-dark(#b3261e, #ffa3a3);
   --color-danger-soft: light-dark(#fdeceb, #3a2529);
@@ -33,6 +34,58 @@
 }
 
 @layer base {
+  :root, [data-theme="slate"] {
+    --base-100: var(--color-slate-100);
+    --base-200: var(--color-slate-200);
+    --base-300: var(--color-slate-300);
+    --base-400: var(--color-slate-400);
+    --base-500: var(--color-slate-500);
+    --base-600: var(--color-slate-600);
+    --base-700: var(--color-slate-700);
+    --base-800: var(--color-slate-800);
+    --base-900: var(--color-slate-900);
+    --base-950: var(--color-slate-950);
+  }
+
+  [data-theme="stone"] {
+    --base-100: var(--color-stone-100);
+    --base-200: var(--color-stone-200);
+    --base-300: var(--color-stone-300);
+    --base-400: var(--color-stone-400);
+    --base-500: var(--color-stone-500);
+    --base-600: var(--color-stone-600);
+    --base-700: var(--color-stone-700);
+    --base-800: var(--color-stone-800);
+    --base-900: var(--color-stone-900);
+    --base-950: var(--color-stone-950);
+  }
+
+  [data-theme="olive"] {
+    --base-100: var(--color-olive-100);
+    --base-200: var(--color-olive-200);
+    --base-300: var(--color-olive-300);
+    --base-400: var(--color-olive-400);
+    --base-500: var(--color-olive-500);
+    --base-600: var(--color-olive-600);
+    --base-700: var(--color-olive-700);
+    --base-800: var(--color-olive-800);
+    --base-900: var(--color-olive-900);
+    --base-950: var(--color-olive-950);
+  }
+
+  [data-theme="mist"] {
+    --base-100: var(--color-mist-100);
+    --base-200: var(--color-mist-200);
+    --base-300: var(--color-mist-300);
+    --base-400: var(--color-mist-400);
+    --base-500: var(--color-mist-500);
+    --base-600: var(--color-mist-600);
+    --base-700: var(--color-mist-700);
+    --base-800: var(--color-mist-800);
+    --base-900: var(--color-mist-900);
+    --base-950: var(--color-mist-950);
+  }
+
   :root {
     color-scheme: light dark;
     @apply bg-surface font-sans text-ink antialiased;

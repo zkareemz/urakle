@@ -39,7 +39,6 @@ type MessageInputProps = {
   choice: ReactNode;
   placeholder?: string;
   hint?: string;
-  children?: ReactNode;
   running?: boolean;
   enabled: boolean;
   autoFocus?: boolean;
@@ -61,7 +60,6 @@ export function MessageInput({
   choice,
   placeholder = "Write a follow-up",
   hint,
-  children,
   running = false,
   enabled,
   autoFocus = false,
@@ -381,7 +379,6 @@ export function MessageInput({
             <ArrowUp size={20} strokeWidth={2.25} />
           </ActionButton>
         </div>
-        {children}
       </div>
     </form>
   );

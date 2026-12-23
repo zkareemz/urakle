@@ -14,13 +14,11 @@ type SettingsSectionProps = {
   id: string;
   title: string;
   description: string;
-  addLabel: string;
-  canAdd: boolean;
-  onAdd(): void;
+  add?: { label: string; disabled: boolean; onPress(): void };
   children: ReactNode;
 };
 
-export function SettingsSection({ id, title, description, addLabel, canAdd, onAdd, children }: SettingsSectionProps) {
+export function SettingsSection({ id, title, description, add, children }: SettingsSectionProps) {
   return (
     <section aria-labelledby={id} className="mx-auto max-w-3xl px-4 pt-3 pb-12 sm:px-6">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
@@ -28,9 +26,11 @@ export function SettingsSection({ id, title, description, addLabel, canAdd, onAd
           <h1 id={id} className="text-[28px] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
           <p className="mt-1.5 max-w-[31.5rem] text-[15px] leading-[23px] text-muted">{description}</p>
         </div>
-        <ActionButton variant="secondary" className="h-9.5! pl-3!" isDisabled={!canAdd} onPress={onAdd}>
-          <Plus size={17} strokeWidth={1.75} />{addLabel}
-        </ActionButton>
+        {add && (
+          <ActionButton variant="secondary" className="h-9.5! pl-3!" isDisabled={add.disabled} onPress={add.onPress}>
+            <Plus size={17} strokeWidth={1.75} />{add.label}
+          </ActionButton>
+        )}
       </div>
       {children}
     </section>

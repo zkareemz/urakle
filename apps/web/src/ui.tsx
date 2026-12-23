@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { ShieldOff } from "lucide-react";
 import { Button, type ButtonProps } from "react-aria-components";
 
@@ -37,18 +36,6 @@ export function ActionButton({ variant = "primary", className = "", ...props }: 
       {...props}
       className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl text-sm font-medium transition data-pressed:scale-[.98] data-disabled:opacity-45 ${variants[variant]} ${className}`}
     />
-  );
-}
-
-export function Unfold({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
-  return (
-    <div
-      id={id}
-      inert={!open}
-      className={`grid transition-[grid-template-rows,opacity] duration-200 ease-snappy ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"}`}
-    >
-      <div className="min-h-0 overflow-hidden">{children}</div>
-    </div>
   );
 }
 

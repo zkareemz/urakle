@@ -124,7 +124,7 @@ export function AppView({
         onKeyDown={(event) => {
           if (!wideScreen.matches && event.key === "Escape" && !event.defaultPrevented) hideSidebar();
         }}
-        className={`w-full shrink-0 outline-none [view-transition-name:sidebar] md:w-75 ${sidebarOpen ? "flex" : "hidden"}`}
+        className={`w-full shrink-0 outline-none [view-transition-name:sidebar] md:w-panel ${sidebarOpen ? "flex" : "hidden"}`}
       >
         <Sidebar
           state={state}
@@ -140,7 +140,7 @@ export function AppView({
       <main
         tabIndex={-1}
         ref={main}
-        className={`min-w-0 flex-1 flex-col outline-none [view-transition-name:main] md:flex ${sidebarOpen ? "hidden" : "flex lg:[--sidebar-space:--spacing(75)]"} ${limitsShown ? "" : "xl:[--limits-space:--spacing(59)]"}`}
+        className={`min-w-0 flex-1 flex-col outline-none [view-transition-name:main] md:flex ${sidebarOpen ? "hidden" : "flex lg:[--sidebar-space:var(--spacing-panel)]"} ${limitsShown ? "" : "xl:[--limits-space:var(--spacing-panel)]"}`}
       >
         <header className={`@container relative h-16 shrink-0 ${panelSpace}`}>
           {!sidebarOpen && (
@@ -289,7 +289,7 @@ export function AppView({
         />
       )}
       {limitsShown && (
-        <div className="w-59 shrink-0 [view-transition-name:limits]">
+        <div className="w-panel shrink-0 [view-transition-name:limits]">
           <AgentLimitsPanel
             profiles={state.profiles}
             ready={state.ready}

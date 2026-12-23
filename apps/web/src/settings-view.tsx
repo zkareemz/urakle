@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import { Button, Form, Input, Label, TextArea, TextField } from "react-aria-components";
+import { Form, Input, Label, TextArea, TextField } from "react-aria-components";
 import type {
   CustomProfileInput,
   ListedCustomProfile,
@@ -11,12 +11,13 @@ import type {
 } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { agentSetup } from "./agent-menu.ts";
-import { AgentPicker, ChoiceSummary, defaultChoice, type AgentChoice } from "./agent-picker.tsx";
+import { AgentPickerButton, defaultChoice, type AgentChoice } from "./agent-picker.tsx";
 import type { SettingsRequest } from "./chat-state.ts";
 import { CustomProfileForm, CustomProfileRow } from "./custom-profiles.tsx";
 import { modelSelection } from "./model-selection.ts";
 import { formLabel, formRow, Note, RowActions, SettingsSection, textField } from "./settings-parts.tsx";
-import { ActionButton, NoApprovalNote, panelSpace, Unfold } from "./ui.tsx";
+import { ThemePicker } from "./theme-picker.tsx";
+import { ActionButton, NoApprovalNote, panelSpace } from "./ui.tsx";
 
 type SettingsViewProps = {
   agents: NamedAgent[];
@@ -71,9 +72,11 @@ export function SettingsView({
         id="agents-heading"
         title="Named agents"
         description="Give an agent, model and effort a name. Mention it with # in any chat, and the chat’s agent can hand it tasks."
-        addLabel="Add agent"
-        canAdd={!disabled && profiles.length > 0}
-        onAdd={() => setEditing({ section: "agents" })}
+        add={{
+          label: "Add agent",
+          disabled: disabled || profiles.length === 0,
+          onPress: () => setEditing({ section: "agents" }),
+        }}
       >
         {agents.length === 0 && !editedAgent && (
           <p className="mt-11 text-[15px] text-faint">
@@ -103,9 +106,11 @@ export function SettingsView({
         id="profiles-heading"
         title="Custom profiles"
         description="Installed agents are found automatically. Add your own for another account or another program of an agent."
-        addLabel="Add profile"
-        canAdd={!disabled && supportedAgents.length > 0}
-        onAdd={() => setEditing({ section: "profiles" })}
+        add={{
+          label: "Add profile",
+          disabled: disabled || supportedAgents.length === 0,
+          onPress: () => setEditing({ section: "profiles" }),
+        }}
       >
         {customProfiles.length === 0 && !editedProfile && <p className="mt-11 text-[15px] text-faint">No custom profiles yet.</p>}
         <ul className="mt-11 space-y-7">
@@ -124,6 +129,13 @@ export function SettingsView({
             </li>
           ))}
         </ul>
+      </SettingsSection>
+      <SettingsSection
+        id="theme-heading"
+        title="Color theme"
+        description="Saved in this browser. Light and dark mode follow your system."
+      >
+        <ThemePicker labelledBy="theme-heading" />
       </SettingsSection>
     </div>
   );
@@ -165,8 +177,6 @@ type AgentFormProps = {
 function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: AgentFormProps) {
   const [name, setName] = useState(agent?.name ?? "");
   const [newChoice, setNewChoice] = useState<AgentChoice>();
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerId = useId();
   const choice = newChoice ?? agent ?? defaultChoice(profiles);
   const [description, setDescription] = useState(agent?.description ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
@@ -200,23 +210,14 @@ function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: Age
           </TextField>
           <div className={formRow}>
             <span className={formLabel}>Runs on</span>
-            <div className="rounded-xl bg-soft">
-              <Button
-                aria-label="Agent, model and effort"
-                aria-expanded={pickerOpen}
-                aria-controls={pickerId}
-                isDisabled={saving}
-                onPress={() => setPickerOpen(!pickerOpen)}
-                className="flex min-h-10 w-full items-center gap-2.25 rounded-xl px-3 text-left text-[14.5px]"
-              >
-                <ChoiceSummary profile={profile} choice={choice} named />
-              </Button>
-              <Unfold id={pickerId} open={pickerOpen}>
-                <div className="px-3 pb-3">
-                  <AgentPicker profiles={profiles} choice={choice} disabled={saving} onChange={setNewChoice} />
-                </div>
-              </Unfold>
-            </div>
+            <AgentPickerButton
+              profiles={profiles}
+              choice={choice}
+              disabled={saving}
+              onChange={setNewChoice}
+              named
+              className="flex min-h-10 w-full items-center gap-2.25 rounded-xl bg-soft px-3 text-left text-[14.5px]"
+            />
           </div>
           <TextField className={formRow} value={description} onChange={setDescription} isDisabled={saving}>
             <Label className={formLabel}>Description</Label>

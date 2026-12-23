@@ -15,6 +15,7 @@ export const drawingReply = "Saved as drawing.svg";
 export const logosReply = "Saved logo.svg, wide.svg and icon.svg";
 export const scriptMark = "drawing-script-ran";
 const skillsFile = "skills.json";
+const modelsFile = "models.json";
 
 const serverEntry = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url));
 
@@ -34,11 +35,13 @@ const screenshot =
 const standInAgent = `
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
 if (args.includes("--no-session-persistence")) {
-  if (existsSync("${skillsFile}")) console.log(readFileSync("${skillsFile}", "utf8"));
+  const listing = args.includes("--safe-mode") ? join(import.meta.dirname, "${modelsFile}") : "${skillsFile}";
+  if (existsSync(listing)) console.log(readFileSync(listing, "utf8"));
   process.exit(0);
 }
 if (args[0] === "auth") {
@@ -104,13 +107,16 @@ export type AppUnderTest = {
   close(): Promise<void>;
 };
 
-export async function startApp(): Promise<AppUnderTest> {
+type StandInModel = { value: string; displayName: string; supportedEffortLevels: string[] };
+
+export async function startApp({ models }: { models?: StandInModel[] } = {}): Promise<AppUnderTest> {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "urakle-browser-")));
   const appDataFolder = join(folder, "app-data");
   const workingFolder = join(folder, "work");
   const emptyPathFolder = join(folder, "no-agents");
   for (const path of [appDataFolder, workingFolder, emptyPathFolder]) mkdirSync(path, { mode: 0o700 });
   const agentPath = installStandInAgent(folder);
+  if (models) writeFileSync(join(folder, modelsFile), controlResponse("models", { models }));
   const profile = { id: "stand-in", label: "Stand-in", agent: "claude", binaryPath: agentPath };
   writeFileSync(
     join(appDataFolder, "config.json"),
@@ -213,8 +219,11 @@ export async function seeTurnEnd(page: Page): Promise<void> {
 
 export function installSkill({ workingFolder }: AppUnderTest, name: string, description: string): void {
   const commands = [{ name, description: `${description} (user)`, descriptionEnding: " (user)" }];
-  const response = { subtype: "success", request_id: "skills", response: { commands } };
-  writeFileSync(join(workingFolder, skillsFile), JSON.stringify({ type: "control_response", response }));
+  writeFileSync(join(workingFolder, skillsFile), controlResponse("skills", { commands }));
+}
+
+function controlResponse(requestId: string, response: object): string {
+  return JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } });
 }
 
 export async function saveAgent(page: Page, name: string, description: string): Promise<void> {

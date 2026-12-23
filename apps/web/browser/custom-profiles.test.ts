@@ -41,6 +41,7 @@ test("a custom profile is added in Settings, runs a chat at once and is gone aft
 
   await openPicker(page);
   await agentChoice(page, "Second account").click();
+  await page.keyboard.press("Escape");
   await sendMessage(page, "hello");
   await seeText(page, replyTo("hello"));
   await seeTurnEnd(page);

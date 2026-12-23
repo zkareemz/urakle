@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import type { ModelSelection, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { effortScale, gridRows, moveInGrid, type Direction, type EffortLevel, type GridRow } from "./model-grid.ts";
@@ -27,7 +28,7 @@ const directions: Record<string, Direction> = { ArrowUp: "up", ArrowDown: "down"
 
 type ChoiceSummaryProps = { profile?: ProfileSummary; choice: AgentChoice; named?: boolean };
 
-export function ChoiceSummary({ profile, choice, named = false }: ChoiceSummaryProps) {
+function ChoiceSummary({ profile, choice, named = false }: ChoiceSummaryProps) {
   const { model, effort, modelOptions } = modelSelection(profile?.models, choice);
   if (!profile) return <span className="truncate text-muted">Choose an agent</span>;
   return (
@@ -40,7 +41,28 @@ export function ChoiceSummary({ profile, choice, named = false }: ChoiceSummaryP
   );
 }
 
-export function AgentPicker({ profiles, choice, disabled = false, onChange }: PickerProps) {
+type PickerButtonProps = PickerProps & { named?: boolean; className: string };
+
+export function AgentPickerButton({ named, className, ...picker }: PickerButtonProps) {
+  const { profiles, choice, disabled } = picker;
+  return (
+    <DialogTrigger>
+      <Button aria-label="Agent, model and effort" isDisabled={disabled} className={className}>
+        <ChoiceSummary profile={profiles.find(({ id }) => id === choice.profileId)} choice={choice} named={named} />
+      </Button>
+      <Popover
+        placement="bottom end"
+        className="w-[min(33rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl bg-float p-3 text-ink shadow-float transition duration-150 ease-snappy data-entering:scale-96 data-entering:opacity-0 data-exiting:scale-98 data-exiting:opacity-0"
+      >
+        <Dialog aria-label="Agent, model and effort" className="outline-none">
+          {({ close }) => <AgentPicker {...picker} onDone={close} />}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+function AgentPicker({ profiles, choice, disabled = false, onChange, onDone }: PickerProps & { onDone(): void }) {
   const profile = profiles.find(({ id }) => id === choice.profileId);
   const now = Date.now();
   const scale = useMemo(
@@ -50,10 +72,10 @@ export function AgentPicker({ profiles, choice, disabled = false, onChange }: Pi
   const mostModels = Math.max(1, ...profiles.map(({ models = [] }) => models.length));
 
   return (
-    <div className="@container" style={{ "--picker-height": `${1.875 + mostModels * 2.5 + 1.75}rem` } as CSSProperties}>
-      <div className="flex gap-4 pt-4 pr-1 pb-1 pl-1.5 @md:gap-6">
+    <div className="@container" style={{ "--picker-height": `${1.75 + mostModels * 2.25 + 1.75}rem` } as CSSProperties}>
+      <div className="flex gap-4 p-0.5">
         <ProfileRail profiles={profiles} chosen={choice.profileId} now={now} disabled={disabled} onChange={onChange} />
-        <div className="flex min-w-0 flex-1 flex-col @lg:min-h-(--picker-height)">
+        <div className="flex min-w-0 flex-1 flex-col @md:min-h-(--picker-height)">
           {profile && (
             <ModelGrid
               key={profile.id}
@@ -62,6 +84,7 @@ export function AgentPicker({ profiles, choice, disabled = false, onChange }: Pi
               scale={scale}
               disabled={disabled}
               onChange={(selection) => onChange({ profileId: profile.id, ...selection })}
+              onDone={onDone}
             />
           )}
           <div role="status" className="mt-auto space-y-0.5 pt-2 text-[13px] leading-5 text-faint wrap-anywhere">
@@ -103,7 +126,7 @@ function ProfileRail({ profiles, chosen, now, disabled, onChange }: ProfileRailP
   };
 
   return (
-    <div ref={rail} role="radiogroup" aria-label="Agent" aria-disabled={disabled} onKeyDown={onKeyDown} className="flex flex-col gap-2">
+    <div ref={rail} role="radiogroup" aria-label="Agent" aria-disabled={disabled} onKeyDown={onKeyDown} className="flex flex-col gap-1.5">
       {profiles.map((profile) => {
         const isChosen = profile.id === chosen;
         const used = shortTermPercent(profile.limits, now);
@@ -121,10 +144,10 @@ function ProfileRail({ profiles, chosen, now, disabled, onChange }: ProfileRailP
             tabIndex={isChosen || (index === -1 && profile === usable[0]) ? 0 : -1}
             disabled={disabled || profile.signedOut}
             onClick={() => !isChosen && onChange({ profileId: profile.id })}
-            className={`relative grid size-12 shrink-0 place-items-center rounded-full transition-colors ${isChosen ? "bg-lift" : "enabled:hover:bg-lift/50"} ${profile.signedOut ? "opacity-40 grayscale" : ""}`}
+            className={`relative grid size-10 shrink-0 place-items-center rounded-full transition-colors ${isChosen ? "bg-point/25" : "enabled:hover:bg-point/15"} ${profile.signedOut ? "opacity-40 grayscale" : ""}`}
           >
             <UsageRing used={profile.signedOut ? undefined : used} chosen={isChosen} />
-            <AgentLogo agent={profile.agent} size={22} />
+            <AgentLogo agent={profile.agent} size={18} />
             {badge && (
               <span className="absolute -right-1 -bottom-0.5 rounded-md bg-ink px-1 text-[11px] leading-4 font-semibold text-surface">{badge}</span>
             )}
@@ -139,7 +162,7 @@ function UsageRing({ used, chosen }: { used?: number; chosen: boolean }) {
   const color = used !== undefined && used >= highUsage ? "stroke-warning" : chosen ? "stroke-accent" : "stroke-faint";
   return (
     <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className="absolute inset-0 -rotate-90" strokeWidth="2">
-      <circle cx="24" cy="24" r="22" className="stroke-lift" />
+      <circle cx="24" cy="24" r="22" className="stroke-point/30" />
       {used !== undefined && used > 0 && (
         <circle cx="24" cy="24" r="22" pathLength="100" strokeDasharray={`${Math.min(used, 100)} 100`} className={color} />
       )}
@@ -153,13 +176,14 @@ type ModelGridProps = {
   scale: EffortLevel[];
   disabled: boolean;
   onChange(selection: ModelSelection): void;
+  onDone(): void;
 };
 
-function ModelGrid({ label, rows, scale, disabled, onChange }: ModelGridProps) {
+function ModelGrid({ label, rows, scale, disabled, onChange, onDone }: ModelGridProps) {
   const grid = useRef<HTMLDivElement>(null);
   const chosenRow = rows.find(({ chosen }) => chosen);
   const focusChosen = useFocusOnChange(grid, `${chosenRow?.model}/${chosenRow?.chosenLevel}`);
-  const columns = scale.length > 0 ? "@lg:grid-cols-[minmax(7rem,1fr)_minmax(0,var(--levels-width))]" : "";
+  const columns = scale.length > 0 ? "@md:grid-cols-[minmax(7rem,1fr)_minmax(0,var(--levels-width))]" : "";
 
   const onKeyDown = (event: KeyboardEvent) => {
     const direction = directions[event.key];
@@ -178,18 +202,18 @@ function ModelGrid({ label, rows, scale, disabled, onChange }: ModelGridProps) {
       aria-label="Model and effort"
       aria-disabled={disabled}
       onKeyDown={onKeyDown}
-      style={{ "--levels-width": `${scale.length * 5.25}rem` } as CSSProperties}
+      style={{ "--levels-width": `${scale.length * 3.75}rem` } as CSSProperties}
     >
       <div className={`grid items-center text-[13px] text-faint ${columns}`}>
-        <span className="truncate text-sm leading-7.5 text-muted">{label}</span>
-        <span aria-hidden="true" className="flex text-[11px] @lg:text-[13px]">
+        <span className="truncate leading-7 text-muted">{label}</span>
+        <span aria-hidden="true" className="flex text-[11px]">
           {scale.map(({ id, label }) => (
             <span key={id} className={`flex-1 truncate text-center ${id === chosenRow?.chosenLevel ? "text-ink" : ""}`}>{label}</span>
           ))}
         </span>
       </div>
       {rows.map((row) => (
-        <div key={row.model ?? ""} className={`grid items-center pb-2 @lg:h-10 @lg:pb-0 ${columns}`}>
+        <div key={row.model ?? ""} className={`grid items-center pb-1 @md:h-9 @md:pb-0 ${columns}`}>
           <button
             type="button"
             role="radio"
@@ -198,31 +222,34 @@ function ModelGrid({ label, rows, scale, disabled, onChange }: ModelGridProps) {
             title={row.resolvedModel ?? row.label}
             tabIndex={row.chosen && row.chosenLevel === undefined ? 0 : -1}
             disabled={disabled}
-            onClick={() => onChange({ model: row.model })}
-            className={`h-9 truncate rounded-lg text-left text-[15px] transition-colors hover:text-ink @lg:h-10 ${row.chosen ? "text-ink" : "text-muted"}`}
+            onClick={() => {
+              onChange({ model: row.model });
+              if (row.levels.length === 0) onDone();
+            }}
+            className={`h-8 truncate rounded-lg text-left text-sm transition-colors hover:text-ink ${row.chosen ? "text-ink" : "text-muted"}`}
           >
             {row.label}
           </button>
           {row.levels.length > 0
-            ? <EffortLine row={row} scale={scale} disabled={disabled} onChange={onChange} />
-            : <span className="text-[13px] text-faint @lg:pl-6.5">{row.note}</span>}
+            ? <EffortLine row={row} scale={scale} disabled={disabled} onChange={onChange} onDone={onDone} />
+            : <span className="text-[13px] text-faint @md:pl-4.5">{row.note}</span>}
         </div>
       ))}
     </div>
   );
 }
 
-type EffortLineProps = Pick<ModelGridProps, "scale" | "disabled" | "onChange"> & { row: GridRow };
+type EffortLineProps = Pick<ModelGridProps, "scale" | "disabled" | "onChange" | "onDone"> & { row: GridRow };
 
-function EffortLine({ row, scale, disabled, onChange }: EffortLineProps) {
+function EffortLine({ row, scale, disabled, onChange, onDone }: EffortLineProps) {
   const column = (level: string) => scale.findIndex(({ id }) => id === level);
   const center = (index: number) => ((index + 0.5) / scale.length) * 100;
   const first = column(row.levels[0]!);
   const last = column(row.levels.at(-1)!);
   const chosen = row.chosenLevel === undefined ? undefined : column(row.chosenLevel);
   return (
-    <div className="relative h-8 @lg:h-10">
-      <span className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-lift" style={{ left: `${center(first)}%`, width: `${center(last) - center(first)}%` }} />
+    <div className="relative h-8">
+      <span className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-point/35" style={{ left: `${center(first)}%`, width: `${center(last) - center(first)}%` }} />
       <span
         className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-accent motion-safe:transition-[width]"
         style={{ left: `${center(first)}%`, width: `${chosen === undefined ? 0 : center(chosen) - center(first)}%` }}
@@ -241,7 +268,10 @@ function EffortLine({ row, scale, disabled, onChange }: EffortLineProps) {
             title={effortLabel(level)}
             tabIndex={isChosen ? 0 : -1}
             disabled={disabled}
-            onClick={() => onChange({ model: row.model, effort: level })}
+            onClick={() => {
+              onChange({ model: row.model, effort: level });
+              onDone();
+            }}
             className="group absolute inset-y-0 grid place-items-center rounded-full data-focus-visible:outline-none"
             style={{ left: `${(index / scale.length) * 100}%`, width: `${100 / scale.length}%` }}
           >
@@ -252,7 +282,7 @@ function EffortLine({ row, scale, disabled, onChange }: EffortLineProps) {
       {chosen !== undefined && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 min-w-13 -translate-1/2 rounded-full bg-accent px-2 text-center text-xs leading-7 @lg:min-w-19 @lg:px-3 @lg:text-[13px] font-semibold whitespace-nowrap text-on-accent motion-safe:transition-[left]"
+          className="pointer-events-none absolute top-1/2 min-w-13 -translate-1/2 rounded-full bg-accent px-2 text-center text-xs leading-6 font-semibold whitespace-nowrap text-on-accent motion-safe:transition-[left]"
           style={{ left: `${center(chosen)}%` }}
         >
           {effortLabel(row.chosenLevel!)}

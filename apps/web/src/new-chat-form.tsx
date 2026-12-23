@@ -1,14 +1,14 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { Folder, LoaderCircle } from "lucide-react";
 import { Button, Input, TextField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import type { Chat, ModelSelection, NamedAgent, ProfileSummary, ServerMessage } from "@urakle/protocol";
-import { AgentPicker, ChoiceSummary, defaultChoice, usableProfiles, type AgentChoice } from "./agent-picker.tsx";
+import { AgentPickerButton, defaultChoice, usableProfiles, type AgentChoice } from "./agent-picker.tsx";
 import type { Submission } from "./chat-state.ts";
 import { MessageInput } from "./message-input.tsx";
 import { modelSelection } from "./model-selection.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 import { recentFolders } from "./recent-folders.ts";
-import { field, NoApprovalNote, panelSpace, Unfold } from "./ui.tsx";
+import { field, NoApprovalNote, panelSpace } from "./ui.tsx";
 
 type NewChatFormProps = {
   profiles: ProfileSummary[];
@@ -37,8 +37,6 @@ export function NewChatForm({
   const [chosenFolder, setChosenFolder] = useState<string>();
   const [picking, setPicking] = useState<string>();
   const [unavailable, setUnavailable] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerId = useId();
 
   useEffect(() => {
     if (!connected) setPicking(undefined);
@@ -127,16 +125,13 @@ export function NewChatForm({
         placeholder={agents.length > 0 ? "Describe the task. Use # to bring in another agent." : "Describe the task."}
         hint={ready && folder === "" ? "Choose a folder first" : ""}
         choice={profile && (
-          <Button
-            aria-label="Agent, model and effort"
-            aria-expanded={pickerOpen}
-            aria-controls={pickerId}
-            isDisabled={creating}
-            onPress={() => setPickerOpen(!pickerOpen)}
-            className={`mr-1 flex h-9 min-w-0 items-center gap-2.25 rounded-[11px] px-2.5 transition-colors data-hovered:bg-lift/70 ${pickerOpen ? "bg-lift" : ""}`}
-          >
-            <ChoiceSummary profile={profile} choice={choice} />
-          </Button>
+          <AgentPickerButton
+            profiles={profiles}
+            choice={choice}
+            disabled={creating}
+            onChange={setChosen}
+            className="mr-1 flex h-9 min-w-0 items-center gap-2.25 rounded-[11px] px-2.5 transition-colors data-hovered:bg-lift/70 aria-expanded:bg-lift"
+          />
         )}
         initialDraft={initialDraft}
         onDraftChange={onDraftChange}
@@ -146,11 +141,7 @@ export function NewChatForm({
         enabled={canCreate}
         onSend={(message) => onCreate(choice.profileId, folder, { model, effort }, message)}
         onDiscardSubmission={onDiscardMessage}
-      >
-        <Unfold id={pickerId} open={pickerOpen}>
-          <AgentPicker profiles={profiles} choice={choice} disabled={creating} onChange={setChosen} />
-        </Unfold>
-      </MessageInput>
+      />
       <div className="mx-auto flex w-full max-w-[49rem] justify-end px-6 sm:px-8.5"><NoApprovalNote /></div>
     </div>
   );

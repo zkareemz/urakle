@@ -24,6 +24,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Chat**: A conversation in the sidebar, titled with the first line of its first message. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
+**Color theme**: The gray palette of the web app, chosen in Settings: Slate (the default), Stone, Olive or Mist. Saved in the browser, not on the server. Separate from light and dark mode, which follow the system.
+
 **Custom profile**: A profile the user added in Settings: a name, an agent and optionally a program path and a config folder. Saved in the database and used without a restart. Its id comes from the agent and the name, and stays the same when the name changes.
 
 **Database copy**: The file `urakle.sqlite.backup`, saved next to the database before an upgrade changes its schema. Only the latest one is kept. urakle never reads it; the user can put it back by hand.

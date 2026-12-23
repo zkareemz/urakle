@@ -1,3 +1,4 @@
+import { attempt } from "./attempt.ts";
 import type { Submission } from "./chat-state.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 
@@ -57,12 +58,4 @@ function saveItem(storage: DraftStorage | undefined, key: string, value: string 
     if (value === undefined) storage?.removeItem(key);
     else storage?.setItem(key, value);
   });
-}
-
-function attempt<Result>(action: () => Result): Result | undefined {
-  try {
-    return action();
-  } catch {
-    return undefined;
-  }
 }

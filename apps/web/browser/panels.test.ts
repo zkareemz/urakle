@@ -27,13 +27,15 @@ async function placeOf(page: Page): Promise<number[]> {
   return [box.x, box.width].map(Math.round);
 }
 
-test("the middle stays in place when the side panels are hidden and in New chat", async () => {
+test("the middle is centered and stays in place when the side panels are hidden and in New chat", async () => {
   const page = await app.openPage();
   await createChat(page);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   for (const width of [1280, 1600]) {
     await page.setViewportSize({ width, height: 800 });
     const place = await placeOf(page);
+    const [left, boxWidth] = place as [number, number];
+    assert.ok(Math.abs(left - (width - left - boxWidth)) <= 1, `not centered at ${width}: ${place}`);
     for (const [press, wait] of [
       ["Hide sidebar", "Show sidebar"], ["Hide agent limits", "Show agent limits"],
       ["Show sidebar", "Hide sidebar"], ["Show agent limits", "Hide agent limits"],

@@ -70,6 +70,7 @@ As long as this is open:
 - The check that only one urakle uses a database may not work on network drives.
 - On Windows, the access rights of the app-data folder are not checked.
 - The `@` list shows the first 1,000 entries of a folder; there is no search across the project.
+- The color theme is saved per browser and address. When urakle uses another port, the page starts with Slate again.
 - In New chat, the `/` and `@` lists are not available: the server lists skills and files only for a chat that exists, so they work from the second message.
 
 ## Updates
@@ -85,7 +86,7 @@ As long as this is open:
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey, the message box, images from agents, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
 - Prompts over stdin and pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
 - Pasting images in browsers other than Chromium.
 - Images from real agents on Linux and Windows, and the paths of image files that agents name on Windows.
