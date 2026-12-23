@@ -1,15 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <style>
-    .tile { fill: #0f172a }
-    .letter { fill: #f8fafc }
-    .star { fill: #94a3b8 }
+    .outer { fill: #2c5cc5 }
+    .inner { fill: #ffffff }
     @media (prefers-color-scheme: dark) {
-      .tile { fill: #e2e8f0 }
-      .letter { fill: #0f172a }
-      .star { fill: #475569 }
+      .outer { fill: #a9c8f5 }
+      .inner { fill: #1a1b20 }
     }
   </style>
-  <rect class="tile" width="40" height="40" rx="11"/>
-  <path class="letter" d="M8 10.5 14 8v12.5a6 6 0 0 0 12 0V10l6-2.5v13a12 12 0 0 1-24 0Z"/>
-  <path class="star" d="M20 6c.8 4.1 1.9 5.4 5.5 6.5-3.6 1.1-4.7 2.4-5.5 6.5-.8-4.1-1.9-5.4-5.5-6.5C18.1 11.4 19.2 10.1 20 6Z"/>
+  <circle class="outer" cx="16" cy="16" r="16"/>
+  <circle class="inner" fill-opacity=".4" cx="12.6" cy="16" r="7.6"/>
+  <circle class="inner" fill-opacity=".62" cx="21.4" cy="16" r="5.4"/>
 </svg>

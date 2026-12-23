@@ -4,9 +4,10 @@ import { Button, type ButtonProps } from "react-aria-components";
 
 export function Mark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="4 4 32 32" aria-hidden="true">
-      <path className="fill-ink" d="M8 10.5 14 8v12.5a6 6 0 0 0 12 0V10l6-2.5v13a12 12 0 0 1-24 0Z" />
-      <path className="fill-accent" d="M20 6c.8 4.1 1.9 5.4 5.5 6.5-3.6 1.1-4.7 2.4-5.5 6.5-.8-4.1-1.9-5.4-5.5-6.5C18.1 11.4 19.2 10.1 20 6Z" />
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <circle className="fill-accent" cx="16" cy="16" r="16" />
+      <circle className="fill-surface" fillOpacity="0.4" cx="12.6" cy="16" r="7.6" />
+      <circle className="fill-surface" fillOpacity="0.62" cx="21.4" cy="16" r="5.4" />
     </svg>
   );
 }
