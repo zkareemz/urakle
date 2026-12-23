@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import type { Chat, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { Chat, ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type PageLimits, type Store } from "@urakle/store";
 import { createChatService, type ChatService, type Client } from "./chat-service.ts";
@@ -184,11 +184,29 @@ test("selection follows the chat into the event log, history and resumed command
   ]);
 });
 
-function send(requestId: string): ServerMessage[] {
+function send(requestId: string, prompt = "hello"): ServerMessage[] {
+  return handle({ type: "send", chatId, requestId, prompt });
+}
+
+function sendQueued(requestId: string): ServerMessage[] {
+  return handle({ type: "send-queued", chatId, requestId });
+}
+
+function handle(message: ClientMessage): ServerMessage[] {
   const replies: ServerMessage[] = [];
-  service.handle({ type: "send", chatId, requestId, prompt: "hello" }, collectingClient(replies));
+  service.handle(message, collectingClient(replies));
   return replies;
 }
+
+function queued(): [string, boolean][] {
+  return (store.getChat(chatId)?.queue ?? []).map(({ requestId, held }) => [requestId, held === true]);
+}
+
+function sentIds(): (string | undefined)[] {
+  return listEvents(store, chatId).flatMap((event) => (event.type === "user" ? [event.requestId] : []));
+}
+
+const completed = { code: 0, stoppedByUser: false };
 
 function stop(): ServerMessage[] {
   const replies: ServerMessage[] = [];
@@ -369,7 +387,7 @@ for (const write of ["user", "running", "session", "session-id", "turn-end", "id
   });
 }
 
-test("a turn whose end could not be saved keeps its chat running and blocked until Stop saves the end", () => {
+test("a turn whose end could not be saved keeps its chat running and its queue waiting until Stop saves the end", () => {
   send("first");
   const [first] = runs;
   assert.ok(first);
@@ -386,8 +404,7 @@ test("a turn whose end could not be saved keeps its chat running and blocked unt
     message: `Could not save how this turn ended: ${injectedError}. The chat stays running until it is saved; press Stop to try again.`,
   });
 
-  const [refusal] = send("second");
-  assert.match(refusal?.type === "error" ? refusal.message : "", /already running/);
+  assert.deepEqual(send("second"), []);
   stop();
   assert.equal(store.getChat(chatId)?.status, "running");
   assert.equal(runs.length, 1);
@@ -401,10 +418,10 @@ test("a turn whose end could not be saved keeps its chat running and blocked unt
   assert.equal(store.getChat(chatId)?.status, "idle");
   assert.equal(endsPerPrompt(listEvents(store, chatId)).join(), "1");
 
-  const [survivorRefusal] = send("second");
+  const [survivorRefusal] = sendQueued("second");
   assert.match(survivorRefusal?.type === "error" ? survivorRefusal.message : "", /still running/);
   first.survives = false;
-  assert.deepEqual(send("second"), []);
+  assert.deepEqual(sendQueued("second"), []);
   assert.equal(runs.length, 2);
 });
 
@@ -603,4 +620,91 @@ test("a later page that cannot be read is reported for its chat", async () => {
   await client.release();
   assert.deepEqual(client.replies.at(-1), { type: "error", message: "disk read failed", chatId });
   assert.equal(client.waiting(), 0);
+});
+
+test("messages sent during a turn are queued and sent in order, one per completed turn", () => {
+  send("first");
+  assert.deepEqual([send("second", "two"), send("third", "three")], [[], []]);
+  assert.deepEqual(queued(), [["second", false], ["third", false]]);
+  const latest = broadcasts.at(-1);
+  assert.deepEqual(latest?.type === "chat" && latest.chat.queue, store.getChat(chatId)?.queue);
+  assert.equal(runs.length, 1);
+  runs[0]!.exit(completed);
+  assert.deepEqual([commands[1]?.at(-1), queued()], ["two", [["third", false]]]);
+  runs[1]!.exit(completed);
+  assert.equal(commands[2]?.at(-1), "three");
+  runs[2]!.exit(completed);
+  assert.deepEqual([sentIds(), queued(), runs.length], [["first", "second", "third"], [], 3]);
+});
+
+const endings: [string, () => void][] = [
+  ["Stop", () => {
+    stop();
+    runs[0]!.exit({});
+  }],
+  ["a Stop that the agent beat by finishing", () => {
+    stop();
+    runs[0]!.exit(completed);
+  }],
+  ["a failed turn", () => runs[0]!.exit({ code: 1, stoppedByUser: false })],
+  ["a restart", restart],
+];
+
+for (const [name, end] of endings) {
+  test(`after ${name}, queued messages wait until they are sent or removed`, () => {
+    send("first");
+    for (const id of ["second", "third", "fourth"]) send(id, id);
+    end();
+    assert.deepEqual([runs.length, queued()], [1, [["second", true], ["third", true], ["fourth", true]]]);
+
+    assert.deepEqual(handle({ type: "remove-queued", chatId, requestId: "third" }), []);
+    assert.equal(handle({ type: "remove-queued", chatId, requestId: "third" })[0]?.type, "error");
+    assert.deepEqual(sendQueued("fourth"), []);
+    assert.equal(commands[1]?.at(-1), "fourth");
+    assert.deepEqual(queued(), [["second", true]]);
+    runs[1]!.exit(completed);
+    assert.equal(runs.length, 2);
+    send("fifth", "five");
+    assert.deepEqual(sendQueued("second"), []);
+    assert.deepEqual(queued(), [["second", false]]);
+    runs[2]!.exit(completed);
+    assert.equal(commands[3]?.at(-1), "second");
+    assert.deepEqual(sentIds(), ["first", "fourth", "fifth", "second"]);
+  });
+}
+
+test("a message is queued and sent only once, also when its page sends it again", () => {
+  send("first");
+  send("second");
+  const chat = store.getChat(chatId);
+  assert.deepEqual(send("second"), [{ type: "chat", chat }]);
+  assert.deepEqual(queued(), [["second", false]]);
+  runs[0]!.exit(completed);
+  assert.equal(send("second")[0]?.type, "history");
+  assert.deepEqual([runs.length, queued()], [2, []]);
+});
+
+test("an empty message is not queued, and a queued message that cannot start is held with an error", () => {
+  send("first");
+  assert.equal(send("empty", "  ")[0]?.type, "error");
+  send("second");
+  failWrite("user");
+  runs[0]!.exit(completed);
+  assert.deepEqual([runs.length, queued(), store.getChat(chatId)?.status], [1, [["second", true]], "idle"]);
+  assert.ok(broadcasts.some((message) => message.type === "error" && message.message.includes(injectedError)));
+  store.setTitle(chatId, "");
+  assert.deepEqual(sendQueued("second"), []);
+  assert.equal(runs.length, 2);
+});
+
+test("messages stay queued while urakle stops, and go away with their chat", () => {
+  send("first");
+  service.refuseNewTurns();
+  assert.deepEqual(send("second"), []);
+  runs[0]!.exit(completed);
+  assert.deepEqual([runs.length, queued()], [1, [["second", true]]]);
+  assert.deepEqual(handle({ type: "delete-chat", chatId }), []);
+  store.close();
+  withDatabase((db) => assert.equal(db.prepare("SELECT COUNT(*) AS count FROM queued_messages").get()?.["count"], 0));
+  store = openSqliteStore(dbPath);
 });

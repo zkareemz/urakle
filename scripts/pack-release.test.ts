@@ -67,6 +67,9 @@ test(
     assert.equal(versionRun.stdout.trim(), packed.version);
     assert.equal(versionRun.stderr, "");
 
+    const helperRun = spawnSync(process.execPath, [join(installDir, "app", "apps", "server", "bin", "urakle-agent.js")], { encoding: "utf8" });
+    assert.match(helperRun.stderr, /^urakle-agent error: Usage: urakle-agent\.js/);
+
     const child = spawn(installedBinary, ["--no-open"], {
       cwd: tempFolder,
       env: {

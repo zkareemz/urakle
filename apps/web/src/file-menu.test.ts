@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FolderEntry } from "@urakle/protocol";
 import { fileToken, insertEntry, matchingEntries } from "./file-menu.ts";
-import { chipMark as chip } from "./message-draft.ts";
+import { chipMark as chip, type Draft } from "./message-draft.ts";
 
 const file = (name: string): FolderEntry => ({ name, kind: "file" });
 const folder = (name: string): FolderEntry => ({ name, kind: "folder" });
@@ -43,7 +43,9 @@ test("matching hides dot entries unless the filter starts with a dot, and keeps 
 
 test("picking a folder opens it as text, picking a file turns the mention into a chip followed by a space", () => {
   const token = { start: 6, end: 11, folder: "s/", filter: "c" };
-  const draft = (text: string, files: string[] = ["one"]) => ({ text, files });
+  const draft = (text: string, files: string[] = ["one"]): Draft => ({
+    text, chips: files.map((value) => ({ kind: "file", value })),
+  });
   assert.deepEqual(insertEntry(draft(`${chip} see @s/c`), { ...token, end: 10 }, folder("components")), {
     draft: draft(`${chip} see @s/components/`), cursor: 20,
   });

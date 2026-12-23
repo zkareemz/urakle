@@ -8,10 +8,11 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
-import { ArrowUp, File, Folder, Square } from "lucide-react";
+import { ArrowUp, Bot, File, Folder, Square } from "lucide-react";
 import { Button } from "react-aria-components";
-import type { AgentKind } from "@urakle/protocol";
+import type { AgentKind, NamedAgent, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
+import { agentSetup, agentToken, insertAgent, type AgentSetup, type AgentToken } from "./agent-menu.ts";
 import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
 import { readDraft, renderDraft, selectOffset, selectedRange } from "./editor-dom.ts";
 import { fileToken, insertEntry, matchingEntries, type FileToken } from "./file-menu.ts";
@@ -27,11 +28,12 @@ import {
   type Draft,
 } from "./message-draft.ts";
 import { recallPrompt } from "./prompt-history.ts";
+import { matchByName } from "./name-match.ts";
 import { insertSkill, matchingSkills, skillToken, type SkillToken } from "./skill-menu.ts";
 
-type ActiveToken = ({ kind: "skill" } & SkillToken) | ({ kind: "file" } & FileToken);
+type ActiveToken = ({ kind: "skill" } & SkillToken) | ({ kind: "file" } & FileToken) | ({ kind: "agent" } & AgentToken);
 
-type MenuItem = { key: string; label: string; description?: string; icon?: "file" | "folder" };
+type MenuItem = { key: string; label: string; description?: string; icon?: "file" | "folder"; setup?: AgentSetup };
 
 type Insertion = { draft: Draft; cursor: number };
 
@@ -55,6 +57,8 @@ type MessageInputProps = {
   submission: Submission | undefined;
   skills?: ChatSkills;
   files?: ChatFolders;
+  agents?: readonly NamedAgent[];
+  profiles?: readonly ProfileSummary[];
   onListFiles?(folder: string): void;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
@@ -73,6 +77,8 @@ export function MessageInput({
   submission,
   skills,
   files,
+  agents = [],
+  profiles = [],
   onListFiles,
   onSend,
   onDiscardSubmission,
@@ -85,7 +91,8 @@ export function MessageInput({
   const [dismissedToken, setDismissedToken] = useState<string>();
   const [recalled, setRecalled] = useState<number>();
   const editor = useRef<HTMLDivElement>(null);
-  const chipIcon = useRef<HTMLSpanElement>(null);
+  const fileIcon = useRef<HTMLSpanElement>(null);
+  const agentIcon = useRef<HTMLSpanElement>(null);
   const pendingCursor = useRef<number>(undefined);
   const menuId = useId();
   const submittedPrompt = submission?.prompt;
@@ -95,19 +102,21 @@ export function MessageInput({
   }, [draft, sentDraft, submittedPrompt]);
   const prompt = promptOf(shown);
   const awaitingServer = submission !== undefined && submission.status !== "not-sent";
-  const canSend = connected && !running && !awaitingServer && prompt.trim() !== "";
+  const canSend = connected && !awaitingServer && prompt.trim() !== "";
   const placeholder = running ? "Write a follow-up…" : "Message the agent…";
   const activeToken = (text: string, at: number): ActiveToken | undefined => {
     if (awaitingServer) return undefined;
     const skill = skills && skillToken(text, at);
     if (skill) return { kind: "skill", ...skill };
+    const agent = agentToken(text, at, agents);
+    if (agent) return { kind: "agent", ...agent };
     const file = onListFiles && fileToken(text, at);
     return file ? { kind: "file", ...file } : undefined;
   };
   const token = activeToken(shown.text, cursor);
   const tokenKey = token && keyOf(token, shown.text);
   const menuOpen = token !== undefined && tokenKey !== dismissedToken;
-  const menu = menuOpen ? buildMenu(token, shown, skills, files) : undefined;
+  const menu = menuOpen ? buildMenu(token, shown, { skills, files, agents, profiles }) : undefined;
   const matches = menu?.items ?? [];
   const active = Math.min(activeIndex, matches.length - 1);
   const fileFolder = menuOpen && token.kind === "file" ? token.folder : undefined;
@@ -141,7 +150,12 @@ export function MessageInput({
   useLayoutEffect(() => {
     const element = editor.current;
     if (!element) return;
-    if (!sameDraft(readDraft(element), shown)) renderDraft(element, shown, chipIcon.current?.firstChild ?? null);
+    if (!sameDraft(readDraft(element), shown)) {
+      renderDraft(element, shown, {
+        file: fileIcon.current?.firstChild ?? null,
+        agent: agentIcon.current?.firstChild ?? null,
+      });
+    }
     if (pendingCursor.current !== undefined) {
       element.focus();
       selectOffset(element, pendingCursor.current);
@@ -304,8 +318,11 @@ export function MessageInput({
             onDrop={(event) => event.preventDefault()}
             className="block min-h-8 max-h-[28dvh] w-full overflow-y-auto whitespace-pre-wrap wrap-break-word px-1.5 py-1 text-base leading-6 outline-none sm:min-h-14 sm:text-[15px]"
           />
-          <span ref={chipIcon} hidden>
+          <span ref={fileIcon} hidden>
             <File size={14} className="shrink-0 text-muted" />
+          </span>
+          <span ref={agentIcon} hidden>
+            <Bot size={14} className="shrink-0 text-muted" />
           </span>
         </div>
         <div className="@container mt-2 flex items-center gap-2 pl-1.5">
@@ -314,27 +331,26 @@ export function MessageInput({
             <span className="sr-only">{profile}</span>
             <span className="wrap-anywhere">{selection}</span>
           </div>
-          {running ? (
+          <span className="mr-1 hidden shrink-0 text-xs text-muted @lg:block">
+            {running ? "Sent when this turn ends" : "Shift + Enter for a new line"}
+          </span>
+          {running && (
             <Button
-              className="flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-surface data-disabled:opacity-40"
+              className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-surface data-disabled:opacity-40"
               isDisabled={!connected}
               onPress={onStop}
             >
               <Square size={12} fill="currentColor" />Stop
             </Button>
-          ) : (
-            <>
-              <span className="mr-1 hidden shrink-0 text-xs text-muted @lg:block">Shift + Enter for a new line</span>
-              <Button
-                type="submit"
-                aria-label="Send message"
-                className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-surface transition data-hovered:brightness-90 data-disabled:opacity-50"
-                isDisabled={!canSend}
-              >
-                <ArrowUp size={21} strokeWidth={2.25} />
-              </Button>
-            </>
           )}
+          <Button
+            type="submit"
+            aria-label={running ? "Queue message" : "Send message"}
+            className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-surface transition data-hovered:brightness-90 data-disabled:opacity-50"
+            isDisabled={!canSend}
+          >
+            <ArrowUp size={21} strokeWidth={2.25} />
+          </Button>
         </div>
       </div>
     </form>
@@ -348,9 +364,22 @@ function keyOf(token: ActiveToken, text: string): string {
 function buildMenu(
   token: ActiveToken,
   draft: Draft,
-  skills: ChatSkills | undefined,
-  files: ChatFolders | undefined,
+  { skills, files, agents = [], profiles = [] }: Pick<MessageInputProps, "skills" | "files" | "agents" | "profiles">,
 ): Menu {
+  if (token.kind === "agent") {
+    const found = matchByName(agents, token.query);
+    return {
+      label: "Agents",
+      items: found.map((agent) => ({
+        key: agent.id,
+        label: `#${agent.name}`,
+        description: agent.description,
+        setup: agentSetup(agent, profiles),
+      })),
+      empty: "No agents found.",
+      insert: (index) => insertAgent(draft, token, found[index]!),
+    };
+  }
   if (token.kind === "skill") {
     const found = matchingSkills(skills?.list ?? [], token.query);
     return {
@@ -385,13 +414,13 @@ type SuggestionMenuProps = {
 function SuggestionMenu({ id, menu, active, onHover, onPick }: SuggestionMenuProps) {
   if (menu.items.length === 0) {
     return (
-      <p role="status" className="absolute inset-x-0 bottom-full mb-2 rounded-2xl border border-outline bg-surface px-4 py-3 text-sm text-muted shadow-lg">
+      <p role="status" className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-2xl border border-outline bg-surface px-4 py-3 text-sm text-muted shadow-lg">
         {menu.empty}
       </p>
     );
   }
   return (
-    <div className="absolute inset-x-0 bottom-full mb-2 flex max-h-72 flex-col rounded-2xl border border-outline bg-surface p-1 shadow-lg">
+    <div className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col rounded-2xl border border-outline bg-surface p-1 shadow-lg">
       <ul id={id} role="listbox" aria-label={menu.label} className="min-h-0 overflow-y-auto">
         {menu.items.map((item, index) => (
           <li
@@ -406,8 +435,11 @@ function SuggestionMenu({ id, menu, active, onHover, onPick }: SuggestionMenuPro
           >
             {item.icon === "folder" && <Folder size={15} className="shrink-0 text-muted" aria-hidden />}
             {item.icon === "file" && <File size={15} className="shrink-0 text-muted" aria-hidden />}
-            <div className="min-w-0">
-              <div className="truncate text-sm font-medium">{item.label}</div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 text-sm">
+                <span className={`truncate font-medium ${item.setup ? "max-w-3/4 shrink-0" : ""}`}>{item.label}</span>
+                {item.setup && <Setup {...item.setup} />}
+              </div>
               {item.description && <div className="truncate text-xs text-muted">{item.description}</div>}
             </div>
           </li>
@@ -415,5 +447,15 @@ function SuggestionMenu({ id, menu, active, onHover, onPick }: SuggestionMenuPro
       </ul>
       {menu.note && <p className="px-3 pt-1 pb-1.5 text-xs text-muted">{menu.note}</p>}
     </div>
+  );
+}
+
+function Setup({ profile, selection }: AgentSetup) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+      {profile && <AgentLogo agent={profile.agent} size={15} />}
+      {profile && <span className="sr-only">{profile.label}</span>}
+      <span className="truncate" title={selection}>{selection}</span>
+    </span>
   );
 }

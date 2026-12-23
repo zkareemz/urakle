@@ -1,8 +1,8 @@
-import type { ClientMessage, ProtocolVersion } from "@urakle/protocol";
+import type { ClientMessage, NamedAgentInput, ProtocolVersion } from "@urakle/protocol";
 
 type Fields = Record<string, unknown>;
 
-export const protocolVersion: ProtocolVersion = 2;
+export const protocolVersion: ProtocolVersion = 3;
 
 export function parseClientMessage(text: string): ClientMessage | "incompatible" | undefined {
   const value = parseJson(text);
@@ -40,9 +40,31 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
       return isString(value.requestId) && isString(value.chatId) && isString(value.prompt)
         ? { type: value.type, requestId: value.requestId, chatId: value.chatId, prompt: value.prompt }
         : undefined;
+    case "send-queued":
+    case "remove-queued":
+      return isString(value.chatId) && isString(value.requestId)
+        ? { type: value.type, chatId: value.chatId, requestId: value.requestId }
+        : undefined;
+    case "save-agent": {
+      const agent = readAgent(value.agent);
+      return isString(value.requestId) && agent ? { type: value.type, requestId: value.requestId, agent } : undefined;
+    }
+    case "delete-agent":
+      return isString(value.requestId) && isString(value.agentId)
+        ? { type: value.type, requestId: value.requestId, agentId: value.agentId }
+        : undefined;
     default:
       return undefined;
   }
+}
+
+function readAgent(value: unknown): NamedAgentInput | undefined {
+  if (!isObject(value)) return undefined;
+  const { id, name, profileId, model, effort, description, instructions } = value;
+  if (!isString(name) || !isString(profileId)) return undefined;
+  if (!isOptionalString(id) || !isOptionalString(model) || !isOptionalString(effort)) return undefined;
+  if (!isOptionalString(description) || !isOptionalString(instructions)) return undefined;
+  return { id, name, profileId, model, effort, description, instructions };
 }
 
 function parseJson(text: string): unknown {
@@ -55,6 +77,10 @@ function parseJson(text: string): unknown {
 
 function isObject(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || isString(value);
 }
 
 function isString(value: unknown): value is string {

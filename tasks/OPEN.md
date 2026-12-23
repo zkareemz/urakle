@@ -7,6 +7,15 @@ The number in brackets is the task that found it.
 None.
 
 ## Known limits
+- [Named agents] After a restart, tasks that were running are marked as failed, and results the main agent had not collected are not sent to it. They can still be read in the sub-chat.
+- [Named agents] The command in the note uses a POSIX shell's here-document and quoting. It was not tried with the shells agents use on Windows.
+- [Named agents] A shell call is hidden from the main chat only if it consists of nothing but task commands, one per line, with plain or quoted arguments or a here-document with a quoted end word. Everything else is shown next to the task line: variables, `;`, `&&`, redirections, `echo`, an unquoted here-document. agy cuts commands after 512 characters in its output, so its longer tasks are shown too.
+- [Named agents] On Windows these calls are always shown, until there is a check for the shells agents use there.
+- [Named agents] A result counts as read when a tool result of the main agent contains all of it. If the agent's CLI cuts or changes the output, the result is sent a second time. If the CLI reports the output of a background command that the agent never looked at (possible with Codex), it counts as read. It can always be read in the sub-chat.
+- [Named agents] Chats from before queued messages were added show a task command that Stop broke off as an error again.
+- [Named agents] A named agent's answer is its last message. It is cut after 20,000 characters, or shorter when all results of one turn together exceed about 120 KB (24 KB on Windows), and an agent CLI can cut long command output further.
+- [Named agents] A single task is accepted up to 1 MiB, but the prompt is passed as a command argument, so a task or message over the system's limit (about 128 KB on Linux, 32,000 characters on Windows) fails to start. Only added results are cut to fit.
+- [Named agents] The web app has no component tests for Settings, the task line and the sub-chat window.
 - [04] Stop and server shutdown miss a process that moved into its own process group if the process that started it has already exited (e.g. the agent itself ended first): nothing links it to the agent any more.
 - [04] An output line over 32 Mi characters is left out; the chat shows an error in its place.
 - [04] If the server and its watchdog are both force-killed, running agents are left behind. The same happens if the server is force-killed while the watchdog keeps failing to restart, which the terminal reports.

@@ -409,12 +409,12 @@ test("deletion reaches every tab and leaves the working folder intact", async ()
 
 test("answers hello with profile summaries, chats and the default working folder", async () => {
   const client = await connect();
-  client.send({ type: "hello", version: 2 });
+  client.send({ type: "hello", version: 3 });
   const init = await client.next(() => true);
   assert.equal(init.type, "init");
   assert.ok(init.serverStartedAt && init.serverStartedAt <= Date.now());
   const reconnected = await connect();
-  reconnected.send({ type: "hello", version: 2 });
+  reconnected.send({ type: "hello", version: 3 });
   const next = await reconnected.next(() => true);
   assert.equal(next.type, "init");
   assert.equal(next.serverStartedAt, init.serverStartedAt);
@@ -422,12 +422,13 @@ test("answers hello with profile summaries, chats and the default working folder
     type: "init",
     serverStartedAt: init.serverStartedAt,
     folderPicker: true,
-    version: 2,
+    version: 3,
     profiles: [
       { id: "fake", label: "Fake agent", agent: "claude" },
       { id: "missing", label: "Missing agent", agent: "claude" },
     ],
     chats: [],
+    agents: [],
     defaultWorkingFolder: workFolder,
   });
 });
@@ -455,7 +456,7 @@ test("only the requesting tab receives the chosen folder, cancellation or manual
 test("a page of another version is asked to reload, gets no init or updates and cannot send", async () => {
   const current = await connect();
   const chatId = await createChat(current);
-  for (const hello of [{ type: "hello" }, { type: "hello", version: 1 }, { type: "hello", version: 3 }]) {
+  for (const hello of [{ type: "hello" }, { type: "hello", version: 2 }, { type: "hello", version: 4 }]) {
     const other = await connect();
     other.send(hello as unknown as ClientMessage);
     const answer = await other.next(() => true);
@@ -469,7 +470,7 @@ test("a page of another version is asked to reload, gets no init or updates and 
     assert.deepEqual(await other.next(() => true), answer);
   }
   assert.deepEqual(listEvents(store, chatId), []);
-  current.send({ type: "hello", version: 2 });
+  current.send({ type: "hello", version: 3 });
   await current.next((message) => message.type === "init");
 });
 
@@ -504,7 +505,7 @@ test("model discovery and limits use each profile environment and share results 
   await restart({ profiles: [...profiles, missingAgent] });
   const expected = profiles.map(({ id }) => [{ id: "example-" + id, label: "example-" + id, effortLevels: ["low"] }]);
   const tabs = [await connect(), await connect()];
-  for (const client of tabs) client.send({ type: "hello", version: 2 });
+  for (const client of tabs) client.send({ type: "hello", version: 3 });
   for (const client of tabs) {
     const init = await client.next(() => true);
     assert.equal(init.type, "init");
@@ -523,7 +524,7 @@ test("model discovery and limits use each profile environment and share results 
     assert.deepEqual(seen, new Set(["12", "57"]));
   }
   const reloaded = await connect();
-  reloaded.send({ type: "hello", version: 2 });
+  reloaded.send({ type: "hello", version: 3 });
   const init = await reloaded.next(() => true);
   assert.equal(init.type, "init");
   assert.deepEqual(init.profiles.map((profile) => profile.limits?.hourly?.usedPercent), [12, 57, undefined]);
@@ -554,7 +555,7 @@ test("skills are listed for the asking tab from the chat's working folder", asyn
   `);
   const tabs = [await connect(), await connect()];
   for (const client of tabs) {
-    client.send({ type: "hello", version: 2 });
+    client.send({ type: "hello", version: 3 });
     await client.next((message) => message.type === "init");
   }
   const chatId = await createChat(tabs[0]!);
@@ -576,7 +577,7 @@ test("files are listed for the asking tab relative to the chat's working folder"
   mkdirSync(join(workFolder, "notes"), { recursive: true });
   writeFileSync(join(workFolder, "notes", "todo.md"), "");
   const client = await connect();
-  client.send({ type: "hello", version: 2 });
+  client.send({ type: "hello", version: 3 });
   await client.next((message) => message.type === "init");
   const chatId = await createChat(client);
   client.send({ type: "list-files", chatId, folder: "notes/" });
@@ -608,7 +609,7 @@ test("init retries only failed profiles and discards output from a failed model 
   const models = [{ id: "sample", label: "Sample", effortLevels: ["high", "low"] }];
   for (const expected of [[models, undefined], [models, models], [models, models]]) {
     const client = await connect();
-    client.send({ type: "hello", version: 2 });
+    client.send({ type: "hello", version: 3 });
     const init = await client.next(() => true);
     assert.equal(init.type, "init");
     assert.deepEqual(init.profiles.map((profile) => profile.models), expected);
@@ -629,7 +630,7 @@ test("limits reach other clients and reconnects only for the reporting profile",
   assert.equal(message.limits.weekly?.usedPercent, 50);
   await client.eventsUntilTurnEnd(chatId);
   const reloaded = await connect();
-  reloaded.send({ type: "hello", version: 2 });
+  reloaded.send({ type: "hello", version: 3 });
   const init = await reloaded.next((message) => message.type === "init");
   assert.equal(init.type, "init");
   const latest = init.profiles[0]?.limits;
@@ -741,16 +742,14 @@ test("keeps the session when a follow-up turn fails for another reason", async (
   assert.equal(store.getChat(chatId)?.sessionId, fixtureSession);
 });
 
-test("stops a running turn and rejects a second send meanwhile", async () => {
+test("stops a running turn and holds the message that was queued meanwhile", async () => {
   const client = await connect();
   const chatId = await createChat(client);
   sendPrompt(client, chatId, "wait");
   await client.nextEvent(({ type }) => type === "session");
 
-  sendPrompt(client, chatId, "again");
-  const rejected = await errorFor(client);
-  assert.equal(rejected.type === "error" && rejected.chatId, chatId);
-  assert.match(rejected.type === "error" ? rejected.message : "", /already running/);
+  sendPrompt(client, chatId, "again", "queued");
+  await client.next((message) => message.type === "chat" && message.chat.queue?.[0]?.held === undefined && message.chat.queue?.length === 1);
 
   client.send({ type: "stop", chatId });
   const end = await client.nextEvent(({ type }) => type === "turn-end");
@@ -761,22 +760,23 @@ test("stops a running turn and rejects a second send meanwhile", async () => {
     ["user", "session", "turn-end"],
   );
   assert.equal(loggedArgs().length, 1);
+  assert.deepEqual(store.getChat(chatId)?.queue, [{ requestId: "queued", prompt: "again", held: true }]);
 });
 
-test("a prompt from a second tab is rejected with its own id while the first tab's turn runs, and can be retried", async () => {
+test("a message from a second tab is queued while the first tab's turn runs, and runs once however often it is sent", async () => {
   const [first, second] = [await connect(), await connect()];
   const chatId = await createChat(first);
   sendPrompt(first, chatId, "wait", "from-first");
   sendPrompt(second, chatId, "hello", "from-second");
-  const rejected = await errorFor(second);
-  assert.equal(rejected.type === "error" && rejected.requestId, "from-second");
-  assert.equal(rejected.type === "error" && rejected.chatId, chatId);
+  sendPrompt(second, chatId, "hello", "from-second");
+  await first.next((message) => message.type === "chat" && message.chat.queue !== undefined);
   assert.deepEqual(promptIds(listEvents(store, chatId)), ["from-first"]);
 
   first.send({ type: "stop", chatId });
   await second.nextEvent(({ type }) => type === "turn-end");
-  sendPrompt(second, chatId, "hello", "from-second");
+  first.send({ type: "send-queued", chatId, requestId: "from-second" });
   await second.eventsUntilTurnEnd(chatId);
+  assert.equal(store.getChat(chatId)?.queue, undefined);
   assert.deepEqual(promptIds(listEvents(store, chatId)), ["from-first", "from-second"]);
 });
 

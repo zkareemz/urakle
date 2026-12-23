@@ -44,5 +44,9 @@ export function App() {
     send({ type: "list-skills", chatId: state.selectedChatId });
   }, [state.ready, state.initCount, state.selectedChatId, send]);
 
+  useEffect(() => {
+    if (state.ready && state.openSubChatId !== undefined) send({ type: "open-chat", chatId: state.openSubChatId });
+  }, [state.ready, state.initCount, state.openSubChatId, send]);
+
   return <AppView state={state} dispatch={dispatch} send={send} drafts={drafts} />;
 }

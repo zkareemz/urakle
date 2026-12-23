@@ -1,4 +1,4 @@
-import type { AgentSkill, Chat, ChatEvent, FolderEntry, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { AgentSkill, Chat, ChatEvent, FolderEntry, NamedAgent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -16,6 +16,8 @@ export type ChatFolder = { entries: FolderEntry[]; truncated?: true; unavailable
 
 export type ChatFolders = Record<string, ChatFolder>;
 
+export type AgentRequest = { requestId: string; status: "saving" | "saved" | "failed" };
+
 export type AppState = {
   connection: ConnectionStatus;
   incompatible: boolean;
@@ -27,7 +29,10 @@ export type AppState = {
   profiles: ProfileSummary[];
   defaultWorkingFolder: string | undefined;
   chats: Chat[];
+  agents: NamedAgent[];
+  agentRequest: AgentRequest | undefined;
   selectedChatId: string | undefined;
+  openSubChatId: string | undefined;
   pendingRequestId: string | undefined;
   histories: Record<string, StoredEvent[]>;
   loadingHistories: Record<string, StoredEvent[]>;
@@ -45,6 +50,8 @@ export type Action =
   | { type: "server"; message: ServerMessage }
   | { type: "incompatible" }
   | { type: "select-chat"; chatId: string | undefined }
+  | { type: "open-sub-chat"; chatId: string | undefined }
+  | { type: "agent-sent"; requestId: string }
   | { type: "create-chat-sent"; requestId: string }
   | { type: "prompt-sent"; chatId: string; requestId: string; prompt: string }
   | { type: "discard-submission"; chatId: string }
@@ -61,7 +68,10 @@ export function initialState(selectedChatId?: string, submissions: Record<string
     profiles: [],
     defaultWorkingFolder: undefined,
     chats: [],
+    agents: [],
+    agentRequest: undefined,
     selectedChatId,
+    openSubChatId: undefined,
     pendingRequestId: undefined,
     histories: {},
     loadingHistories: {},
@@ -82,6 +92,7 @@ export function reduce(state: AppState, action: Action): AppState {
         ...state,
         connection: action.status,
         ready: action.status === "open" && state.ready,
+        agentRequest: action.status === "open" ? state.agentRequest : undefined,
         pendingRequestId: action.status === "open" ? state.pendingRequestId : undefined,
         submissions: action.status === "open" ? state.submissions : unconfirmed(state.submissions),
       };
@@ -90,7 +101,11 @@ export function reduce(state: AppState, action: Action): AppState {
     case "incompatible":
       return { ...state, incompatible: true, ready: false, pendingRequestId: undefined };
     case "select-chat":
-      return { ...state, selectedChatId: action.chatId };
+      return { ...state, selectedChatId: action.chatId, openSubChatId: undefined };
+    case "open-sub-chat":
+      return { ...state, openSubChatId: action.chatId };
+    case "agent-sent":
+      return { ...state, agentRequest: { requestId: action.requestId, status: "saving" }, notice: undefined };
     case "create-chat-sent":
       return { ...state, pendingRequestId: action.requestId, notice: undefined };
     case "prompt-sent": {
@@ -108,6 +123,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
   switch (message.type) {
     case "init": {
       const chatIds = new Set(message.chats.map(({ id }) => id));
+      const linkedChat = message.chats.find(({ id }) => id === state.selectedChatId);
+      const openSubChat = message.chats.find(({ id }) => id === state.openSubChatId);
+      const { submissions, notice } = message.chats.reduce(acceptQueued, state);
       return {
         ...state,
         incompatible: false,
@@ -119,9 +137,12 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         profiles: message.profiles,
         defaultWorkingFolder: message.defaultWorkingFolder,
         chats: message.chats,
-        selectedChatId: state.selectedChatId && chatIds.has(state.selectedChatId) ? state.selectedChatId : undefined,
-        submissions: Object.fromEntries(Object.entries(state.submissions).filter(([id]) => chatIds.has(id))),
-        notice: state.notice?.chatId && !chatIds.has(state.notice.chatId) ? undefined : state.notice,
+        agents: message.agents,
+        agentRequest: undefined,
+        selectedChatId: linkedChat?.parent?.chatId ?? linkedChat?.id,
+        openSubChatId: linkedChat?.parent ? linkedChat.id : openSubChat?.id,
+        submissions: Object.fromEntries(Object.entries(submissions).filter(([id]) => chatIds.has(id))),
+        notice: notice?.chatId && !chatIds.has(notice.chatId) ? undefined : notice,
         pendingRequestId: undefined,
         histories: {},
         loadingHistories: {},
@@ -136,6 +157,11 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, folderResult: message };
     case "chats":
       return { ...state, chats: message.chats };
+    case "agents":
+      return { ...state, agents: message.agents };
+    case "agent-saved":
+      if (message.requestId !== state.agentRequest?.requestId) return state;
+      return { ...state, agentRequest: { ...state.agentRequest, status: "saved" } };
     case "limits":
       return {
         ...state,
@@ -144,16 +170,17 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         ),
       };
     case "chat":
-      return applyChat(state, message.chat);
+      return applyChat(acceptQueued(state, message.chat), message.chat);
     case "chat-created":
       if (message.requestId !== state.pendingRequestId) return state;
-      return { ...state, selectedChatId: message.chatId, pendingRequestId: undefined };
+      return { ...state, selectedChatId: message.chatId, openSubChatId: undefined, pendingRequestId: undefined };
     case "chat-deleted": {
       const { chatId } = message;
       return {
         ...state,
         chats: state.chats.filter(({ id }) => id !== chatId),
         selectedChatId: state.selectedChatId === chatId ? undefined : state.selectedChatId,
+        openSubChatId: state.openSubChatId === chatId ? undefined : state.openSubChatId,
         histories: without(state.histories, chatId),
         loadingHistories: without(state.loadingHistories, chatId),
         lastLiveSeqs: without(state.lastLiveSeqs, chatId),
@@ -183,7 +210,14 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "error": {
       const notice = message.chatId === undefined ? { message: message.message } : { message: message.message, chatId: message.chatId };
       const pendingRequestId = message.chatId === undefined ? undefined : state.pendingRequestId;
-      return { ...rejectSubmission(state, message.chatId, message.requestId), notice, pendingRequestId };
+      const { agentRequest } = state;
+      const isAgentRefused = agentRequest !== undefined && agentRequest.requestId === message.requestId;
+      return {
+        ...rejectSubmission(state, message.chatId, message.requestId),
+        notice,
+        pendingRequestId,
+        agentRequest: isAgentRefused ? { ...agentRequest, status: "failed" } : agentRequest,
+      };
     }
   }
 }
@@ -216,9 +250,16 @@ function unconfirmed(submissions: Record<string, Submission>): Record<string, Su
 }
 
 function acceptSubmission(state: AppState, event: ChatEvent): AppState {
-  const { chatId } = event;
+  return event.type === "user" ? acceptRequest(state, event.chatId, event.requestId) : state;
+}
+
+function acceptQueued(state: AppState, { id, queue = [] }: Chat): AppState {
+  return queue.reduce((accepted, { requestId }) => acceptRequest(accepted, id, requestId), state);
+}
+
+function acceptRequest(state: AppState, chatId: string, requestId: string | undefined): AppState {
   const submission = state.submissions[chatId];
-  if (submission === undefined || event.type !== "user" || event.requestId !== submission.requestId) return state;
+  if (submission === undefined || requestId !== submission.requestId) return state;
   return {
     ...state,
     submissions: without(state.submissions, chatId),
@@ -299,6 +340,14 @@ export function selectedChat(state: AppState): Chat | undefined {
   return state.chats.find(({ id }) => id === state.selectedChatId);
 }
 
+export function openSubChat(state: AppState): Chat | undefined {
+  return state.chats.find(({ id }) => id === state.openSubChatId);
+}
+
+export function subChatsOf(state: AppState, chatId: string): Chat[] {
+  return state.chats.filter(({ parent }) => parent?.chatId === chatId).reverse();
+}
+
 export function profileLabel(state: AppState, profileId: string): string {
   return state.profiles.find(({ id }) => id === profileId)?.label ?? profileId;
 }
@@ -311,5 +360,6 @@ export function chatName(chat: Chat): string {
 export function visibleNotice(state: AppState): Notice | undefined {
   const { notice } = state;
   if (notice?.chatId === undefined || notice.chatId === state.selectedChatId) return notice;
+  if (notice.chatId === state.openSubChatId) return notice;
   return undefined;
 }

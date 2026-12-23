@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useState } from "react";
+import { lazy, memo, Suspense, useState, type ReactNode } from "react";
 import { Check, ChevronDown, CircleAlert, CircleStop, Terminal, X } from "lucide-react";
 import { Button } from "react-aria-components";
 import { formatToolInput, previewOf, turnEndText } from "./event-text.ts";
@@ -18,6 +18,8 @@ export const EventItem = memo(function EventItem({ event, result }: ReplyItem) {
   switch (event.type) {
     case "text":
       return <AgentText text={event.text} />;
+    case "task-started":
+      return null;
     case "tool-call":
     case "tool-result":
       return <ToolList items={[{ event, result }]} />;
@@ -39,16 +41,25 @@ function toolSummary(input: unknown): string | undefined {
   if (typeof value === "string") return value.split("\n", 1)[0]?.slice(0, 120);
 }
 
-export const ToolList = memo(function ToolList({ items }: { items: ReplyItem[] }) {
+type ToolListProps = { items: ReplyItem[]; renderTask?(item: ReplyItem): ReactNode };
+
+export const ToolList = memo(function ToolList({ items, renderTask }: ToolListProps) {
   return (
     <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-panel text-[13px]">
-      {items.map(({ event, result }) => event.type === "tool-call"
-        ? <ToolDetails key={event.seq} name={event.name} input={event.input} result={result} />
-        : event.type === "tool-result" && <ToolDetails key={event.seq} name="Tool result" result={event} />)}
+      {items.map((item) => {
+        const { event, result } = item;
+        if (event.type === "task-started") return <div key={event.seq}>{renderTask?.(item)}</div>;
+        if (event.type === "tool-result") return <ToolDetails key={event.seq} name="Tool result" result={event} />;
+        if (event.type !== "tool-call") return null;
+        return <ToolDetails key={event.seq} name={event.name} input={event.input} result={result} />;
+      })}
     </div>
   );
-}, (before, after) => before.items.length === after.items.length &&
-  before.items.every((item, index) => item.event === after.items[index]?.event && item.result === after.items[index]?.result));
+}, (before, after) => before.renderTask === after.renderTask && before.items.length === after.items.length &&
+  before.items.every((item, index) => {
+    const next = after.items[index];
+    return item.event === next?.event && item.result === next.result && item.taskEnd === next.taskEnd;
+  }));
 
 type ToolDetailsProps = {
   name: string;
@@ -66,8 +77,8 @@ function ToolDetails({ name, input, result }: ToolDetailsProps) {
         {summary && <span className="min-w-0 flex-1 truncate font-mono text-xs">{summary}</span>}
         <span className="ml-auto">
           {result && (result.isError
-            ? <span className="flex items-center gap-1 text-danger"><X size={15} />Error</span>
-            : <span className="flex text-success"><Check size={16} /><span className="sr-only">Succeeded</span></span>)}
+            ? <Failure label="Error" />
+            : <Success label="Succeeded" />)}
         </span>
         <ChevronDown size={15} className="group-open:rotate-180" />
       </summary>
@@ -75,6 +86,14 @@ function ToolDetails({ name, input, result }: ToolDetailsProps) {
       {result && <ToolContent label={result.isError ? "Error output" : "Output"} text={result.output} />}
     </details>
   );
+}
+
+export function Failure({ label }: { label: string }) {
+  return <span className="flex items-center gap-1 text-danger"><X size={15} />{label}</span>;
+}
+
+export function Success({ label }: { label: string }) {
+  return <span className="flex text-success"><Check size={16} /><span className="sr-only">{label}</span></span>;
 }
 
 function ToolContent({ label, text }: { label: string; text: string }) {

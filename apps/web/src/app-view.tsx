@@ -3,13 +3,15 @@ import { ArrowLeft, CircleAlert, Folder, PanelLeftOpen, PanelRightOpen, WifiOff,
 import type { Chat, ClientMessage, ProfileSummary } from "@urakle/protocol";
 import { AgentLimitsPanel, LimitsDrawer } from "./agent-limits.tsx";
 import { AgentLogo } from "./agent-logo.tsx";
-import { chatName, selectedChat, visibleNotice, type Action, type AppState } from "./chat-state.ts";
+import { chatName, openSubChat, selectedChat, subChatsOf, visibleNotice, type Action, type AppState } from "./chat-state.ts";
 import { ChatView } from "./chat-view.tsx";
 import { DeleteChat } from "./delete-chat.tsx";
 import { selectionLabel } from "./model-selection.ts";
 import { NewChatForm } from "./new-chat-form.tsx";
+import { SettingsView } from "./settings-view.tsx";
 import { Sidebar } from "./sidebar.tsx";
-import { ActionButton, Mark } from "./ui.tsx";
+import { SubChatModal } from "./sub-chat-modal.tsx";
+import { ActionButton, Mark, RunStatus } from "./ui.tsx";
 
 type AppViewProps = {
   state: AppState;
@@ -17,6 +19,7 @@ type AppViewProps = {
   send(message: ClientMessage): boolean;
   initialFormOpen?: boolean;
   initialDraft?: string;
+  initialSettingsOpen?: boolean;
   drafts?: SavedDrafts;
 };
 
@@ -28,15 +31,18 @@ type SavedDrafts = {
 const wideScreen = window.matchMedia("(min-width: 48rem)");
 const roomForLimits = window.matchMedia("(min-width: 70rem)");
 
-export function AppView({ state, dispatch, send, initialFormOpen = false, initialDraft, drafts }: AppViewProps) {
+export function AppView({
+  state, dispatch, send, initialFormOpen = false, initialSettingsOpen = false, initialDraft, drafts,
+}: AppViewProps) {
   const [formOpen, setFormOpen] = useState(initialFormOpen);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [sidebarOpen, setSidebarOpen] = useState(() => wideScreen.matches);
   const [dockLimits, setDockLimits] = useState(() => roomForLimits.matches);
   const [limitsOpen, setLimitsOpen] = useState(true);
   const main = useRef<HTMLElement>(null);
   const sidebar = useRef<HTMLDivElement>(null);
   const chat = selectedChat(state);
+  const subChat = openSubChat(state);
   const notice = visibleNotice(state);
   const connected = state.connection === "open" && state.ready;
 
@@ -58,6 +64,13 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
   function showMain() {
     if (!wideScreen.matches) setSidebarOpen(false);
     requestAnimationFrame(() => main.current?.focus());
+  }
+
+  function openAgentChat(mainChatId: string, chatId: string) {
+    setSettingsOpen(false);
+    setFormOpen(false);
+    if (mainChatId !== state.selectedChatId) dispatch({ type: "select-chat", chatId: mainChatId });
+    dispatch({ type: "open-sub-chat", chatId });
   }
 
   function startChat() {
@@ -88,6 +101,10 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
             setSettingsOpen(false);
             dispatch({ type: "select-chat", chatId });
             setFormOpen(false);
+            showMain();
+          }}
+          onSelectSubChat={(mainChatId, chatId) => {
+            openAgentChat(mainChatId, chatId);
             showMain();
           }}
           onNew={startChat}
@@ -131,6 +148,7 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
               <DeleteChat
                 key={chat.id}
                 chat={chat}
+                subChats={subChatsOf(state, chat.id)}
                 connected={connected}
                 onDelete={() => send({ type: "delete-chat", chatId: chat.id })}
               />
@@ -169,6 +187,19 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
               <X size={16} />
             </ActionButton>
           </div>
+        )}
+        {settingsOpen && (
+          <SettingsView
+            agents={state.agents}
+            profiles={state.profiles}
+            request={state.agentRequest}
+            connected={connected}
+            onSave={(agent) => {
+              const requestId = crypto.randomUUID();
+              if (send({ type: "save-agent", requestId, agent })) dispatch({ type: "agent-sent", requestId });
+            }}
+            onDelete={(agentId) => send({ type: "delete-agent", requestId: crypto.randomUUID(), agentId })}
+          />
         )}
         {formOpen && (
           <div className={settingsOpen ? "hidden" : "flex min-h-0 flex-1"}>
@@ -216,11 +247,23 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
               }}
               onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId: chat.id })}
               onListFiles={(folder) => send({ type: "list-files", chatId: chat.id, folder })}
+              onSendQueued={(requestId) => send({ type: "send-queued", chatId: chat.id, requestId })}
+              onRemoveQueued={(requestId) => send({ type: "remove-queued", chatId: chat.id, requestId })}
+              onOpenSubChat={(chatId) => openAgentChat(chat.id, chatId)}
               onStop={() => send({ type: "stop", chatId: chat.id })}
             />
           </div>
         )}
       </main>
+      {subChat && (
+        <SubChatModal
+          key={subChat.id}
+          chat={subChat}
+          state={state}
+          onStop={() => send({ type: "stop", chatId: subChat.id })}
+          onClose={() => dispatch({ type: "open-sub-chat", chatId: undefined })}
+        />
+      )}
       {dockLimits && limitsOpen && (
         <div className="w-70 shrink-0">
           <AgentLimitsPanel profiles={state.profiles} ready={state.ready} onClose={() => setLimitsOpen(false)} />
@@ -231,7 +274,6 @@ export function AppView({ state, dispatch, send, initialFormOpen = false, initia
 }
 
 function ChatHeader({ chat, profile }: { chat: Chat; profile?: ProfileSummary }) {
-  const running = chat.status === "running";
   const selection = selectionLabel(chat, profile?.models);
   const agent = profile?.label ?? chat.profileId;
   return (
@@ -249,10 +291,7 @@ function ChatHeader({ chat, profile }: { chat: Chat; profile?: ProfileSummary })
         </span>
         <span className="truncate" title={selection}>{selection}</span>
       </div>
-      <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-soft px-2 py-1 text-xs font-medium text-muted sm:px-3" role="status">
-        <span className={`size-1.5 rounded-full ${running ? "bg-accent" : "bg-muted"}`} />
-        {running ? "Running" : "Idle"}
-      </span>
+      <RunStatus running={chat.status === "running"} />
     </>
   );
 }

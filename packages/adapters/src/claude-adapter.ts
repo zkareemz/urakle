@@ -5,6 +5,7 @@ import { claudeSkillsQuery } from "./claude-skills.ts";
 import { createClaudeParser } from "./claude-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
+import { shellCommandReader } from "./shell-command.ts";
 
 const binaryName = "claude";
 const headlessArgs = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
@@ -27,6 +28,7 @@ export const claudeAdapter: AgentAdapter = {
     };
   },
   createParser: createClaudeParser,
+  shellCommand: shellCommandReader("Bash", "command"),
   isSessionNotFound: (failureText, sessionId) =>
     failureText.includes(`No conversation found with session ID: ${sessionId}`),
 };

@@ -1,10 +1,21 @@
 import type { AgentAdapter, AgentParser } from "@urakle/adapters";
-import type { AgentEventBody, AgentLimits, Chat, Profile, ServerMessage, StoredEventBody } from "@urakle/protocol";
+import type {
+  AgentEventBody,
+  AgentLimits,
+  Chat,
+  Profile,
+  PromptOrigin,
+  ServerMessage,
+  StoredEventBody,
+} from "@urakle/protocol";
 import { run, type RunExit, type RunHandle } from "@urakle/runner";
 import type { SavedChange, Store } from "@urakle/store";
 import { maskSecrets } from "./mask-secrets.ts";
+import { reportsRefusal } from "./task-command.ts";
 
-type TurnEndBody = Extract<StoredEventBody, { type: "turn-end" }>;
+type ToolCallBody = Extract<StoredEventBody, { type: "tool-call" }>;
+
+export type TurnEndBody = Extract<StoredEventBody, { type: "turn-end" }>;
 
 const skippedLineMessage =
   "Part of the agent's output is missing here: it was too long for urakle to read.";
@@ -21,16 +32,20 @@ export type TurnOptions = {
   profile: Profile;
   adapter: AgentAdapter;
   prompt: string;
-  requestId: string;
+  sentPrompt?: string;
+  requestId?: string;
+  origin?: PromptOrigin;
+  isTaskCommand?(command: string): boolean;
   publish(message: ServerMessage): void;
   onLimits(limits: AgentLimits): void;
-  onEnd(): void;
+  onEnd(end: TurnEndBody): void;
   runCommand?: typeof run;
 };
 
 export type Turn = {
   stop(): Promise<void>;
   survivedStop(): boolean;
+  record(body: StoredEventBody): void;
 };
 
 export function startTurn({
@@ -39,7 +54,10 @@ export function startTurn({
   profile,
   adapter,
   prompt,
+  sentPrompt = prompt,
   requestId,
+  origin,
+  isTaskCommand,
   publish,
   onLimits,
   onEnd,
@@ -56,11 +74,13 @@ export function startTurn({
   let failure: string | undefined;
   let ended = false;
   let unsavedEnd: TurnEndBody | undefined;
+  let isStopping = false;
+  const taskCallIds = new Set<string>();
 
   const { model, effort } = chat;
-  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort }));
+  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort, origin }));
   try {
-    const command = adapter.buildCommand({ profile, prompt, sessionId, model, effort });
+    const command = adapter.buildCommand({ profile, prompt: sentPrompt, sessionId, model, effort });
     agentEnv = command.env;
     parser = adapter.createParser(onLimits);
     handle = runCommand({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });
@@ -71,9 +91,10 @@ export function startTurn({
     const errorText = describe(error);
     queueMicrotask(() => end(failedEnd(null, errorText)));
   }
-  return { stop, survivedStop };
+  return { stop, survivedStop, record };
 
   async function stop() {
+    isStopping = true;
     if (unsavedEnd !== undefined) {
       saveEnd(unsavedEnd);
       if (!survivedStop()) return;
@@ -135,7 +156,27 @@ export function startTurn({
       sessionId = body.sessionId;
       return;
     }
-    record(body);
+    record(marked(body));
+  }
+
+  function marked(body: StoredEventBody): StoredEventBody {
+    if (body.type === "tool-call") {
+      if (!givesOnlyTasks(body)) return body;
+      taskCallIds.add(body.callId);
+      return { ...body, delegation: true };
+    }
+    if (body.type !== "tool-result" || !taskCallIds.has(body.callId)) return body;
+    if (reportsRefusal(body.output)) return { ...body, isError: true };
+    return body.isError && isStopping ? { ...body, interrupted: true } : body;
+  }
+
+  function givesOnlyTasks(call: ToolCallBody): boolean {
+    try {
+      const command = adapter.shellCommand?.(call);
+      return command !== undefined && isTaskCommand?.(command) === true;
+    } catch {
+      return false;
+    }
   }
 
   function record(body: StoredEventBody) {
@@ -167,7 +208,7 @@ export function startTurn({
     }
     unsavedEnd = undefined;
     publishSaved(saved);
-    onEnd();
+    onEnd(body);
   }
 
   function attempt(step: () => void) {

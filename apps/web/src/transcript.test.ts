@@ -51,3 +51,32 @@ test("consecutive tool calls and results form one block, broken by any other eve
     [[2, 4], 5, [6]],
   );
 });
+
+const task: StoredEventBody = { type: "task-started", taskId: "t", agentName: "review", subChatId: "s", task: "Check" };
+
+test("a task folds its end into its line, also when it ends after the turn or in a later one", () => {
+  const end: StoredEventBody = { type: "task-ended", taskId: "t", reason: "completed" };
+  const later = read(user, task, { type: "turn-end", reason: "completed", exitCode: 0 }, user, end);
+  assert.deepEqual(later.map(({ reply }) => reply.map(({ taskEnd }) => taskEnd?.seq)), [[5], []]);
+  assert.equal(read(user, task)[0]?.reply[0]?.taskEnd, undefined);
+  assert.deepEqual(read(end)[0]?.reply ?? [], []);
+});
+
+test("commands that hand out tasks are hidden unless they fail, wherever their result arrives", () => {
+  const hidden = { ...call, delegation: true } as StoredEventBody;
+  const passed = { ...result, isError: false } as StoredEventBody;
+  const other: StoredEventBody = { ...call, callId: "b" } as StoredEventBody;
+  assert.deepEqual(read(user, hidden, task, passed)[0]?.reply.map(({ event }) => event.seq), [3]);
+  assert.deepEqual(read(user, hidden)[0]?.reply, []);
+  const failed = read(user, hidden, other, result)[0]?.reply;
+  assert.deepEqual(failed?.map((item) => [item.event.seq, item.result?.seq]), [[3, undefined], [2, 4]]);
+  assert.equal(replyBlocks(read(user, task, other)[0]?.reply ?? []).length, 1);
+});
+
+test("Stop hides only the task command it broke off", () => {
+  const hidden = { ...call, delegation: true } as StoredEventBody;
+  const interrupted = { ...result, interrupted: true } as StoredEventBody;
+  const stopped: StoredEventBody = { type: "turn-end", reason: "stopped", exitCode: null };
+  assert.deepEqual(read(user, hidden, task, interrupted, stopped)[0]?.reply.map(({ event }) => event.type), ["task-started", "turn-end"]);
+  assert.deepEqual(read(user, hidden, result, stopped)[0]?.reply.map(({ event }) => event.type), ["tool-call", "turn-end"]);
+});

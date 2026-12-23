@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, Folder, FolderOpen, LoaderCircle } from "lucide-react";
-import { Button, Form, Input, Label, ListBox, ListBoxItem, Popover, Select, SelectValue, TextField } from "react-aria-components";
+import { Folder, FolderOpen, LoaderCircle } from "lucide-react";
+import { Button, Form, Input, Label, TextField } from "react-aria-components";
 import type { ModelSelection, ProfileSummary, ServerMessage } from "@urakle/protocol";
-import { AgentLogo } from "./agent-logo.tsx";
-import { effortLabel, modelSelection } from "./model-selection.ts";
-import { ActionButton, Mark } from "./ui.tsx";
+import { AgentFields, type AgentChoice } from "./agent-fields.tsx";
+import { modelSelection } from "./model-selection.ts";
+import { ActionButton, field, Mark } from "./ui.tsx";
 
 type NewChatFormProps = {
   profiles: ProfileSummary[];
@@ -17,14 +17,10 @@ type NewChatFormProps = {
   onCreate(profileId: string, workingFolder: string, selection: ModelSelection): void;
 };
 
-const field = "flex h-11 w-full items-center gap-2.5 rounded-xl border border-outline bg-surface px-3 text-sm shadow-xs focus-within:border-accent";
-
 export function NewChatForm({
   profiles, defaultWorkingFolder, folderResult, onPick, creating, connected, onCancel, onCreate,
 }: NewChatFormProps) {
-  const [profileId, setProfileId] = useState(profiles[0]?.id ?? "");
-  const [modelId, setModelId] = useState<string>();
-  const [effortId, setEffortId] = useState<string>();
+  const [choice, setChoice] = useState<AgentChoice>({ profileId: profiles[0]?.id ?? "" });
   const [workingFolder, setWorkingFolder] = useState(defaultWorkingFolder ?? "");
   const [picking, setPicking] = useState<string>();
   const [unavailable, setUnavailable] = useState(false);
@@ -37,8 +33,8 @@ export function NewChatForm({
     if (folderResult.folder) setWorkingFolder(folderResult.folder);
   }, [folderResult, picking, connected]);
 
-  const selected = profiles.find((profile) => profile.id === profileId);
-  const { model, levels, effort } = modelSelection(selected?.models, modelId, effortId);
+  const selected = profiles.find(({ id }) => id === choice.profileId);
+  const { model, effort } = modelSelection(selected?.models, choice.model, choice.effort);
   const manual = !onPick || unavailable;
   const folder = manual ? workingFolder.trim() : workingFolder;
   const canCreate = selected !== undefined && connected && !creating && !picking && folder !== "";
@@ -49,7 +45,7 @@ export function NewChatForm({
         className="m-auto flex w-full min-w-0 max-w-md flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canCreate) onCreate(profileId, folder, { model: model?.id, effort });
+          if (canCreate) onCreate(choice.profileId, folder, { model: model?.id, effort });
         }}
       >
         <Mark size={36} />
@@ -63,42 +59,7 @@ export function NewChatForm({
         ) : (
           <>
             <h1 className="text-2xl font-semibold tracking-tight">Start a new chat</h1>
-            <ChoiceField
-              label="Agent"
-              options={profiles}
-              value={selected?.id}
-              disabled={creating}
-              onChange={(id) => {
-                setProfileId(id);
-                setModelId(undefined);
-                setEffortId(undefined);
-              }}
-            />
-            <div className="@container">
-              <div className="grid gap-5 @min-[25rem]:grid-cols-[minmax(0,1fr)_9rem] @min-[25rem]:gap-3">
-                <ChoiceField
-                  label="Model"
-                  options={selected?.models ?? []}
-                  value={model?.id}
-                  disabled={creating}
-                  placeholder="Profile default"
-                  allowDefault={!selected?.models?.some((option) => option.isDefault)}
-                  onChange={(id) => {
-                    setModelId(id);
-                    setEffortId(undefined);
-                  }}
-                />
-                <ChoiceField
-                  label="Effort"
-                  options={levels.map((id) => ({ id, label: effortLabel(id) }))}
-                  value={effort}
-                  disabled={creating}
-                  placeholder="Default"
-                  allowDefault={!model?.defaultEffort}
-                  onChange={setEffortId}
-                />
-              </div>
-            </div>
+            <AgentFields label="Agent" profiles={profiles} choice={choice} disabled={creating} onChange={setChoice} />
             {manual ? (
               <TextField className="flex flex-col gap-2" value={workingFolder} onChange={setWorkingFolder} isDisabled={creating}>
                 <Label className="text-sm font-medium">Working folder</Label>
@@ -144,63 +105,5 @@ export function NewChatForm({
         </div>
       </Form>
     </div>
-  );
-}
-
-type Choice = { id: string; label: string; agent?: string; resolvedModel?: string };
-
-function ChoiceField({ label, options, value, disabled, placeholder, allowDefault, onChange }: {
-  label: string;
-  options: Choice[];
-  value?: string;
-  disabled: boolean;
-  placeholder?: string;
-  allowDefault?: boolean;
-  onChange(id: string): void;
-}) {
-  const choices = allowDefault && placeholder ? [{ id: "", label: placeholder }, ...options] : options;
-  const selected = options.find((option) => option.id === value);
-  return (
-    <Select
-      className="flex min-w-0 flex-col gap-2"
-      value={value ?? (allowDefault ? "" : null)}
-      placeholder={placeholder}
-      onChange={(id) => onChange(String(id))}
-      isDisabled={disabled || !options.length}
-    >
-      <Label className="text-sm font-medium">{label}</Label>
-      <Button className={`${field} data-disabled:bg-panel data-disabled:text-muted`}>
-        {selected?.agent && <AgentLogo agent={selected.agent} />}
-        <SelectValue className="flex-1 truncate text-left">
-          {({ selectedText }) => (
-            <span title={selected?.resolvedModel ?? selected?.label}>{selectedText || placeholder}</span>
-          )}
-        </SelectValue>
-        <ChevronDown size={16} />
-      </Button>
-      <Popover className="w-(--trigger-width) overflow-auto rounded-xl border border-line bg-surface p-1 shadow-lg">
-        <ListBox className="outline-none">
-          {choices.map(({ id, label, agent, resolvedModel }) => (
-            <ListBoxItem
-              key={id}
-              id={id}
-              textValue={label}
-              className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm outline-none data-focused:bg-soft"
-            >
-              {({ isSelected }) => (
-                <>
-                  {agent && <AgentLogo agent={agent} />}
-                  <span className="flex-1 wrap-anywhere">
-                    {label}
-                    {resolvedModel && <span className="block text-xs text-muted">{resolvedModel}</span>}
-                  </span>
-                  {isSelected && <Check size={16} />}
-                </>
-              )}
-            </ListBoxItem>
-          ))}
-        </ListBox>
-      </Popover>
-    </Select>
   );
 }

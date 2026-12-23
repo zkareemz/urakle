@@ -1,17 +1,19 @@
-import { chipMark, withoutChipMarks, type Draft } from "./message-draft.ts";
+import { chipMark, withoutChipMarks, type Chip, type Draft } from "./message-draft.ts";
 
 export type TextRange = { start: number; end: number };
+
+export type ChipIcons = Record<Chip["kind"], Node | null>;
 
 const chipClass =
   "mx-px mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-soft px-1.5 align-top text-[0.92em] leading-5 font-medium select-none";
 
 export function readDraft(root: HTMLElement): Draft {
-  const draft: Draft = { text: "", files: [] };
+  const draft: Draft = { text: "", chips: [] };
   const visit = (node: Node) => {
-    const path = chipPath(node);
-    if (path !== undefined) {
+    const chip = chipOf(node);
+    if (chip !== undefined) {
       draft.text += chipMark;
-      draft.files.push(path);
+      draft.chips.push(chip);
     } else if (node instanceof Text) draft.text += withoutChipMarks(node.data);
     else if (isLineBreak(node, root)) draft.text += "\n";
     else node.childNodes.forEach(visit);
@@ -20,10 +22,11 @@ export function readDraft(root: HTMLElement): Draft {
   return draft;
 }
 
-export function renderDraft(root: HTMLElement, draft: Draft, icon: Node | null) {
+export function renderDraft(root: HTMLElement, draft: Draft, icons: ChipIcons) {
   const nodes: Node[] = [];
   draft.text.split(chipMark).forEach((text, index) => {
-    if (index > 0) nodes.push(chipElement(draft.files[index - 1] ?? "", icon));
+    const chip = draft.chips[index - 1];
+    if (chip) nodes.push(chipElement(chip, icons[chip.kind]));
     if (text) nodes.push(document.createTextNode(text));
   });
   if (draft.text.endsWith("\n") || draft.text.endsWith(chipMark)) nodes.push(document.createElement("br"));
@@ -48,22 +51,24 @@ export function selectOffset(root: HTMLElement, offset: number) {
   selection.collapse(node, nodeOffset);
 }
 
-function chipElement(path: string, icon: Node | null): HTMLElement {
+function chipElement({ kind, value }: Chip, icon: Node | null): HTMLElement {
   const chip = document.createElement("span");
   chip.contentEditable = "false";
-  chip.dataset.path = path;
-  chip.title = path;
+  chip.dataset.chip = value;
+  chip.dataset.kind = kind;
+  chip.title = value;
   chip.className = chipClass;
   if (icon) chip.append(icon.cloneNode(true));
   const name = document.createElement("span");
   name.className = "truncate";
-  name.textContent = path.split("/").filter(Boolean).at(-1) ?? path;
+  name.textContent = kind === "file" ? (value.split("/").filter(Boolean).at(-1) ?? value) : value;
   chip.append(name);
   return chip;
 }
 
-function chipPath(node: Node): string | undefined {
-  return node instanceof HTMLElement ? node.dataset.path : undefined;
+function chipOf(node: Node): Chip | undefined {
+  if (!(node instanceof HTMLElement) || node.dataset.chip === undefined) return undefined;
+  return { kind: node.dataset.kind === "agent" ? "agent" : "file", value: node.dataset.chip };
 }
 
 function isLineBreak(node: Node, root: HTMLElement): boolean {
@@ -71,7 +76,7 @@ function isLineBreak(node: Node, root: HTMLElement): boolean {
 }
 
 function lengthOf(node: Node, root: HTMLElement): number {
-  if (chipPath(node) !== undefined) return 1;
+  if (chipOf(node) !== undefined) return 1;
   if (node instanceof Text) return withoutChipMarks(node.data).length;
   if (node instanceof HTMLBRElement) return isLineBreak(node, root) ? 1 : 0;
   let total = 0;
@@ -84,15 +89,15 @@ function offsetOf(root: HTMLElement, target: Node, targetOffset: number): number
   const visit = (node: Node): boolean => {
     if (node === target) {
       if (node instanceof Text) total += withoutChipMarks(node.data.slice(0, targetOffset)).length;
-      else if (chipPath(node) !== undefined) total += targetOffset > 0 ? 1 : 0;
+      else if (chipOf(node) !== undefined) total += targetOffset > 0 ? 1 : 0;
       else for (const child of Array.from(node.childNodes).slice(0, targetOffset)) total += lengthOf(child, root);
       return true;
     }
-    if (chipPath(node) !== undefined && node.contains(target)) {
+    if (chipOf(node) !== undefined && node.contains(target)) {
       total += 1;
       return true;
     }
-    if (node instanceof Text || node instanceof HTMLBRElement || chipPath(node) !== undefined) {
+    if (node instanceof Text || node instanceof HTMLBRElement || chipOf(node) !== undefined) {
       total += lengthOf(node, root);
       return false;
     }
@@ -113,8 +118,8 @@ function positionOf(root: HTMLElement, offset: number): [Node, number] {
         continue;
       }
       const length = lengthOf(child, root);
-      if (remaining === 0 && (chipPath(child) !== undefined || child instanceof HTMLBRElement)) return [parent, index];
-      if (chipPath(child) === undefined && !(child instanceof HTMLBRElement) && remaining <= length) {
+      if (remaining === 0 && (chipOf(child) !== undefined || child instanceof HTMLBRElement)) return [parent, index];
+      if (chipOf(child) === undefined && !(child instanceof HTMLBRElement) && remaining <= length) {
         const inside = find(child);
         if (inside) return inside;
       }

@@ -1,4 +1,14 @@
-import type { AgentCapabilities, AgentEventBody, AgentKind, AgentLimits, AgentModel, AgentSkill, ModelSelection, Profile } from "@urakle/protocol";
+import type {
+  AgentCapabilities,
+  AgentEventBody,
+  AgentKind,
+  AgentLimits,
+  AgentModel,
+  AgentSkill,
+  JsonValue,
+  ModelSelection,
+  Profile,
+} from "@urakle/protocol";
 
 export type TurnRequest = ModelSelection & {
   profile: Profile;
@@ -11,6 +21,8 @@ export type AgentCommand = {
   args: string[];
   env: Record<string, string>;
 };
+
+export type ToolCall = { name: string; input?: JsonValue };
 
 export type TurnOutcome = { stoppedByUser: boolean };
 
@@ -40,5 +52,6 @@ export type AgentAdapter = {
   createModelsQuery?(profile: Profile): ModelsQuery;
   createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;
   createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
+  shellCommand?(call: ToolCall): string | undefined;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;
 };

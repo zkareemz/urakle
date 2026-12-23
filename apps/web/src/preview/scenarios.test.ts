@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { selectedChat, withoutReplacedTexts } from "../chat-state.ts";
+import { openSubChat, selectedChat, subChatsOf, withoutReplacedTexts } from "../chat-state.ts";
 import { scenarioFor, scenarios } from "./scenarios.ts";
 
 test("each scenario has a unique, bookmarkable id and a valid selection", () => {
@@ -47,4 +47,11 @@ test("live states show a partial reply, retry status or disconnected running cha
       assert.equal(state.ready, false);
     }
   }
+});
+
+test("the sub-chat scenario opens a finished sub-chat of the selected chat", () => {
+  const { state } = scenarioFor("sub-chat");
+  const chat = openSubChat(state);
+  assert.equal(chat?.parent?.chatId, state.selectedChatId);
+  assert.ok(chat && subChatsOf(state, state.selectedChatId ?? "").includes(chat));
 });

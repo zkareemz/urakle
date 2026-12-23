@@ -49,5 +49,5 @@ export function insertEntry(draft: Draft, token: FileToken, entry: FolderEntry):
     return { draft: replaceRange(draft, token.start, token.end, text), cursor: token.start + text.length };
   }
   const text = draft.text.startsWith(" ", token.end) ? chipMark : `${chipMark} `;
-  return { draft: replaceRange(draft, token.start, token.end, text, [path]), cursor: token.start + 2 };
+  return { draft: replaceRange(draft, token.start, token.end, text, [{ kind: "file", value: path }]), cursor: token.start + 2 };
 }

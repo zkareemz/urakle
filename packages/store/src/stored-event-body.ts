@@ -7,12 +7,25 @@ const bodyChecks: Record<StoredEventBody["type"], FieldsCheck> = {
   session: ({ sessionId }) => isString(sessionId),
   text: ({ text, messageId }) => isString(text) && isOptional(messageId, isString),
   "text-replaced": ({ messageIds }) => Array.isArray(messageIds) && messageIds.every(isString),
-  "tool-call": ({ callId, name }) => isString(callId) && isString(name),
-  "tool-result": ({ callId, output, isError }) =>
-    isString(callId) && isString(output) && typeof isError === "boolean",
+  "tool-call": ({ callId, name, delegation }) =>
+    isString(callId) && isString(name) && (delegation === undefined || delegation === true),
+  "tool-result": ({ callId, output, isError, interrupted }) =>
+    isString(callId) &&
+    isString(output) &&
+    typeof isError === "boolean" &&
+    (interrupted === undefined || interrupted === true),
   error: ({ message }) => isString(message),
-  user: ({ prompt, requestId, model, effort }) =>
-    isString(prompt) && isOptional(requestId, isString) && isOptional(model, isString) && isOptional(effort, isString),
+  "task-started": ({ taskId, agentName, subChatId, task }) =>
+    [taskId, agentName, subChatId, task].every(isString),
+  "task-ended": ({ taskId, reason, errorText }) =>
+    isString(taskId) &&
+    (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
+  user: ({ prompt, requestId, model, effort, origin }) =>
+    isString(prompt) &&
+    isOptional(requestId, isString) &&
+    isOptional(model, isString) &&
+    isOptional(effort, isString) &&
+    (origin === undefined || origin === "main-agent" || origin === "task-results"),
   "turn-end": ({ reason, exitCode, errorText }) =>
     (exitCode === null || typeof exitCode === "number") &&
     (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),

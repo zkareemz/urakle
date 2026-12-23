@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Chat, ChatEventBody, StoredEvent, StoredEventBody } from "@urakle/protocol";
+import type { Chat, ChatEventBody, StoredEvent, StoredEventBody, TaskEndBody } from "@urakle/protocol";
 import { isJsonValue } from "./json-value.ts";
+import { createMessageQueue } from "./message-queue.ts";
 import { migrate } from "./migrations.ts";
+import { createNamedAgents } from "./named-agents.ts";
 import { isObject, isStoredEventBody, isStoredEventType } from "./stored-event-body.ts";
 import type { EventPage, NewChat, PageLimits, SavedChange, Store, TurnEndBody } from "./store.ts";
 import { inTransaction } from "./transaction.ts";
@@ -17,6 +19,8 @@ type ChatRow = {
   session_id: string | null;
   model: string | null;
   effort: string | null;
+  parent_id: string | null;
+  agent_name: string | null;
   status: Chat["status"];
 };
 
@@ -29,7 +33,7 @@ type AppendedRow = {
 
 type EventRow = AppendedRow & { type: string };
 
-const chatColumns = "id, title, profile_id, working_folder, session_id, status, model, effort";
+const chatColumns = "id, title, profile_id, working_folder, session_id, status, model, effort, parent_id, agent_name";
 const insertEventSql = `INSERT INTO events (chat_id, seq, timestamp, type, body)
   SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM events WHERE chat_id = ?
   RETURNING chat_id, seq, timestamp, body`;
@@ -39,6 +43,7 @@ const interruptedEnd: TurnEndBody = {
   exitCode: null,
   errorText: "The turn was interrupted: urakle stopped before it ended.",
 };
+const interruptedTask = "The task was interrupted: urakle stopped before it ended.";
 const ownershipWaitMs = 200;
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
@@ -96,7 +101,22 @@ function closeInterruptedTurns(db: DatabaseSync): void {
       const chatId = String(row["chat_id"]);
       insertEvent.run(chatId, Date.now(), interruptedEnd.type, JSON.stringify(interruptedEnd), chatId);
     }
+    const openTasks = db.prepare(
+      `WITH tasks AS (
+         SELECT chat_id, type, CASE WHEN json_valid(body) THEN json_extract(body, '$.taskId') END AS task_id
+         FROM events WHERE type IN ('task-started', 'task-ended')
+       )
+       SELECT chat_id, task_id FROM tasks WHERE task_id IS NOT NULL
+       GROUP BY chat_id, task_id HAVING SUM(type = 'task-ended') = 0`,
+    );
+    for (const row of openTasks.all()) {
+      const chatId = String(row["chat_id"]);
+      const taskId = String(row["task_id"]);
+      const end: TaskEndBody = { type: "task-ended", taskId, reason: "failed", errorText: interruptedTask };
+      insertEvent.run(chatId, Date.now(), end.type, JSON.stringify(end), chatId);
+    }
     db.exec("UPDATE chats SET status = 'idle' WHERE status = 'running'");
+    db.exec("UPDATE queued_messages SET held = 1");
   });
 }
 
@@ -107,11 +127,16 @@ function isBusy(error: unknown): boolean {
 
 function createSqliteStore(db: DatabaseSync): Store {
   const insertChat = db.prepare(
-    `INSERT INTO chats (${chatColumns}, created_at) VALUES (?, ?, ?, ?, NULL, 'idle', ?, ?, ?) RETURNING ${chatColumns}`,
+    `INSERT INTO chats (${chatColumns}, created_at) VALUES (?, ?, ?, ?, NULL, 'idle', ?, ?, ?, ?, ?) RETURNING ${chatColumns}`,
   );
   const selectChats = db.prepare(`SELECT ${chatColumns} FROM chats ORDER BY created_at DESC, rowid DESC`);
   const selectChat = db.prepare(`SELECT ${chatColumns} FROM chats WHERE id = ?`);
   const deleteIdleChat = db.prepare("DELETE FROM chats WHERE id = ? AND status = 'idle'");
+  const clearSession = db.prepare("UPDATE chats SET session_id = NULL, note_hash = NULL WHERE id = ?");
+  const selectNoteHash = db.prepare("SELECT note_hash FROM chats WHERE id = ?");
+  const updateNoteHash = db.prepare("UPDATE chats SET note_hash = ? WHERE id = ?");
+  const agents = createNamedAgents(db);
+  const queue = createMessageQueue(db);
   const updateSessionId = db.prepare("UPDATE chats SET session_id = ? WHERE id = ?");
   const updateTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ?");
   const updateStatus = db.prepare("UPDATE chats SET status = ? WHERE id = ?");
@@ -124,9 +149,16 @@ function createSqliteStore(db: DatabaseSync): Store {
      AND CASE WHEN json_valid(body) THEN json_extract(body, '$.requestId') END = ?`,
   );
 
+  const selectTasks = db.prepare("SELECT body FROM events WHERE chat_id = ? AND type = 'task-started' ORDER BY seq");
+
+  const readChat = (row: ChatRow): Chat => {
+    const messages = queue.list(row.id);
+    return messages.length === 0 ? toChat(row) : { ...toChat(row), queue: messages };
+  };
+
   const getChat = (chatId: string): Chat | undefined => {
     const row = selectChat.get(chatId);
-    return row ? toChat(row as ChatRow) : undefined;
+    return row ? readChat(row as ChatRow) : undefined;
   };
 
   const requireChanged = (changes: number | bigint, chatId: string): void => {
@@ -172,11 +204,21 @@ function createSqliteStore(db: DatabaseSync): Store {
     });
 
   return {
-    createChat({ profileId, workingFolder, model, effort, title = "" }) {
-      const row = insertChat.get(randomUUID(), title, profileId, workingFolder, model ?? null, effort ?? null, Date.now());
+    createChat({ profileId, workingFolder, model, effort, title = "", parent }) {
+      const row = insertChat.get(
+        randomUUID(),
+        title,
+        profileId,
+        workingFolder,
+        model ?? null,
+        effort ?? null,
+        parent?.chatId ?? null,
+        parent?.agentName ?? null,
+        Date.now(),
+      );
       return toChat(row as ChatRow);
     },
-    listChats: () => selectChats.all().map((row) => toChat(row as ChatRow)),
+    listChats: () => selectChats.all().map((row) => readChat(row as ChatRow)),
     getChat,
     deleteChat(chatId) {
       if (deleteIdleChat.run(chatId).changes) return;
@@ -184,18 +226,47 @@ function createSqliteStore(db: DatabaseSync): Store {
       throw new Error("Stop the running chat before deleting it.");
     },
     setSessionId(chatId, sessionId) {
-      requireChanged(updateSessionId.run(sessionId ?? null, chatId).changes, chatId);
+      const { changes } = sessionId === undefined ? clearSession.run(chatId) : updateSessionId.run(sessionId, chatId);
+      requireChanged(changes, chatId);
     },
     setTitle(chatId, title) {
       requireChanged(updateTitle.run(title, chatId).changes, chatId);
     },
     appendEvent,
-    beginTurn: (chatId, prompt) => appendWithChange(chatId, prompt, () => updateStatus.run("running", chatId).changes),
+    beginTurn: (chatId, prompt) =>
+      appendWithChange(chatId, prompt, () => {
+        if (prompt.requestId !== undefined) queue.remove(chatId, prompt.requestId);
+        return updateStatus.run("running", chatId).changes;
+      }),
     saveSession: (chatId, session) =>
       appendWithChange(chatId, session, () => updateSessionId.run(session.sessionId, chatId).changes),
     endTurn: (chatId, end) => appendWithChange(chatId, end, () => updateStatus.run("idle", chatId).changes),
     listEventPage,
     hasPrompt: (chatId, requestId) => selectPrompt.get(chatId, requestId) !== undefined,
+    queueMessage(chatId, message) {
+      const chat = getChat(chatId);
+      if (!chat) throw unknownChat(chatId);
+      queue.add(chatId, message);
+      return { ...chat, queue: queue.list(chatId) };
+    },
+    holdQueue: (chatId) => (queue.hold(chatId) ? getChat(chatId) : undefined),
+    releaseQueued: (chatId, requestId) => (queue.release(chatId, requestId) ? getChat(chatId) : undefined),
+    removeQueued: (chatId, requestId) => (queue.remove(chatId, requestId) ? getChat(chatId) : undefined),
+    listTasks: (chatId) =>
+      selectTasks.all(chatId).flatMap((row) => {
+        const body = parseJson(String(row["body"]));
+        return isStoredEventBody(body) && body.type === "task-started" ? [body] : [];
+      }),
+    getNoteHash(chatId) {
+      const hash = selectNoteHash.get(chatId)?.["note_hash"];
+      return typeof hash === "string" ? hash : undefined;
+    },
+    setNoteHash(chatId, hash) {
+      requireChanged(updateNoteHash.run(hash, chatId).changes, chatId);
+    },
+    listAgents: agents.list,
+    saveAgent: agents.save,
+    deleteAgent: agents.remove,
     close: () => db.close(),
   };
 }
@@ -224,6 +295,7 @@ function toChat(row: ChatRow): Chat {
   if (row.model !== null) chat.model = row.model;
   if (row.effort !== null) chat.effort = row.effort;
   if (row.session_id !== null) chat.sessionId = row.session_id;
+  if (row.parent_id !== null) chat.parent = { chatId: row.parent_id, agentName: row.agent_name ?? "" };
   return chat;
 }
 

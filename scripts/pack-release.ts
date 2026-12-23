@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHomebrewFormula } from "./homebrew-formula.ts";
 
@@ -70,10 +70,12 @@ export function packRelease(options: PackReleaseOptions = {}): PackedRelease {
     if (existsSync(source)) copyFileSync(source, join(stageFolder, docFile));
   }
 
-  const binTarget = join(stageFolder, "apps", "server", "bin", "urakle.js");
-  mkdirSync(dirname(binTarget), { recursive: true });
-  copyFileSync(join(rootFolder, "apps", "server", "bin", "urakle.js"), binTarget);
-  chmodSync(binTarget, 0o755);
+  const binFolder = join(stageFolder, "apps", "server", "bin");
+  mkdirSync(binFolder, { recursive: true });
+  for (const binFile of ["urakle.js", "urakle-agent.js"]) {
+    copyFileSync(join(rootFolder, "apps", "server", "bin", binFile), join(binFolder, binFile));
+  }
+  chmodSync(join(binFolder, "urakle.js"), 0o755);
 
   copyRuntimeFolder(
     join(rootFolder, "apps", "server", "dist"),

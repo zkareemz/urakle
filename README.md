@@ -17,18 +17,37 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - The server finds which agents are installed and lists them in the UI.
 - Each chat runs one agent in a working folder you choose. Replies, tool calls and results stream into the page live. Expand a tool to inspect its input and output.
 - In **New chat**, select **Choose folder** or **Change** to open the system folder picker on the computer running urakle. Cancelling keeps the current folder. If the picker is unavailable, enter an absolute path. On Linux the picker uses Zenity or KDialog.
-- The chat header shows the title, working folder, agent icon, model, effort, running status and server connection. The sidebar shows server uptime next to the Settings gear. Settings opens an empty page for now.
+- The chat header shows the title, working folder, agent icon, model, effort, running status and server connection. The sidebar shows server uptime next to the Settings gear. [Settings](#named-agents-and-sub-chats) is where you set up named agents.
 - In **New chat**, choose a **Model** and **Effort** for the selected agent. The message box and conversation history show your choices. They apply to the entire chat, including follow-ups.
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn.
+- You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
 - Type `@` at the start of a message or after a space to mention a file by its path, relative to the chat's working folder. `@` lists that folder, `@src/` lists `src`, and `@../` lists the folder above. Type to filter; picking a folder opens it and picking a file adds it as a chip. One Backspace removes a chip. See [File mentions](#file-mentions).
+- Type `#` at the start of a message or after a space to mention one of your named agents, and the chat's agent can hand it tasks. The list shows each agent's logo, model and effort. See [Named agents and sub-chats](#named-agents-and-sub-chats).
 - Follow-up messages continue the agent's own session.
 - History is saved locally and survives restarts.
-- To delete a chat, open it and select the trash icon in its header. Stop any running turn first. Confirm **Delete chat** to permanently remove the chat and its history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
+- To delete a chat, open it and select the trash icon in its header. Stop any running turn first, including those of its sub-chats. Confirm **Delete chat** to permanently remove the chat, its sub-chats, queued messages and history from urakle across all connected tabs. Project files and sessions saved by the agent CLI stay intact.
+
+### Named agents and sub-chats
+
+In **Settings**, give a combination of agent, model and effort a name, such as `claude-review`. You can add a description, which tells other agents what it is good at, and instructions, which it gets with the first task of each sub-chat and again after you change them. Then describe the work in any chat, with any agent: "use #claude-review to review the changes and give its feedback to #claude-implementer to fix them". The chat's agent coordinates and the named agents do the tasks.
+
+- An agent is used only when your message, a skill or another text the chat's agent follows asks for it. The chat's agent decides from that text; nothing is used by default.
+- Each task shows as one line in the chat, with its time and result. Its messages and tool calls are in a **sub-chat**, listed under the main chat in the sidebar. Click either one to read the sub-chat. Sub-chats are read-only.
+- Follow-up work goes back to the sub-chat that did the original work, so it remembers it, also when one agent has several sub-chats and after a restart. The chat's agent picks it by the id of the earlier task. That sub-chat keeps its profile, model and effort, even if you have since changed or deleted the named agent.
+- When the chat's agent names no earlier task, the named agent continues its latest sub-chat, or starts a new one if you changed its profile, model or effort. The chat's agent can also ask for a new sub-chat, for an independent look or to give the same agent several tasks at once.
+- A named agent that needs an answer ends its task with a question. The chat's agent answers it in the same sub-chat, or asks you.
+- Up to 8 tasks run at the same time in a chat, all in the chat's working folder. Named agents cannot hand out tasks themselves.
+- **Stop** in the main chat stops its agent and every task. **Stop** in a sub-chat stops only that task, and the chat's agent is told.
+- If the chat's agent ends its reply while tasks are still running, urakle starts its next turn with the results once all have ended. A message you queued goes first and takes the results along. After Stop or a failed reply nothing continues by itself: the results go with your next message. Very long results are cut to fit, and say so.
+- The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
+- Deleting a chat deletes its sub-chats.
+
+This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
 
 ### Models and effort levels
 
@@ -203,7 +222,7 @@ Every top-level field is optional. A leading `~/` (or a lone `~`) means your hom
 
 ## ⚠️ Safety
 
-For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code or agy CLI briefly in its working folder to list skills, without a prompt. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
+For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code or agy CLI briefly in its working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
 
 ## Repository layout
 

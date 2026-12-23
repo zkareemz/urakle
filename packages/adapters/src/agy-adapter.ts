@@ -5,11 +5,13 @@ import { agySkillsQuery } from "./agy-skills.ts";
 import { createAgyParser } from "./agy-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
+import { shellCommandReader } from "./shell-command.ts";
 
 const binaryName = "agy";
 const headlessArgs = ["--output-format", "stream-json"];
 const skipPermissionsArg = "--dangerously-skip-permissions";
 const looksLikeOption = /^-\S/;
+const cutMark = "…";
 
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
@@ -28,8 +30,13 @@ export const agyAdapter: AgentAdapter = {
     };
   },
   createParser: createAgyParser,
+  shellCommand: shellCommandReader("run_command", "CommandLine", completeCommand),
   isSessionNotFound: (failureText, sessionId) => failureText.includes(`conversation "${sessionId}" not found`),
 };
+
+function completeCommand(command: string): string | undefined {
+  return command.endsWith(cutMark) ? undefined : command;
+}
 
 function resumeArgs(sessionId: TurnRequest["sessionId"]): string[] {
   if (sessionId === undefined) return [];

@@ -58,6 +58,7 @@ function Snapshot({ scenario }: { scenario: Scenario }) {
       state={state}
       dispatch={dispatch}
       send={() => false}
+      initialSettingsOpen={originalChat && scenario.initialSettingsOpen}
       initialFormOpen={originalChat && scenario.initialFormOpen}
       initialDraft={originalChat ? scenario.initialDraft : undefined}
     />

@@ -1,9 +1,20 @@
-import type { Chat, ModelSelection, StoredEvent, StoredEventBody } from "@urakle/protocol";
+import type {
+  Chat,
+  ModelSelection,
+  NamedAgent,
+  NamedAgentInput,
+  ParentChat,
+  QueuedMessage,
+  StoredEvent,
+  StoredEventBody,
+  TaskStartBody,
+} from "@urakle/protocol";
 
 export type NewChat = ModelSelection & {
   profileId: string;
   workingFolder: string;
   title?: string;
+  parent?: ParentChat;
 };
 
 export type PromptBody = Extract<StoredEventBody, { type: "user" }>;
@@ -29,5 +40,15 @@ export type Store = {
   endTurn(chatId: string, end: TurnEndBody): SavedChange;
   listEventPage(chatId: string, afterSeq: number, limits: PageLimits): EventPage;
   hasPrompt(chatId: string, requestId: string): boolean;
+  queueMessage(chatId: string, message: QueuedMessage): Chat;
+  holdQueue(chatId: string): Chat | undefined;
+  releaseQueued(chatId: string, requestId: string): Chat | undefined;
+  removeQueued(chatId: string, requestId: string): Chat | undefined;
+  listTasks(chatId: string): TaskStartBody[];
+  getNoteHash(chatId: string): string | undefined;
+  setNoteHash(chatId: string, hash: string): void;
+  listAgents(): NamedAgent[];
+  saveAgent(agent: NamedAgentInput): NamedAgent;
+  deleteAgent(agentId: string): void;
   close(): void;
 };

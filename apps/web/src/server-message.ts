@@ -3,19 +3,22 @@ import type { ChatEvent, ProtocolVersion, ServerMessage, StoredEvent } from "@ur
 type Fields = Record<string, unknown>;
 type FieldsCheck = (fields: Fields) => boolean;
 
-export const protocolVersion: ProtocolVersion = 2;
+export const protocolVersion: ProtocolVersion = 3;
 
 const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
-  init: ({ version, profiles, chats, defaultWorkingFolder, serverStartedAt, folderPicker }) =>
+  init: ({ version, profiles, chats, agents, defaultWorkingFolder, serverStartedAt, folderPicker }) =>
     version === protocolVersion &&
     isListOf(profiles, isProfile) &&
     isListOf(chats, isChat) &&
+    isListOf(agents, isNamedAgent) &&
     isOptional(folderPicker, isTrue) &&
     isOptional(serverStartedAt, isNumber) &&
     isOptional(defaultWorkingFolder, isString),
   "folder-picked": ({ requestId, folder, unavailable }) =>
     isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue),
   chats: ({ chats }) => isListOf(chats, isChat),
+  agents: ({ agents }) => isListOf(agents, isNamedAgent),
+  "agent-saved": ({ requestId }) => isString(requestId),
   limits: ({ profileId, limits }) => isString(profileId) && isLimits(limits),
   chat: ({ chat }) => isChat(chat),
   "chat-created": ({ requestId, chatId }) => isString(requestId) && isString(chatId),
@@ -39,12 +42,22 @@ const storedEventChecks: Record<StoredEvent["type"], FieldsCheck> = {
   session: ({ sessionId }) => isString(sessionId),
   text: ({ text, messageId }) => isString(text) && isOptional(messageId, isString),
   "text-replaced": ({ messageIds }) => isListOf(messageIds, isString),
-  "tool-call": ({ callId, name }) => isString(callId) && isString(name),
-  "tool-result": ({ callId, output, isError }) =>
-    isString(callId) && isString(output) && typeof isError === "boolean",
+  "tool-call": ({ callId, name, delegation }) =>
+    isString(callId) && isString(name) && isOptional(delegation, isTrue),
+  "tool-result": ({ callId, output, isError, interrupted }) =>
+    isString(callId) && isString(output) && typeof isError === "boolean" && isOptional(interrupted, isTrue),
   error: ({ message }) => isString(message),
-  user: ({ prompt, requestId, model, effort }) =>
-    isString(prompt) && isOptional(requestId, isString) && isOptional(model, isString) && isOptional(effort, isString),
+  "task-started": ({ taskId, agentName, subChatId, task }) =>
+    [taskId, agentName, subChatId, task].every(isString),
+  "task-ended": ({ taskId, reason, errorText }) =>
+    isString(taskId) &&
+    (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
+  user: ({ prompt, requestId, model, effort, origin }) =>
+    isString(prompt) &&
+    isOptional(requestId, isString) &&
+    isOptional(model, isString) &&
+    isOptional(effort, isString) &&
+    isOptional(origin, (value) => value === "main-agent" || value === "task-results"),
   "turn-end": ({ reason, exitCode, errorText }) =>
     (exitCode === null || isNumber(exitCode)) &&
     (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
@@ -98,7 +111,26 @@ function isChat(value: unknown): boolean {
     isOptional(value.model, isString) &&
     isOptional(value.effort, isString) &&
     isOptional(value.sessionId, isString) &&
+    isOptional(value.parent, (parent) => isObject(parent) && isString(parent.chatId) && isString(parent.agentName)) &&
+    isOptional(value.queue, (queue) => isListOf(queue, isQueuedMessage)) &&
     (value.status === "idle" || value.status === "running")
+  );
+}
+
+function isQueuedMessage(value: unknown): boolean {
+  return isObject(value) && isString(value.requestId) && isString(value.prompt) && isOptional(value.held, isTrue);
+}
+
+function isNamedAgent(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isString(value.name) &&
+    isString(value.profileId) &&
+    isOptional(value.model, isString) &&
+    isOptional(value.effort, isString) &&
+    isOptional(value.description, isString) &&
+    isOptional(value.instructions, isString)
   );
 }
 

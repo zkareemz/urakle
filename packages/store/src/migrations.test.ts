@@ -15,7 +15,7 @@ afterEach(() => {
 
 function tableNames(): string[] {
   return db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all()
     .map((row) => String(row["name"]));
 }
@@ -43,7 +43,7 @@ test("a failing migration leaves the schema at the last good version", () => {
   assert.deepEqual(tableNames(), ["first"]);
 });
 
-test("the default migrations create the chats and events tables", () => {
+test("the default migrations create the tables", () => {
   migrate(db);
-  assert.deepEqual(tableNames(), ["chats", "events"]);
+  assert.deepEqual(tableNames(), ["chats", "events", "named_agents", "queued_messages"]);
 });

@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 import type { Profile, ServerMessage } from "@urakle/protocol";
 import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
+import { agentHelper } from "./agent-note.ts";
+import { agentHelperPath } from "./app-folders.ts";
 import { createChatService } from "./chat-service.ts";
 import { parseClientMessage } from "./client-message.ts";
 import { pickFolder } from "./folder-picker.ts";
@@ -11,6 +13,7 @@ import { createModelDiscovery } from "./models.ts";
 import { runProfileQuery } from "./profile-query.ts";
 import { createSkillDiscovery } from "./skills.ts";
 import { serveStaticFiles } from "./static-files.ts";
+import { serveTaskRequests, taskRequestPath } from "./task-requests.ts";
 import {
   acceptWebSocket,
   closeCode,
@@ -66,8 +69,19 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const folder = query.runsIn === "working-folder" ? workingFolder : undefined;
     return (await runProfileQuery(query, options.protectedFolders, folder))?.skills;
   });
-  const chats = createChatService({ ...options, limits, models: models.results, skills, broadcast });
-  const server = createServer(serveStaticFiles(options.webFolder));
+  let url = "";
+  const helper = agentHelper(agentHelperPath, () => url);
+  const chats = createChatService({ ...options, limits, models: models.results, skills, broadcast, helper });
+  const serveFiles = serveStaticFiles(options.webFolder);
+  const serveTasks = serveTaskRequests(chats.tasks);
+  const server = createServer((request, response) => {
+    if (pathOf(request) !== taskRequestPath) return serveFiles(request, response);
+    if (request.headers.origin !== undefined || !isSameLocalOrigin(request)) {
+      response.writeHead(403, { "content-type": "application/json" }).end('{"error":"Forbidden"}');
+      return;
+    }
+    serveTasks(request, response);
+  });
 
   server.on("upgrade", (request, socket, head: Buffer) => {
     socket.on("error", () => socket.destroy());
@@ -124,12 +138,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   });
 
   const port = await listen(server, options.port);
+  url = `http://${host}:${port}`;
   return {
     port,
-    url: `http://${host}:${port}`,
+    url,
     close() {
       activePicker?.abort();
       limits.pause();
+      chats.refuseNewTurns();
       return closing ??= close(server, clients);
     },
   };

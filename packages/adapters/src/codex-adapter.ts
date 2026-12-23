@@ -3,8 +3,10 @@ import { codexLimitsQuery } from "./codex-limits.ts";
 import { codexModelsQuery } from "./codex-models.ts";
 import { codexSkillsQuery } from "./codex-skills.ts";
 import { createCodexParser } from "./codex-parser.ts";
+import { withoutShellWrapper } from "./codex-shell-command.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
+import { shellCommandReader } from "./shell-command.ts";
 
 const binaryName = "codex";
 const jsonOutputArg = "--json";
@@ -30,6 +32,7 @@ export const codexAdapter: AgentAdapter = {
     };
   },
   createParser: createCodexParser,
+  shellCommand: shellCommandReader("command_execution", "command", withoutShellWrapper),
   isSessionNotFound: (failureText, sessionId) => failureText.includes(`no rollout found for thread id ${sessionId}`),
 };
 

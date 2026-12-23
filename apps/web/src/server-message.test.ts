@@ -5,7 +5,7 @@ import { parseServerMessage } from "./server-message.ts";
 
 const chat = { id: "a", title: "", profileId: "first", workingFolder: "/work", status: "idle" };
 const profile = { id: "first", label: "First agent", agent: "kind-a" };
-const init = { type: "init", version: 2, profiles: [profile], chats: [chat] };
+const init = { type: "init", version: 3, agents: [], profiles: [profile], chats: [chat] };
 
 function parse(message: unknown) {
   return parseServerMessage(JSON.stringify(message));
@@ -54,8 +54,8 @@ test("init accepts model metadata with optional effort levels and rejects malfor
 });
 
 test("an init that is incomplete or has no or another version is incompatible", () => {
-  for (const field of ["version", "profiles", "chats"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
-  for (const version of [1, 3, "2", null]) assert.equal(parse({ ...init, version }), "incompatible");
+  for (const field of ["version", "profiles", "chats", "agents"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
+  for (const version of [2, 4, "3", null]) assert.equal(parse({ ...init, version }), "incompatible");
   for (const field of ["id", "title", "profileId", "workingFolder", "status"]) {
     assert.equal(parse({ ...init, chats: [{ ...chat, [field]: undefined }] }), "incompatible", field);
   }
@@ -153,4 +153,25 @@ test("a history leaves out events this page cannot read and keeps the rest", () 
   const readable = [event({ type: "user", prompt: "hi" }, 1), event({ type: "text", text: "Hello" }, 4)];
   const events = [readable[0], event({ type: "future-event" }, 2), event({ type: "text" }, 3), readable[1]];
   assert.deepEqual(parse({ type: "history", chatId: "a", events }), { type: "history", chatId: "a", events: readable });
+});
+
+test("named agents, sub-chats and agent answers are validated", () => {
+  const agent = { id: "one", name: "review", profileId: "first" };
+  const subChat = { ...chat, id: "b", parent: { chatId: "a", agentName: "review" } };
+  const full = { ...init, agents: [{ ...agent, model: "m", effort: "high", description: "d", instructions: "i" }], chats: [chat, subChat] };
+  assert.deepEqual(parse(full), full);
+  for (const invalid of [{ ...agent, name: 1 }, { ...agent, profileId: undefined }, { ...agent, instructions: null }]) {
+    assert.equal(parse({ type: "agents", agents: [invalid] }), "incompatible");
+  }
+  assert.equal(parse({ ...init, chats: [{ ...subChat, parent: { chatId: "a" } }] }), "incompatible");
+  assert.equal(parse({ type: "agent-saved" }), "incompatible");
+});
+
+test("queued messages of a chat are validated", () => {
+  const queue = [{ requestId: "one", prompt: "Hi" }, { requestId: "two", prompt: "", held: true }];
+  const message = { type: "chat", chat: { ...chat, queue } };
+  assert.deepEqual(parse(message), message);
+  for (const invalid of [{}, { requestId: "one" }, { requestId: "one", prompt: "Hi", held: "yes" }]) {
+    assert.equal(parse({ ...message, chat: { ...chat, queue: [invalid] } }), "incompatible");
+  }
 });

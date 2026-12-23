@@ -1,4 +1,4 @@
-import type { Chat, ChatEventBody, ProfileSummary } from "@urakle/protocol";
+import type { Chat, ChatEventBody, NamedAgent, ProfileSummary } from "@urakle/protocol";
 import { initialState, reduce, type AppState } from "../chat-state.ts";
 
 export type Scenario = {
@@ -6,6 +6,7 @@ export type Scenario = {
   label: string;
   state: AppState;
   initialFormOpen?: boolean;
+  initialSettingsOpen?: boolean;
   initialDraft?: string;
 };
 
@@ -44,21 +45,34 @@ const profiles: ProfileSummary[] = [
   },
 ];
 
+const agents: NamedAgent[] = [
+  { id: "implement", name: "claude-implementer", profileId: "default", model: "sonnet", effort: "medium" },
+  {
+    id: "reviewer", name: "claude-review", profileId: "default", model: "opus", effort: "high",
+    description: "Reviews changes for bugs and missing tests.",
+    instructions: "Review only. Never edit files. List findings by severity.",
+  },
+  { id: "docs", name: "docs-writer", profileId: "gone", description: "Keeps the guides up to date." },
+];
+
 function workspace(): AppState {
   const open = reduce(initialState(), { type: "connection", status: "open" });
   return reduce(open, {
     type: "server",
     message: {
       type: "init",
-      version: 2,
+      version: 3,
       profiles,
       chats: [],
+      agents,
       serverStartedAt: Date.now() - 5_025_000,
       folderPicker: true,
       defaultWorkingFolder: "/work/atlas",
     },
   });
 }
+
+const previewStart = Date.now() - 60_000;
 
 function addChat(state: AppState, chat: Chat, events: ChatEventBody[]): AppState {
   const chatId = chat.id;
@@ -68,7 +82,7 @@ function addChat(state: AppState, chat: Chat, events: ChatEventBody[]): AppState
   for (const body of events) {
     if (body.type !== "text-delta" && body.type !== "status") seq++;
     const selection = body.type === "user" ? { model: chat.model, effort: chat.effort } : {};
-    const event = { ...body, ...selection, chatId, seq, timestamp: Date.UTC(2026, 0, 1, 12, 0, seq) };
+    const event = { ...body, ...selection, chatId, seq, timestamp: previewStart + seq * 1000 };
     state = reduce(state, { type: "server", message: { type: "event", event } });
   }
   return state;
@@ -183,6 +197,73 @@ const failed = projectChat([
   { type: "turn-end", reason: "failed", exitCode: 1, errorText: "Could not load places." },
 ]);
 
+function subChat(state: AppState, agentName: string, chat: Partial<Chat>, events: ChatEventBody[]): AppState {
+  const { id = agentName } = chat;
+  const parent = { chatId: project.id, agentName };
+  return addChat(state, { ...project, model: "opus", effort: "high", status: "idle", ...chat, id, parent }, events);
+}
+
+const reviewTask = "Review the uncommitted changes to the search filters.\nReport bugs and missing tests.";
+const reviewConversation: ChatEventBody[] = [
+  { type: "user", prompt: reviewTask, origin: "main-agent" },
+  { type: "tool-call", name: "Run", callId: "diff", input: "git diff" },
+  { type: "tool-result", callId: "diff", output: "src/search.ts | 24 ++++++++++----", isError: false },
+  { type: "text", text: "**High:** Back keeps filters that were cleared. `popstate` never removes missing keys.\n\n**Low:** No test covers an empty query string." },
+  completed,
+];
+const delegated = subChat(
+  subChat(
+    projectChat([
+      { type: "user", prompt: "Use #claude-review to review the changes and give its feedback to #claude-implementer to fix them." },
+      { type: "text", text: "I’ll start with the review." },
+      { type: "tool-call", name: "Shell", callId: "run", input: "urakle-agent run claude-review", delegation: true },
+      { type: "task-started", taskId: "t1", agentName: "claude-review", subChatId: "claude-review", task: reviewTask },
+      { type: "task-ended", taskId: "t1", reason: "completed" },
+      { type: "tool-result", callId: "run", output: "Task t1 of #claude-review finished.", isError: false },
+      { type: "text", text: "The review found two issues. I’ll hand them over." },
+      { type: "task-started", taskId: "t2", agentName: "claude-implementer", subChatId: "claude-implementer", task: "Fix the two findings below and run the tests." },
+      { type: "task-started", taskId: "t3", agentName: "docs-writer", subChatId: "docs-writer", task: "Describe the new URL parameters in the search guide." },
+    ], "running"),
+    "claude-review", { title: "Review the uncommitted changes to the search filters." }, reviewConversation,
+  ),
+  "claude-implementer", { title: "Fix the two findings below and run the tests.", model: "sonnet", effort: "medium", status: "running" }, [
+    { type: "user", prompt: "Fix the two findings below and run the tests.", origin: "main-agent" },
+    { type: "tool-call", name: "Edit", callId: "fix", input: { file: "src/search.ts" } },
+  ],
+);
+const named = "a-long-name-for-an-agent-that-reviews-it";
+const manyAgents: AppState = {
+  ...selected,
+  agents: [...agents, { id: "long", name: named, profileId: "research", model: "gemini-pro-orchestrator" }, { id: "plain", name: "plain", profileId: "tools" }],
+};
+const parallel = subChat(delegated, "docs-writer", { title: "Describe the new URL parameters", profileId: "review", model: "gpt-5.4", status: "running" }, [
+  { type: "user", prompt: "Describe the new URL parameters in the search guide.", origin: "main-agent" },
+]);
+const failedTask = subChat(
+  projectChat([
+    { type: "user", prompt: "Ask #claude-review and #docs-writer to look at the changes." },
+    { type: "task-started", taskId: "t1", agentName: "claude-review", subChatId: "claude-review", task: reviewTask },
+    { type: "task-started", taskId: "t2", agentName: "docs-writer", subChatId: "claude-review", task: "Check the guides." },
+    { type: "task-ended", taskId: "t1", reason: "failed", errorText: "The agent was signed out." },
+    { type: "text", text: "I’ll report back when the agents are done." },
+    completed,
+    { type: "task-ended", taskId: "t2", reason: "stopped" },
+    { type: "user", prompt: "The agents you gave tasks to have finished after your last reply.", origin: "task-results" },
+    { type: "text", text: "The review could not run because its agent is signed out, and you stopped the docs check." },
+    completed,
+  ]),
+  "claude-review", {}, [
+    { type: "user", prompt: reviewTask, origin: "main-agent" },
+    { type: "turn-end", reason: "failed", exitCode: 1, errorText: "The agent was signed out." },
+  ],
+);
+
+function queued(state: AppState, held?: true): AppState {
+  const prompts = ["Also check that Back works after clearing all filters.", "Then run the full test suite and write release notes for every change since the last tag."];
+  const queue = prompts.map((prompt, index) => ({ requestId: `queued-${index}`, prompt, ...(held && { held }) }));
+  return { ...state, chats: state.chats.map((chat) => (chat.id === project.id ? { ...chat, queue } : chat)) };
+}
+
 function longContent(): AppState {
   let state: AppState = selected;
   for (let i = 1; i <= 30; i++) {
@@ -269,6 +350,14 @@ export const scenarios: Scenario[] = [
   { id: "draft", label: "Multiline draft", state: selected, initialDraft: "Can you check this on mobile too?\nInclude the empty state." },
   { id: "skills", label: "Skills menu", state: withSkills(selected), initialDraft: "/re" },
   { id: "files", label: "Files menu", state: withFiles(selected), initialDraft: 'Compare @"docs/release notes.md" with @src/' },
+  { id: "agents-menu", label: "Agents menu", state: manyAgents, initialDraft: "Ask #" },
+  { id: "queued", label: "Queued messages", state: queued(delegated), initialDraft: "Then update the changelog." },
+  { id: "held", label: "Queued messages on hold", state: queued(stopped, true) },
+  { id: "parallel-tasks", label: "Tasks in parallel", state: parallel },
+  { id: "failed-task", label: "Failed and stopped tasks", state: failedTask },
+  { id: "sub-chat", label: "Sub-chat", state: { ...parallel, openSubChatId: "claude-review" } },
+  { id: "settings", label: "Settings", state: selected, initialSettingsOpen: true },
+  { id: "no-named-agents", label: "Settings without agents", state: { ...selected, agents: [] }, initialSettingsOpen: true },
   { id: "running", label: "Tool in progress", state: running },
   { id: "streaming", label: "Streaming reply", state: { ...selected, selectedChatId: review.id } },
   { id: "retrying", label: "Agent retry", state: retrying },

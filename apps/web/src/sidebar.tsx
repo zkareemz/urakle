@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Folder, LoaderCircle, PanelLeftClose, Plus, Search, Settings, Timer, X } from "lucide-react";
+import { ChevronRight, Folder, LoaderCircle, PanelLeftClose, Plus, Search, Settings, Timer, X } from "lucide-react";
 import { Button, Input, SearchField } from "react-aria-components";
+import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { chatName, profileLabel, type AppState } from "./chat-state.ts";
+import { chatName, profileLabel, subChatsOf, type AppState } from "./chat-state.ts";
 import { selectionLabel } from "./model-selection.ts";
 import { ActionButton, Mark } from "./ui.tsx";
 
@@ -12,15 +13,22 @@ type SidebarProps = {
   settingsOpen: boolean;
   onSettings(): void;
   onSelect(chatId: string): void;
+  onSelectSubChat(mainChatId: string, chatId: string): void;
   onNew(): void;
   onClose(): void;
 };
 
-export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, onNew, onClose }: SidebarProps) {
+export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, onSelectSubChat, onNew, onClose }: SidebarProps) {
   const [filter, setFilter] = useState("");
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const query = filter.trim().toLowerCase();
-  const chats = state.chats.filter((chat) =>
-    [chatName(chat), profileLabel(state, chat.profileId), chat.workingFolder].some((value) =>
+  const chats = state.chats.filter((chat) => chat.parent === undefined &&
+    [
+      chatName(chat),
+      profileLabel(state, chat.profileId),
+      chat.workingFolder,
+      ...subChatsOf(state, chat.id).map(({ parent }) => `#${parent?.agentName}`),
+    ].some((value) =>
       value.toLowerCase().includes(query),
     ),
   );
@@ -65,36 +73,43 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
           const profile = state.profiles.find(({ id }) => id === chat.profileId);
           const selection = selectionLabel(chat, profile?.models);
           const label = profile?.label ?? chat.profileId;
+          const subChats = subChatsOf(state, chat.id);
+          const expanded = toggled[chat.id] ?? chat.id === state.selectedChatId;
           return (
-            <Button
-              key={chat.id}
-              onPress={() => onSelect(chat.id)}
-              aria-current={selected ? "page" : undefined}
-              className="group flex w-full flex-col gap-2 py-4 text-left text-xs text-muted focus-visible:-outline-offset-2"
-            >
-              <span className="flex w-full items-center gap-2.5">
-                <span role="img" aria-label={label} title={label} className="shrink-0">
-                  <AgentLogo agent={profile?.agent} size={26} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-sm font-semibold wrap-anywhere text-ink group-data-hovered:underline underline-offset-2" title={name}>
-                    {name}
+            <div key={chat.id}>
+              <Button
+                onPress={() => onSelect(chat.id)}
+                aria-current={selected ? "page" : undefined}
+                className="group flex w-full flex-col gap-2 py-4 text-left text-xs text-muted focus-visible:-outline-offset-2"
+              >
+                <span className="flex w-full items-center gap-2.5">
+                  <span role="img" aria-label={label} title={label} className="shrink-0">
+                    <AgentLogo agent={profile?.agent} size={26} />
                   </span>
-                  <span className="mt-0.5 block wrap-anywhere" title={chat.model}>{selection}</span>
-                </span>
-                {chat.status === "running" && (
-                  <span title="Running">
-                    <LoaderCircle size={14} className="motion-safe:animate-spin" />
-                    <span className="sr-only">Running</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-sm font-semibold wrap-anywhere text-ink group-data-hovered:underline underline-offset-2" title={name}>
+                      {name}
+                    </span>
+                    <span className="mt-0.5 block wrap-anywhere" title={chat.model}>{selection}</span>
                   </span>
-                )}
-                {selected && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-success" />}
-              </span>
-              <span className="flex w-full items-center gap-1.5" title={chat.workingFolder}>
-                <Folder size={14} />
-                <span dir="rtl" className="truncate text-left"><bdi dir="ltr">{chat.workingFolder}</bdi></span>
-              </span>
-            </Button>
+                  {chat.status === "running" && <Running />}
+                  {selected && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-success" />}
+                </span>
+                <span className="flex w-full items-center gap-1.5" title={chat.workingFolder}>
+                  <Folder size={14} />
+                  <span dir="rtl" className="truncate text-left"><bdi dir="ltr">{chat.workingFolder}</bdi></span>
+                </span>
+              </Button>
+              {subChats.length > 0 && (
+                <SubChats
+                  chats={subChats}
+                  expanded={expanded}
+                  openChatId={state.openSubChatId}
+                  onToggle={() => setToggled({ ...toggled, [chat.id]: !expanded })}
+                  onSelect={(chatId) => onSelectSubChat(chat.id, chatId)}
+                />
+              )}
+            </div>
           );
         })}
       </nav>
@@ -109,6 +124,55 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
         <Uptime startedAt={connected ? state.serverStartedAt : undefined} />
       </div>
     </aside>
+  );
+}
+
+type SubChatsProps = {
+  chats: Chat[];
+  expanded: boolean;
+  openChatId: string | undefined;
+  onToggle(): void;
+  onSelect(chatId: string): void;
+};
+
+function SubChats({ chats, expanded, openChatId, onToggle, onSelect }: SubChatsProps) {
+  const running = chats.some(({ status }) => status === "running");
+  return (
+    <div className="-mt-1 pb-3 text-xs text-muted">
+      <Button aria-expanded={expanded} onPress={onToggle} className="flex w-full items-center gap-1.5 rounded py-1 text-left data-hovered:text-ink">
+        <ChevronRight size={13} className={expanded ? "rotate-90" : undefined} />
+        <span className="flex-1">{chats.length === 1 ? "1 sub-chat" : `${chats.length} sub-chats`}</span>
+        {running && !expanded && <Running />}
+      </Button>
+      {expanded && (
+        <ul className="border-l border-line pl-2">
+          {chats.map(({ id, title, parent, status }) => (
+            <li key={id}>
+              <Button
+                onPress={() => onSelect(id)}
+                aria-haspopup="dialog"
+                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left data-hovered:bg-hover ${id === openChatId ? "bg-tint" : ""}`}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">#{parent?.agentName}</span>
+                  {title && <span className="block truncate" title={title}>{title}</span>}
+                </span>
+                {status === "running" && <Running />}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Running() {
+  return (
+    <span title="Running">
+      <LoaderCircle size={14} className="motion-safe:animate-spin" />
+      <span className="sr-only">Running</span>
+    </span>
   );
 }
 

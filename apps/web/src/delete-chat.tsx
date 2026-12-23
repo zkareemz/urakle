@@ -6,14 +6,15 @@ import { ActionButton } from "./ui.tsx";
 
 type DeleteChatProps = {
   chat: Chat;
+  subChats: readonly Chat[];
   connected: boolean;
   onDelete(): boolean;
 };
 
-export function DeleteChat({ chat, connected, onDelete }: DeleteChatProps) {
-  const running = chat.status === "running";
+export function DeleteChat({ chat, subChats, connected, onDelete }: DeleteChatProps) {
+  const running = [chat, ...subChats].some(({ status }) => status === "running");
   const disabled = running || !connected;
-  const reason = running ? "Stop the chat before deleting it." : "Reconnect to delete this chat.";
+  const reason = running ? "Stop the chat and its agents before deleting it." : "Reconnect to delete this chat.";
 
   return (
     <DialogTrigger>
@@ -31,7 +32,7 @@ export function DeleteChat({ chat, connected, onDelete }: DeleteChatProps) {
                   <p className="text-xs text-muted">{chat.workingFolder}</p>
                 </div>
                 <p className="text-sm leading-6 text-muted">
-                  This permanently removes the chat and its history from urakle. Your project files and the agent’s own session stay intact.
+                  This permanently removes {deletedParts(chat, subChats)} from urakle. Your project files and the agents’ own sessions stay intact.
                 </p>
                 {disabled && <p role="status" className="text-sm text-danger">{reason}</p>}
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
@@ -53,4 +54,15 @@ export function DeleteChat({ chat, connected, onDelete }: DeleteChatProps) {
       </ModalOverlay>
     </DialogTrigger>
   );
+}
+
+const list = new Intl.ListFormat("en");
+
+function deletedParts({ queue = [] }: Chat, { length: subChats }: readonly Chat[]): string {
+  return list.format([
+    "the chat",
+    ...(subChats > 0 ? [subChats === 1 ? "its sub-chat" : `its ${subChats} sub-chats`] : []),
+    ...(queue.length > 0 ? ["its queued messages"] : []),
+    "its history",
+  ]);
 }

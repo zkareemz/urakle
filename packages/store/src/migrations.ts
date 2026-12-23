@@ -25,6 +25,31 @@ export const migrations: readonly string[] = [
   ALTER TABLE chats ADD COLUMN model TEXT;
   ALTER TABLE chats ADD COLUMN effort TEXT;
   `,
+  `
+  CREATE TABLE named_agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    profile_id TEXT NOT NULL,
+    model TEXT,
+    effort TEXT,
+    description TEXT,
+    instructions TEXT
+  ) STRICT;
+  ALTER TABLE chats ADD COLUMN parent_id TEXT REFERENCES chats (id) ON DELETE CASCADE;
+  ALTER TABLE chats ADD COLUMN agent_name TEXT;
+  ALTER TABLE chats ADD COLUMN note_hash TEXT;
+  CREATE INDEX chats_by_parent ON chats (parent_id);
+  `,
+  `
+  CREATE TABLE queued_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    held INTEGER NOT NULL CHECK (held IN (0, 1)),
+    UNIQUE (chat_id, request_id)
+  ) STRICT;
+  `,
 ];
 
 export function schemaVersion(db: DatabaseSync): number {
