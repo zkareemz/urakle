@@ -2,6 +2,8 @@
 
 A local app to run and chat with AI coding agents (Claude Code, Codex, agy, …) from one browser UI.
 
+**Website:** [zkareemz.github.io/urakle](https://zkareemz.github.io/urakle/)
+
 urakle has no model of its own. It drives the agent CLIs you already have installed and signed in to, so usage counts against your own plans or API keys. Your code and prompts go from your machine straight to each agent's provider.
 
 > **Status:** pre-beta. Works end to end with Claude Code, Codex and agy. Only for computers with one user account: read [Safety](#%EF%B8%8F-safety) first, then the [known limits](known-limits.md).
