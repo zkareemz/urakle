@@ -58,10 +58,7 @@ export function buildMenu(
       label: "Skills",
       items: found.map(({ name, invocation, description }) => ({ key: name, label: invocation.trim(), description })),
       empty: skills?.unavailable ? "Skills could not be listed for this agent." : "No skills found.",
-      insert: (index) => {
-        const inserted = insertSkill(draft.text, token, found[index]!);
-        return { draft: { ...draft, text: inserted.text }, cursor: inserted.cursor };
-      },
+      insert: (index) => insertSkill(draft, token, found[index]!),
     };
   }
   const listing = files?.[token.folder];

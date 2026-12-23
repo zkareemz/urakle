@@ -9,13 +9,14 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ArrowUp, Bot, File, Square } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import { maxImagesPerMessage, type NamedAgent, type ProfileSummary } from "@urakle/protocol";
 import { agentToken } from "./agent-menu.ts";
 import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
-import { readDraft, renderDraft, selectOffset, selectedRange } from "./editor-dom.ts";
+import { readDraft, renderDraft, selectOffset, selectedRange, showsChips } from "./editor-dom.ts";
 import { fileToken } from "./file-menu.ts";
 import { ImageStrip } from "./image-strip.tsx";
+import { MentionChip } from "./mention-chip.tsx";
 import {
   chipMark,
   draftFromPrompt,
@@ -86,8 +87,7 @@ export function MessageInput({
   const [dismissedToken, setDismissedToken] = useState<string>();
   const [recalled, setRecalled] = useState<number>();
   const editor = useRef<HTMLDivElement>(null);
-  const fileIcon = useRef<HTMLSpanElement>(null);
-  const agentIcon = useRef<HTMLSpanElement>(null);
+  const chipTemplates = useRef<HTMLDivElement>(null);
   const pendingCursor = useRef<number | undefined>(autoFocus ? draft.text.length : undefined);
   const menuId = useId();
   const submittedPrompt = submission?.prompt;
@@ -149,11 +149,12 @@ export function MessageInput({
   useLayoutEffect(() => {
     const element = editor.current;
     if (!element) return;
-    if (!sameDraft(readDraft(element), shown)) {
-      renderDraft(element, shown, {
-        file: fileIcon.current?.firstChild ?? null,
-        agent: agentIcon.current?.firstChild ?? null,
-      });
+    const chips = Array.from(chipTemplates.current?.children ?? []);
+    if (!sameDraft(readDraft(element), shown)) renderDraft(element, shown, chips);
+    else if (!showsChips(element, chips)) {
+      const range = document.activeElement === element ? selectedRange(element) : undefined;
+      renderDraft(element, shown, chips);
+      if (range) selectOffset(element, range.end);
     }
     if (pendingCursor.current !== undefined) {
       element.focus();
@@ -161,7 +162,7 @@ export function MessageInput({
       setCursor(pendingCursor.current);
       pendingCursor.current = undefined;
     }
-  }, [shown]);
+  }, [shown, skills, agents, profiles]);
 
   useEffect(() => {
     const update = () => {
@@ -353,14 +354,13 @@ export function MessageInput({
             onCopy={(event) => onCopy(event, false)}
             onCut={(event) => onCopy(event, true)}
             onDrop={(event) => event.preventDefault()}
-            className="block min-h-8 max-h-[28dvh] w-full overflow-y-auto whitespace-pre-wrap wrap-break-word px-1.5 py-1 text-base leading-6 outline-none sm:min-h-14 sm:text-[15px]"
+            className="block min-h-8 max-h-[28dvh] w-full overflow-y-auto whitespace-pre-wrap wrap-break-word px-1.5 py-1 text-base leading-6 outline-none sm:min-h-14 sm:text-[15px] [&_[data-chip]]:select-none"
           />
-          <span ref={fileIcon} hidden>
-            <File size={14} className="shrink-0 text-muted" />
-          </span>
-          <span ref={agentIcon} hidden>
-            <Bot size={14} className="shrink-0 text-muted" />
-          </span>
+          <div ref={chipTemplates} hidden>
+            {shown.chips.map((chip, index) => (
+              <MentionChip key={index} chip={chip} skills={skills?.list} agents={agents} profiles={profiles} />
+            ))}
+          </div>
         </div>
         <div className="@container mt-2 flex items-center gap-2 pl-1.5">
           <span className="hidden shrink-0 text-[13px] text-faint @lg:block">

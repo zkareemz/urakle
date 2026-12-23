@@ -1,6 +1,6 @@
 export const chipMark = "\uFFFC";
 
-export type Chip = { kind: "file" | "agent"; value: string };
+export type Chip = { kind: "file" | "agent" | "skill"; value: string };
 
 export type Draft = { text: string; chips: Chip[] };
 
@@ -9,6 +9,7 @@ export const emptyDraft: Draft = { text: "", chips: [] };
 const quotedMention = /(^|\s)@"([^"\n]+)"/g;
 
 export function mentionOf({ kind, value }: Chip): string {
+  if (kind === "skill") return value;
   if (kind === "agent") return `#${value}`;
   return /\s/.test(value) ? `@"${value}"` : `@${value}`;
 }

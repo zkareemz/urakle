@@ -8,7 +8,7 @@ import { MessageInput } from "./message-input.tsx";
 import { modelSelection } from "./model-selection.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 import { recentFolders } from "./recent-folders.ts";
-import { field, NoApprovalNote, Unfold } from "./ui.tsx";
+import { field, NoApprovalNote, panelSpace, Unfold } from "./ui.tsx";
 
 type NewChatFormProps = {
   profiles: ProfileSummary[];
@@ -61,19 +61,21 @@ export function NewChatForm({
 
   if (ready && usable.length === 0) {
     return (
-      <div className="m-auto max-w-md space-y-2 px-6 text-center">
-        <h1 className="text-3xl font-medium tracking-[-0.03em]">{profiles.length === 0 ? "No agents available" : "No agent is signed in"}</h1>
-        <p className="leading-6 text-muted">
-          {profiles.length === 0
-            ? "Install a supported agent CLI and restart urakle, or add a custom profile in Settings."
-            : "Sign in with the CLI of one of your agents, then reload this page."}
-        </p>
+      <div className={`flex flex-1 ${panelSpace}`}>
+        <div className="m-auto max-w-md space-y-2 px-6 text-center">
+          <h1 className="text-3xl font-medium tracking-[-0.03em]">{profiles.length === 0 ? "No agents available" : "No agent is signed in"}</h1>
+          <p className="leading-6 text-muted">
+            {profiles.length === 0
+              ? "Install a supported agent CLI and restart urakle, or add a custom profile in Settings."
+              : "Sign in with the CLI of one of your agents, then reload this page."}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto pt-[clamp(1.5rem,22dvh,13rem)] pb-6">
+    <div className={`flex min-w-0 flex-1 flex-col overflow-y-auto pt-[clamp(1.5rem,22dvh,13rem)] pb-6 ${panelSpace}`}>
       <h1 className="px-4 text-center text-[clamp(1.6rem,5vw,2.125rem)] leading-tight font-medium tracking-[-0.03em]">
         What are you working on?
       </h1>

@@ -16,7 +16,7 @@ import type { SettingsRequest } from "./chat-state.ts";
 import { CustomProfileForm, CustomProfileRow } from "./custom-profiles.tsx";
 import { modelSelection } from "./model-selection.ts";
 import { formLabel, formRow, Note, RowActions, SettingsSection, textField } from "./settings-parts.tsx";
-import { ActionButton, NoApprovalNote, Unfold } from "./ui.tsx";
+import { ActionButton, NoApprovalNote, panelSpace, Unfold } from "./ui.tsx";
 
 type SettingsViewProps = {
   agents: NamedAgent[];
@@ -66,7 +66,7 @@ export function SettingsView({
   );
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+    <div className={`min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] ${panelSpace}`}>
       <SettingsSection
         id="agents-heading"
         title="Named agents"

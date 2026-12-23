@@ -21,7 +21,7 @@ import { newChatDraft } from "./saved-drafts.ts";
 import { SettingsView } from "./settings-view.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SubChatModal } from "./sub-chat-modal.tsx";
-import { ActionButton, RunStatus } from "./ui.tsx";
+import { ActionButton, panelSpace, RunStatus } from "./ui.tsx";
 import { withTransition } from "./view-transition.ts";
 
 type AppViewProps = {
@@ -61,6 +61,7 @@ export function AppView({
   const composing = formOpen || state.selectedChatId === undefined;
   const showsChat = !settingsOpen && !composing;
   const limitsFit = dockLimits && showsChat;
+  const limitsShown = limitsFit && limitsOpen;
 
   if (shownChatId !== state.selectedChatId) {
     setShownChatId(state.selectedChatId);
@@ -139,9 +140,9 @@ export function AppView({
       <main
         tabIndex={-1}
         ref={main}
-        className={`min-w-0 flex-1 flex-col outline-none [view-transition-name:main] md:flex ${sidebarOpen ? "hidden" : "flex"}`}
+        className={`min-w-0 flex-1 flex-col outline-none [view-transition-name:main] md:flex ${sidebarOpen ? "hidden" : "flex lg:[--sidebar-space:--spacing(75)]"} ${limitsShown ? "" : "xl:[--limits-space:--spacing(59)]"}`}
       >
-        <header className="@container relative h-16 shrink-0">
+        <header className={`@container relative h-16 shrink-0 ${panelSpace}`}>
           {!sidebarOpen && (
             <ActionButton
               variant="icon"
@@ -156,7 +157,7 @@ export function AppView({
           )}
           {showsChat && chat && (
             <div
-              className={`mx-auto flex h-full max-w-3xl items-center gap-3 px-4 sm:px-6 ${sidebarOpen ? "" : "pl-13! @min-[56rem]:pl-6!"} ${limitsFit && limitsOpen ? "" : "pr-15! @min-[56rem]:pr-6!"}`}
+              className={`mx-auto flex h-full max-w-3xl items-center gap-3 px-4 sm:px-6 ${sidebarOpen ? "" : "max-lg:pl-13! @min-[56rem]:pl-6!"} ${limitsShown ? "" : "max-xl:pr-15! @min-[56rem]:pr-6!"}`}
             >
               <ChatTitle chat={chat} />
               <DeleteChat
@@ -181,31 +182,33 @@ export function AppView({
             )}
           </div>
         </header>
-        <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 empty:hidden sm:px-6">
-          {state.connection !== "open" && (
-            <p className="appear-late flex items-center gap-2.5 pb-2 text-sm text-muted" role="status">
-              <WifiOff size={16} />
-              {state.connection === "connecting" ? "Connecting to the server…" : "Lost the connection. Reconnecting…"}
-            </p>
-          )}
-          {state.incompatible && (
-            <div className="enter flex items-center gap-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger" role="alert">
-              <CircleAlert size={16} />
-              <span className="flex-1">
-                This page does not match the running urakle server. Reload the page; messages you have not sent are kept.
-              </span>
-              <ActionButton variant="quiet" className="h-8! text-danger!" onPress={() => location.reload()}>Reload</ActionButton>
-            </div>
-          )}
-          {notice && (
-            <div className="enter flex max-h-[30dvh] items-center gap-3 overflow-y-auto rounded-xl bg-danger-soft py-2 pr-2 pl-4 text-sm text-danger" role="alert">
-              <CircleAlert size={16} />
-              <span className="flex-1 wrap-anywhere">{notice.message}</span>
-              <ActionButton variant="icon" className="text-danger!" aria-label="Dismiss" onPress={() => dispatch({ type: "dismiss-notice" })}>
-                <X size={16} />
-              </ActionButton>
-            </div>
-          )}
+        <div className={`shrink-0 ${panelSpace}`}>
+          <div className="mx-auto w-full max-w-3xl space-y-2 px-4 empty:hidden sm:px-6">
+            {state.connection !== "open" && (
+              <p className="appear-late flex items-center gap-2.5 pb-2 text-sm text-muted" role="status">
+                <WifiOff size={16} />
+                {state.connection === "connecting" ? "Connecting to the server…" : "Lost the connection. Reconnecting…"}
+              </p>
+            )}
+            {state.incompatible && (
+              <div className="enter flex items-center gap-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger" role="alert">
+                <CircleAlert size={16} />
+                <span className="flex-1">
+                  This page does not match the running urakle server. Reload the page; messages you have not sent are kept.
+                </span>
+                <ActionButton variant="quiet" className="h-8! text-danger!" onPress={() => location.reload()}>Reload</ActionButton>
+              </div>
+            )}
+            {notice && (
+              <div className="enter flex max-h-[30dvh] items-center gap-3 overflow-y-auto rounded-xl bg-danger-soft py-2 pr-2 pl-4 text-sm text-danger" role="alert">
+                <CircleAlert size={16} />
+                <span className="flex-1 wrap-anywhere">{notice.message}</span>
+                <ActionButton variant="icon" className="text-danger!" aria-label="Dismiss" onPress={() => dispatch({ type: "dismiss-notice" })}>
+                  <X size={16} />
+                </ActionButton>
+              </div>
+            )}
+          </div>
         </div>
         {settingsOpen && (
           <SettingsView
@@ -285,7 +288,7 @@ export function AppView({
           onClose={() => dispatch({ type: "open-sub-chat", chatId: undefined })}
         />
       )}
-      {limitsFit && limitsOpen && (
+      {limitsShown && (
         <div className="w-59 shrink-0 [view-transition-name:limits]">
           <AgentLimitsPanel
             profiles={state.profiles}

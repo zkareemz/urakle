@@ -14,6 +14,7 @@ export const replyTo = (prompt: string) => `Answer to: ${prompt}`;
 export const drawingReply = "Saved as drawing.svg";
 export const logosReply = "Saved logo.svg, wide.svg and icon.svg";
 export const scriptMark = "drawing-script-ran";
+const skillsFile = "skills.json";
 
 const serverEntry = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url));
 
@@ -32,11 +33,14 @@ const screenshot =
 
 const standInAgent = `
 import { execSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
-if (args.includes("--no-session-persistence")) process.exit(0);
+if (args.includes("--no-session-persistence")) {
+  if (existsSync("${skillsFile}")) console.log(readFileSync("${skillsFile}", "utf8"));
+  process.exit(0);
+}
 if (args[0] === "auth") {
   console.log(JSON.stringify({ loggedIn: !process.env.CLAUDE_CONFIG_DIR?.endsWith("signed-out") }));
   process.exit(0);
@@ -205,6 +209,12 @@ export async function seeText(page: Page, text: string): Promise<void> {
 
 export async function seeTurnEnd(page: Page): Promise<void> {
   await page.locator("header").getByText("Idle", { exact: true }).waitFor();
+}
+
+export function installSkill({ workingFolder }: AppUnderTest, name: string, description: string): void {
+  const commands = [{ name, description: `${description} (user)`, descriptionEnding: " (user)" }];
+  const response = { subtype: "success", request_id: "skills", response: { commands } };
+  writeFileSync(join(workingFolder, skillsFile), JSON.stringify({ type: "control_response", response }));
 }
 
 export async function saveAgent(page: Page, name: string, description: string): Promise<void> {

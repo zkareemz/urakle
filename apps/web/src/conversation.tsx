@@ -5,10 +5,12 @@ import { profileOf, type AppState } from "./chat-state.ts";
 import { ErrorBoundary, UnshownPart } from "./error-boundary.tsx";
 import { AgentText, EventItem, ToolList } from "./event-item.tsx";
 import { ImageStrip } from "./image-strip.tsx";
+import type { MentionSources } from "./mention-chip.tsx";
+import { MessageText } from "./message-text.tsx";
 import { attachedImages } from "./outgoing-message.ts";
 import { TaskLine } from "./task-line.tsx";
 import { replyBlocks, transcript, type ReplyItem, type UserMessage } from "./transcript.ts";
-import { RunningDot } from "./ui.tsx";
+import { panelSpace, RunningDot } from "./ui.tsx";
 
 type ConversationProps = {
   chat: Chat;
@@ -90,7 +92,7 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
       role="log"
       aria-label="Conversation"
       data-settled={live ? undefined : false}
-      className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+      className={`relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges] ${panelSpace}`}
       onScroll={({ currentTarget }) => {
         const { scrollHeight, scrollTop, clientHeight } = currentTarget;
         const isAtEnd = scrollHeight - scrollTop - clientHeight < 32;
@@ -113,7 +115,7 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
             <div key={user?.seq ?? "initial"} className="flex flex-col gap-4">
               {user && (
                 <ErrorBoundary fallback={<UnshownPart />}>
-                  <Prompt message={user} />
+                  <Prompt message={user} skills={state.skills[chat.id]?.list} agents={state.agents} profiles={state.profiles} />
                 </ErrorBoundary>
               )}
               {(reply.length > 0 || active) && (
@@ -153,7 +155,7 @@ function isWorking(reply: ReplyItem[]): boolean {
   return reply.some(({ event, taskEnd }) => event.type === "task-started" && taskEnd === undefined);
 }
 
-function Prompt({ message }: { message: UserMessage }) {
+function Prompt({ message, ...sources }: MentionSources & { message: UserMessage }) {
   if (message.origin === "task-results") {
     return (
       <details className="enter text-sm text-muted">
@@ -171,7 +173,7 @@ function Prompt({ message }: { message: UserMessage }) {
         ? <span className="mb-1 block text-xs text-faint">Main agent</span>
         : <span className="sr-only">You: </span>}
       <ImageStrip images={attachedImages(message.images)} className="mt-1 mb-2" />
-      {message.prompt}
+      {isFromMainAgent ? message.prompt : <MessageText prompt={message.prompt} {...sources} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { AgentSkill } from "@urakle/protocol";
-import { chipMark } from "./message-draft.ts";
+import { chipMark, replaceRange, type Draft } from "./message-draft.ts";
 import { matchByName } from "./name-match.ts";
 
 export type SkillToken = { query: string; end: number };
@@ -18,8 +18,10 @@ export function matchingSkills(skills: AgentSkill[], query: string): AgentSkill[
   return matchByName(skills, query);
 }
 
-export function insertSkill(text: string, token: SkillToken, skill: AgentSkill): { text: string; cursor: number } {
-  const rest = text.slice(token.end);
-  const after = skill.invocation.endsWith(" ") && rest.startsWith(" ") ? rest.slice(1) : rest;
-  return { text: skill.invocation + after, cursor: skill.invocation.length };
+export function insertSkill(draft: Draft, token: SkillToken, { invocation }: AgentSkill): { draft: Draft; cursor: number } {
+  const value = invocation.trimEnd();
+  const space = invocation.slice(value.length);
+  const end = draft.text.startsWith(space, token.end) ? token.end + space.length : token.end;
+  const text = chipMark + space;
+  return { draft: replaceRange(draft, 0, end, text, [{ kind: "skill", value }]), cursor: text.length };
 }

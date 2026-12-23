@@ -121,7 +121,7 @@ test("an image a named agent made is shown in its sub-chat and once in the chat,
   await seeTurnEnd(page);
   await seeLoaded(agentImages(conversation(page)));
   assert.equal(await agentImages(conversation(page)).count(), 1);
-  await conversation(page).getByRole("button", { name: /#painter/ }).click();
+  await conversation(page).getByRole("button", { name: /^painter/ }).click();
   const subChat = page.getByRole("dialog");
   await subChat.getByText("Main agent").waitFor();
   await seeLoaded(agentImages(subChat));

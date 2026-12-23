@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
 import { Button, Input, SearchField } from "react-aria-components";
-import type { Chat } from "@urakle/protocol";
+import type { Chat, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { chatName, isConnected, profileLabel, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
 import { modelLabel, selectionLabel } from "./model-selection.ts";
@@ -22,6 +22,10 @@ type SidebarProps = {
 const navRow =
   "flex h-9.5 w-full items-center gap-3 rounded-[10px] px-3 text-left text-[14.5px] text-muted transition-colors data-hovered:bg-soft/70 data-hovered:text-ink aria-[current=page]:bg-soft aria-[current=page]:text-ink";
 const navIcon = "grid w-5 shrink-0 place-items-center";
+const treeStem =
+  "before:pointer-events-none before:absolute before:-top-6 before:left-5.5 before:h-6 before:border-l before:border-lift";
+const treeBranch =
+  "relative before:pointer-events-none before:absolute before:top-0 before:left-5.5 before:h-1/2 before:w-3.5 before:rounded-bl-lg before:border-b before:border-l before:border-lift not-last:after:pointer-events-none not-last:after:absolute not-last:after:inset-y-0 not-last:after:left-5.5 not-last:after:border-l not-last:after:border-lift";
 
 export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, onSelectSubChat, onNew, onClose }: SidebarProps) {
   const [filter, setFilter] = useState("");
@@ -128,22 +132,39 @@ function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowPro
         {running && <span className="flex h-5 items-center"><RunningDot /></span>}
       </Button>
       {subChats.length > 0 && chat.id === state.selectedChatId && (
-        <ul aria-label="Sub-chats" className="enter mt-0.5 mb-1.5">
-          {subChats.map(({ id, title, parent, status }) => (
-            <li key={id}>
-              <Button
-                onPress={() => onSelectSubChat(id)}
-                aria-haspopup="dialog"
-                className={`flex h-7 w-full items-center rounded-lg pr-3 pl-11 text-left text-[13px] -outline-offset-2 transition-colors data-hovered:text-ink ${id === state.openSubChatId ? "text-ink" : "text-muted"}`}
-              >
-                <span className="min-w-0 flex-1 truncate" title={title}>#{parent?.agentName}</span>
-                {status === "running" ? <RunningDot /> : <Check size={14} className="-mr-0.75 text-faint" aria-label="Finished" />}
-              </Button>
+        <ul aria-label="Sub-chats" className={`enter relative mt-0.5 mb-1.5 ${treeStem}`}>
+          {subChats.map((subChat) => (
+            <li key={subChat.id} className={treeBranch}>
+              <SubChatRow
+                chat={subChat}
+                profile={profileOf(state, subChat)}
+                open={subChat.id === state.openSubChatId}
+                onSelect={() => onSelectSubChat(subChat.id)}
+              />
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+type SubChatRowProps = { chat: Chat; profile?: ProfileSummary; open: boolean; onSelect(): void };
+
+function SubChatRow({ chat: { title, parent, profileId, status }, profile, open, onSelect }: SubChatRowProps) {
+  const label = profile?.label ?? profileId;
+  return (
+    <Button
+      onPress={onSelect}
+      aria-haspopup="dialog"
+      className={`flex h-7 w-full items-center gap-2 rounded-lg pr-3 pl-11 text-left text-[13px] -outline-offset-2 transition-colors data-hovered:text-ink ${open ? "text-ink" : "text-muted"}`}
+    >
+      <span role="img" aria-label={label} title={label} className="shrink-0">
+        <AgentLogo agent={profile?.agent} size={15} />
+      </span>
+      <span className="min-w-0 flex-1 truncate" title={title}>{parent?.agentName}</span>
+      {status === "running" ? <RunningDot /> : <Check size={14} className="-mr-0.75 text-faint" aria-label="Finished" />}
+    </Button>
   );
 }
 

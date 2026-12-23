@@ -21,7 +21,7 @@ export function TaskLine({ item: { event, taskEnd }, agent, onOpen }: TaskLinePr
     <>
       <Button onPress={() => onOpen(subChatId)} className={`${stepRow} data-focus-visible:-outline-offset-2 data-hovered:bg-soft`}>
         <AgentLogo agent={agent} size={16} />
-        <span className="max-w-[45%] shrink-0 truncate font-medium">#{agentName}</span>
+        <span className="max-w-[45%] shrink-0 truncate font-medium">{agentName}</span>
         <span className="min-w-0 flex-1 truncate text-faint">{task.trim().split("\n", 1)[0]}</span>
         <ImageCount count={images.length} />
         <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[13px] text-faint tabular-nums">

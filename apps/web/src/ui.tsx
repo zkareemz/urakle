@@ -12,6 +12,8 @@ export function Mark({ size = 26 }: { size?: number }) {
   );
 }
 
+export const panelSpace = "pl-(--sidebar-space) pr-(--limits-space)";
+
 export const field = "flex min-h-10 w-full items-center gap-2.5 rounded-xl bg-soft px-3 text-sm focus-within:outline-2 focus-within:outline-accent";
 
 const variants = {

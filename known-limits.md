@@ -31,6 +31,7 @@ As long as this is open:
 - Secrets are masked only in the error output of failed turns. Replies and tool output are stored as they are.
 - An output line over 32 million characters is left out; the chat shows an error in its place.
 - Chat messages can reach agy commands that may change the user's agy setup, such as `/config`.
+- Chips in sent messages are found in the text. A mentioned file without an extension, such as `@Makefile`, stays text, and text that looks like a file path, such as `@scope/name.js`, becomes a chip. A named agent's chip shows its current model and effort, not those at the time of the message; after the agent is deleted or renamed, `#name` stays text.
 
 - For Codex, the file paths of pasted images are in the process list. Codex cannot take a path with a comma, so if the path of the app-data folder has one, a message with an image fails and the chat says why.
 - If the chosen model cannot read images, the chat shows whatever the agent answers. urakle does not check it first.

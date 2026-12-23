@@ -125,6 +125,24 @@
   object-position: top;
 }
 
+@media (min-width: 64rem) {
+  ::view-transition-group(main) {
+    animation: none;
+  }
+
+  ::view-transition-old(main), ::view-transition-new(main) {
+    object-position: left top;
+  }
+
+  [data-transition="layout"]::view-transition-old(main) {
+    display: none;
+  }
+
+  [data-transition="layout"]::view-transition-new(main) {
+    animation: none;
+  }
+}
+
 [data-transition="switch"]::view-transition-old(main) {
   animation: fade-out 90ms ease-out both;
 }

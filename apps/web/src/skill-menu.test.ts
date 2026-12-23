@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { chipMark, promptOf, type Chip } from "./message-draft.ts";
 import { insertSkill, matchingSkills, skillToken } from "./skill-menu.ts";
 
 const skill = (name: string, prefix = "/") => ({ name, invocation: `${prefix}${name} ` });
@@ -24,10 +25,16 @@ test("matching puts names that start with the query first, then names that conta
   assert.deepEqual(matchingSkills(skills, "zzz"), []);
 });
 
-test("inserting a skill replaces the token, keeps the rest and puts the cursor after the invocation", () => {
-  assert.deepEqual(insertSkill("/re", { query: "re", end: 3 }, skill("review")), { text: "/review ", cursor: 8 });
-  assert.deepEqual(insertSkill("/re the diff", { query: "re", end: 3 }, skill("review", "$")), {
-    text: "$review the diff", cursor: 8,
+test("inserting a skill replaces the token with a chip, keeps the rest and puts the cursor after the space", () => {
+  const insert = (text: string, prefix?: string, chips: Chip[] = []) =>
+    insertSkill({ text, chips }, { query: "re", end: 3 }, skill("review", prefix));
+  const review: Chip = { kind: "skill", value: "/review" };
+  const file: Chip = { kind: "file", value: "a.ts" };
+  assert.deepEqual(insert("/re"), { draft: { text: `${chipMark} `, chips: [review] }, cursor: 2 });
+  assert.deepEqual(insert(`/re the ${chipMark}`, "$", [file]), {
+    draft: { text: `${chipMark} the ${chipMark}`, chips: [{ kind: "skill", value: "$review" }, file] },
+    cursor: 2,
   });
-  assert.deepEqual(insertSkill("/re\nnext", { query: "re", end: 3 }, skill("review")), { text: "/review \nnext", cursor: 8 });
+  assert.deepEqual(insert("/re\nnext"), { draft: { text: `${chipMark} \nnext`, chips: [review] }, cursor: 2 });
+  assert.equal(promptOf(insert("/re the diff").draft), "/review the diff");
 });

@@ -2,11 +2,6 @@ import { chipMark, withoutChipMarks, type Chip, type Draft } from "./message-dra
 
 export type TextRange = { start: number; end: number };
 
-export type ChipIcons = Record<Chip["kind"], Node | null>;
-
-const chipClass =
-  "mx-px mt-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-lift px-1.5 align-top text-[0.92em] leading-5 font-medium select-none";
-
 export function readDraft(root: HTMLElement): Draft {
   const draft: Draft = { text: "", chips: [] };
   const visit = (node: Node) => {
@@ -22,15 +17,20 @@ export function readDraft(root: HTMLElement): Draft {
   return draft;
 }
 
-export function renderDraft(root: HTMLElement, draft: Draft, icons: ChipIcons) {
+export function renderDraft(root: HTMLElement, draft: Draft, chips: readonly Element[]) {
   const nodes: Node[] = [];
   draft.text.split(chipMark).forEach((text, index) => {
-    const chip = draft.chips[index - 1];
-    if (chip) nodes.push(chipElement(chip, icons[chip.kind]));
+    const chip = chips[index - 1];
+    if (chip) nodes.push(chip.cloneNode(true));
     if (text) nodes.push(document.createTextNode(text));
   });
   if (draft.text.endsWith("\n") || draft.text.endsWith(chipMark)) nodes.push(document.createElement("br"));
   root.replaceChildren(...nodes);
+}
+
+export function showsChips(root: HTMLElement, chips: readonly Element[]): boolean {
+  const shown = root.querySelectorAll("[data-chip]");
+  return shown.length === chips.length && chips.every((chip, index) => chip.isEqualNode(shown[index] ?? null));
 }
 
 export function selectedRange(root: HTMLElement): TextRange | undefined {
@@ -51,24 +51,10 @@ export function selectOffset(root: HTMLElement, offset: number) {
   selection.collapse(node, nodeOffset);
 }
 
-function chipElement({ kind, value }: Chip, icon: Node | null): HTMLElement {
-  const chip = document.createElement("span");
-  chip.contentEditable = "false";
-  chip.dataset.chip = value;
-  chip.dataset.kind = kind;
-  chip.title = value;
-  chip.className = chipClass;
-  if (icon) chip.append(icon.cloneNode(true));
-  const name = document.createElement("span");
-  name.className = "truncate";
-  name.textContent = kind === "file" ? (value.split("/").filter(Boolean).at(-1) ?? value) : value;
-  chip.append(name);
-  return chip;
-}
-
 function chipOf(node: Node): Chip | undefined {
   if (!(node instanceof HTMLElement) || node.dataset.chip === undefined) return undefined;
-  return { kind: node.dataset.kind === "agent" ? "agent" : "file", value: node.dataset.chip };
+  const { kind, chip: value } = node.dataset;
+  return { kind: kind === "agent" || kind === "skill" ? kind : "file", value };
 }
 
 function isLineBreak(node: Node, root: HTMLElement): boolean {

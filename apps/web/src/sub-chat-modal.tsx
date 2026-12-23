@@ -33,7 +33,7 @@ export function SubChatModal({ chat, state, onStop, onClose }: SubChatModalProps
             <span role="img" aria-label={label} title={label}><AgentLogo agent={profile?.agent} size={22} /></span>
             <div className="min-w-0 flex-1">
               <Heading slot="title" className="truncate text-[15px] font-semibold tracking-tight">
-                #{chat.parent?.agentName}
+                {chat.parent?.agentName}
               </Heading>
               <p className="truncate text-[13px] text-faint">{selectionLabel(chat, profile?.models)} · read-only</p>
             </div>

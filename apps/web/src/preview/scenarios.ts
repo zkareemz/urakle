@@ -282,7 +282,7 @@ const failedTask = subChat(
 );
 
 function queued(state: AppState, held?: true): AppState {
-  const prompts = ["Also check that Back works after clearing all filters.", "Then run the full test suite and write release notes for every change since the last tag."];
+  const prompts = ["Also check that Back works after clearing all filters.", "Then ask #claude-implementer to run the full test suite and write release notes for every change since the last tag."];
   const queue = prompts.map((prompt, index) => ({ requestId: `queued-${index}`, prompt, ...(held && { held }) }));
   return { ...state, chats: state.chats.map((chat) => (chat.id === project.id ? { ...chat, queue } : chat)) };
 }
@@ -368,6 +368,11 @@ function withFiles(state: AppState): AppState {
   return { ...state, files: { ...state.files, [state.selectedChatId]: folders } };
 }
 
+const mentioning = queued(projectChat([
+  { type: "user", prompt: "/code-review @src/search.ts and @\"docs/release notes.md\" with #claude-review, then ask #docs-writer to update the guide." },
+  { type: "text", text: "I’ll start with the review." },
+], "running"));
+
 const defaultScenario: Scenario = { id: "conversation", label: "Conversation and tools", state: selected };
 
 export const scenarios: Scenario[] = [
@@ -389,6 +394,7 @@ export const scenarios: Scenario[] = [
   { id: "skills", label: "Skills menu", state: withSkills(selected), initialDraft: "/re" },
   { id: "files", label: "Files menu", state: withFiles(selected), initialDraft: 'Compare @"docs/release notes.md" with @src/' },
   { id: "agents-menu", label: "Agents menu", state: manyAgents, initialDraft: "Ask #" },
+  { id: "mentions", label: "Mentions in messages", state: withFiles(withSkills(mentioning)), initialDraft: 'Compare @"docs/release notes.md" with ' },
   { id: "queued", label: "Queued messages", state: queued(delegated), initialDraft: "Then update the changelog." },
   { id: "held", label: "Queued messages on hold", state: queued(stopped, true) },
   { id: "parallel-tasks", label: "Tasks in parallel", state: parallel },

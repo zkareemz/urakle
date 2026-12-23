@@ -32,7 +32,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Effort level** — A model-specific setting for how much reasoning to use. An absent `effortLevels` field means the CLI gave no usable information. An empty list means no levels were offered.
 
-**File mention**: A path in a message, written `@path` relative to the chat's working folder (`../` goes above it). Typing `@` at the start of a message or after whitespace lists one folder at a time to pick from. A picked file shows as a **file chip**, one element that a single Backspace removes. The agent gets the path as plain text, quoted (`@"my file.md"`) only when it has whitespace.
+**File mention**: A path in a message, written `@path` relative to the chat's working folder (`../` goes above it). Typing `@` at the start of a message or after whitespace lists one folder at a time to pick from. A picked file shows as a **chip**, one element that a single Backspace removes. In a sent message, a quoted path or one whose file name has an extension shows as a chip. The agent gets the path as plain text, quoted (`@"my file.md"`) only when it has whitespace.
 
 **Fixture**: Real output captured from an agent CLI and saved to disk, so adapters can be tested without calling the agent.
 
@@ -50,7 +50,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Main chat**: A chat you write in, as opposed to the sub-chats under it.
 
-**Named agent**: A profile, model and effort level saved under a name in Settings, with an optional description and optional instructions. `#name` in a message mentions it. The main agent gives it tasks when a message, a skill or another text it follows asks for it. Not the same as a sub-agent, which an agent CLI starts by itself.
+**Named agent**: A profile, model and effort level saved under a name in Settings, with an optional description and optional instructions. `#name` in a message mentions it and shows as a chip with the agent's current model and effort. The main agent gives it tasks when a message, a skill or another text it follows asks for it. Not the same as a sub-agent, which an agent CLI starts by itself.
 
 **Parser**: A per-turn object from `adapter.createParser()` that turns output lines into agent events. One per turn, so concurrent chats never share state.
 
@@ -82,7 +82,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Static UI preview**: The web app running with synthetic chats and events for design work. Each scenario shows a specific state, such as a turn partway through a reply. Start it with `pnpm dev:ui`.
 
-**Skill** — A named set of instructions an agent can run, found in the working folder or installed globally (user or plugin skills, and ones that ship with the CLI). The adapter gives each one a name, an optional description and the text that calls it in a prompt (`/name` for Claude Code and agy, `$name` for Codex). Typing `/` at the start of a message lists them.
+**Skill** — A named set of instructions an agent can run, found in the working folder or installed globally (user or plugin skills, and ones that ship with the CLI). The adapter gives each one a name, an optional description and the text that calls it in a prompt (`/name` for Claude Code and agy, `$name` for Codex). Typing `/` at the start of a message lists them; a picked one shows as a chip, also in the sent message.
 
 **Skills query** — An adapter's command and response parser for listing a profile's skills in a working folder without a prompt or model turn. It says whether it must run in the working folder or can run in a temporary one. The server caches results per profile and working folder until restart and checks again whenever a page opens the chat; it answers only that page.
 

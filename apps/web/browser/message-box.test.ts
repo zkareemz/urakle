@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import {
   conversation,
   createChat,
+  installSkill,
   messageBox,
   replyTo,
   saveAgent,
@@ -50,10 +51,31 @@ async function seeBox(page: Page, text: string): Promise<void> {
 }
 
 async function seeSentPrompt(page: Page, prompt: string): Promise<void> {
-  const shown = conversation(page).locator("div", { has: page.getByText("You: ", { exact: true }) }).last();
   await seeBox(page, "");
-  assert.equal(await shown.textContent(), `You: ${prompt}`);
+  assert.equal((await copiedText(sentMessage(page))).replace(/^You:\s*/, ""), prompt);
 }
+
+const sentMessage = (page: Page) =>
+  conversation(page).locator("div", { has: page.getByText("You: ", { exact: true }) }).last();
+
+function copiedText(message: Locator): Promise<string> {
+  return message.evaluate((element) => {
+    const selection = document.getSelection()!;
+    const ranges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange());
+    selection.selectAllChildren(element);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    for (const range of ranges) selection.addRange(range);
+    return text;
+  });
+}
+
+const chipsIn = (place: Locator) =>
+  place.locator("[data-chip]").evaluateAll((chips) => chips.map((chip) => ({
+    label: Array.from(chip.querySelectorAll("[aria-hidden] > span"), ({ textContent }) => textContent).join(" "),
+    images: chip.querySelectorAll("img").length,
+    tooltip: (chip as HTMLElement).title,
+  })));
 
 function copied(page: Page, action: "copy" | "cut"): Promise<string> {
   return messageBox(page).evaluate((box, type) => {
@@ -171,6 +193,45 @@ test("a named agent is picked from its menu, with its setup, and cut as its name
   await page.keyboard.press("ControlOrMeta+a");
   assert.equal(await copied(page, "cut"), "ask #review ");
   await seeBox(page, "");
+});
+
+test("a skill, a file and an agent look the same in the box, in the sent message and after a reload", async (t) => {
+  const ownApp = await startApp();
+  t.after(() => ownApp.close());
+  writeFileSync(join(ownApp.workingFolder, "notes.md"), "");
+  installSkill(ownApp, "tidy", "Cleans up the code.");
+  const page = await openChat(ownApp);
+  await saveAgent(page, "review", "Finds bugs");
+  const chips = [
+    { label: "tidy", images: 0, tooltip: "Cleans up the code." },
+    { label: "notes.md", images: 0, tooltip: "notes.md" },
+    { label: "review Default model, default effort", images: 1, tooltip: "Stand-in, Default model, default effort" },
+  ];
+
+  await page.keyboard.type("/ti");
+  await options(page, "Skills").getByText("/tidy").waitFor();
+  await page.keyboard.press("Enter");
+  await chip(page, "/tidy").waitFor();
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await seeBox(page, "");
+  await page.keyboard.type("/ti");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("@no");
+  await options(page, "Files").getByText("notes.md").waitFor();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("with #rev");
+  await options(page, "Agents").first().waitFor();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await chipsIn(messageBox(page)), chips);
+
+  await page.keyboard.type("now");
+  await page.keyboard.press("Enter");
+  await seeSentPrompt(page, "/tidy @notes.md with #review now");
+  assert.deepEqual(await chipsIn(sentMessage(page)), chips);
+  await page.reload();
+  await sentMessage(page).locator('[data-chip="/tidy"]').waitFor();
+  assert.deepEqual(await chipsIn(sentMessage(page)), chips);
 });
 
 test("a menu without entries says why, and the message can still be sent", async () => {
@@ -296,7 +357,7 @@ test("an image is handed to a named agent, which shows in the chat and in the su
   await page.keyboard.type("to classify this photo");
   await page.keyboard.press("Enter");
   await seeText(page, "Give tags with images: 1");
-  const task = conversation(page).getByRole("button", { name: /#tagger/ });
+  const task = conversation(page).getByRole("button", { name: /^tagger/ });
   await task.getByRole("img", { name: "1 image" }).waitFor();
   await task.click();
   const subChat = page.getByRole("dialog");
