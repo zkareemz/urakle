@@ -120,6 +120,8 @@ function takeOwnership(db: DatabaseSync, dbPath: string): void {
   }
   db.exec("PRAGMA locking_mode = EXCLUSIVE");
   db.exec("COMMIT");
+  db.exec("PRAGMA journal_mode = TRUNCATE");
+  db.exec("PRAGMA secure_delete = ON");
 }
 
 function copyBeforeUpgrade(db: DatabaseSync, dbPath: string): void {
@@ -340,7 +342,13 @@ function createSqliteStore(db: DatabaseSync): Store {
     listCustomProfiles: customProfiles.list,
     saveCustomProfile: customProfiles.save,
     deleteCustomProfile: customProfiles.remove,
-    close: () => db.close(),
+    close() {
+      try {
+        db.exec("PRAGMA journal_mode = DELETE");
+      } finally {
+        db.close();
+      }
+    },
   };
 }
 

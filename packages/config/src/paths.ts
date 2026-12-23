@@ -7,6 +7,7 @@ export type AppPaths = {
   configPath: string;
   dbPath: string;
   imagesFolder: string;
+  addressPath: string;
 };
 
 export function paths(system: System = currentSystem()): AppPaths {
@@ -18,6 +19,7 @@ export function paths(system: System = currentSystem()): AppPaths {
     configPath: joinPath(system, appDataFolder, "config.json"),
     dbPath: joinPath(system, appDataFolder, `${appName}.sqlite`),
     imagesFolder: joinPath(system, appDataFolder, "images"),
+    addressPath: joinPath(system, appDataFolder, "server-address"),
   };
 }
 

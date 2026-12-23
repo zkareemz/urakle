@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -838,4 +838,24 @@ test("images are kept with sent and queued messages and listed per chat or for a
   assert.deepEqual(next.listMessagesWithImages(second), [{ prompt: "look", images: ["d.png"] }]);
   next.deleteChat(first);
   assert.deepEqual(next.listImages(), ["d.png"]);
+});
+
+test("the text of a deleted chat is gone from the database and its journal at once", () => {
+  const store = open();
+  const secret = "text-of-the-deleted-chat";
+  const kept = store.createChat(newChat);
+  const chat = store.createChat(newChat);
+  for (const { id } of [kept, chat]) {
+    store.beginTurn(id, { type: "user", prompt: id === chat.id ? secret : "kept" });
+    for (let count = 0; count < 200; count++) {
+      store.appendEvent(id, { type: "text", text: `${id === chat.id ? secret : "kept"} ${count} `.repeat(40) });
+    }
+    store.endTurn(id, { type: "turn-end", reason: "completed", exitCode: 0 });
+  }
+  const files = [dbPath, `${dbPath}-journal`];
+  const holdsSecret = () => files.some((path) => existsSync(path) && readFileSync(path).includes(secret));
+  assert.ok(holdsSecret());
+  store.deleteChat(chat.id);
+  assert.equal(holdsSecret(), false);
+  assert.equal(listEvents(store, kept.id).length, 202);
 });

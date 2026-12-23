@@ -10,9 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowUp, Square } from "lucide-react";
-import { maxImagesPerMessage, type NamedAgent, type ProfileSummary } from "@urakle/protocol";
+import { maxImagesPerMessage } from "@urakle/protocol";
 import { agentToken } from "./agent-menu.ts";
-import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
+import type { Submission } from "./chat-state.ts";
 import { readDraft, renderDraft, selectOffset, selectedRange, showsChips } from "./editor-dom.ts";
 import { fileToken } from "./file-menu.ts";
 import { ImageStrip } from "./image-strip.tsx";
@@ -32,8 +32,10 @@ import { attachedImages, outgoingMessage, type OutgoingMessage } from "./outgoin
 import { pastedImages, uploadImage } from "./pasted-image.ts";
 import { recallPrompt } from "./prompt-history.ts";
 import { skillToken } from "./skill-menu.ts";
-import { buildMenu, keyOf, SuggestionMenu, type ActiveToken, type Insertion } from "./suggestion-menu.tsx";
+import { buildMenu, keyOf, SuggestionMenu, type ActiveToken, type Insertion, type MenuSources } from "./suggestion-menu.tsx";
 import { ActionButton } from "./ui.tsx";
+
+export type InputDraft = { initial?: OutgoingMessage; onChange?(message: OutgoingMessage): void };
 
 type MessageInputProps = {
   choice: ReactNode;
@@ -42,15 +44,10 @@ type MessageInputProps = {
   running?: boolean;
   enabled: boolean;
   autoFocus?: boolean;
-  initialDraft?: OutgoingMessage;
-  onDraftChange?(message: OutgoingMessage): void;
+  draft?: InputDraft;
   previousPrompts?: readonly string[];
   submission: Submission | undefined;
-  skills?: ChatSkills;
-  files?: ChatFolders;
-  agents?: readonly NamedAgent[];
-  profiles?: readonly ProfileSummary[];
-  onListFiles?(folder: string): void;
+  sources: MenuSources & { onListFiles?(folder: string): void };
   onSend(message: OutgoingMessage): boolean;
   onDiscardSubmission(): void;
   onStop?(): void;
@@ -63,15 +60,10 @@ export function MessageInput({
   running = false,
   enabled,
   autoFocus = false,
-  initialDraft,
-  onDraftChange,
+  draft: { initial: initialDraft, onChange: onDraftChange } = {},
   previousPrompts = [],
   submission,
-  skills,
-  files,
-  agents = [],
-  profiles = [],
-  onListFiles,
+  sources: { skills, files, agents = [], profiles = [], onListFiles },
   onSend,
   onDiscardSubmission,
   onStop,

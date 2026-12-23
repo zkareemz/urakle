@@ -184,7 +184,7 @@ export type ServerMessage =
       serverStartedAt?: number;
       folderPicker?: true;
     }
-  | { type: "folder-picked"; requestId: string; folder?: string; unavailable?: true }
+  | { type: "folder-picked"; requestId: string; folder?: string; unavailable?: true; busy?: true }
   | { type: "update-available"; update: AvailableUpdate }
   | { type: "agents"; agents: NamedAgent[] }
   | { type: "agent-saved"; requestId: string }

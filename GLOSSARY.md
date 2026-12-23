@@ -4,6 +4,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Adapter**: The code that translates between urakle and one agent CLI: builds its command line and turns its output into agent events. Lives in `@urakle/adapters`.
 
+**Address file**: `server-address` in the app-data folder. Holds the address of the running urakle, so that a second start can open it. Removed when urakle stops.
+
 **Agent**: An AI coding assistant that urakle drives, e.g. Claude Code, Codex, agy. urakle never calls a model directly; it runs the agent's CLI.
 
 **Agent event**: One thing an agent did during a turn: text, a tool call, a tool result, an error. `AgentEventBody` is the version without chat info (what adapters produce); `ChatEventBody` also covers the events the server makes (`user`, `images`, `turn-end`); `ChatEvent` adds `chatId`, `seq` and `timestamp` (what is sent to the browser live). `StoredEvent` is a `ChatEvent` without the live-only kinds, `text-delta` and `status` (what is saved and sent as history). The store gives each stored event the next `seq` in its chat.
@@ -21,6 +23,8 @@ Terms used in urakle's code and docs, alphabetical.
 **App-data folder**: Where urakle keeps its config and database, in the OS-standard location. Overridable with `URAKLE_HOME`. Created readable only by the user, like the database; an existing one that others can read or change is reported at startup, not changed.
 
 **Auto-approve**: Running an agent with its "skip permissions" option, so it acts without asking. Current default; to be replaced by approval in the browser.
+
+**Automatic turn**: A turn that urakle starts in a main chat to hand over task results, without a message from the user. After 10 in a row it pauses until the user writes.
 
 **Chat**: A conversation in the sidebar, titled with the first line of its first message. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
@@ -100,11 +104,11 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Sub-chat**: The read-only chat in which a named agent works on the tasks of one main chat, in the same working folder. It keeps the settings the named agent had when it was made. The main agent can continue any sub-chat of its chat by the id of one of its tasks, whatever happened to the named agent since. Without an id, the next task continues the latest sub-chat with the same name and settings, unless the main agent asks for a new one. It keeps a hash of the instructions a completed task received, so that changed ones are sent again. Deleted with its main chat.
 
-**Task**: One request from a main agent to a named agent; it runs as one turn of a sub-chat. The main chat stores `task-started` and `task-ended` events for it and shows them as one line. Its result is the named agent's last text plus any error after it. A result is **collected** once a tool result of the main agent shows all of it, or a turn that carried it completes. One that is not goes with the next message; urakle starts a turn for it itself only if no turn was stopped or failed since the task was given. A shell call that consists of nothing but task commands, written the way the agent note shows them, is marked `delegation`, and the main chat shows it only if it fails or a task is refused; a failure caused by Stop is marked `interrupted` and stays hidden.
+**Task**: One request from a main agent to a named agent; it runs as one turn of a sub-chat. The main chat stores `task-started` and `task-ended` events for it and shows them as one line. Its result is the named agent's last text plus any error after it. A result is **collected** once a tool result of the main agent shows all of it, or a turn that carried it completes. One that is not goes with the next message; urakle starts an **automatic turn** for it only if no turn was stopped or failed since the task was given. A shell call that consists of nothing but task commands, written the way the agent note shows them, is marked `delegation`, and the main chat shows it only if it fails or a task is refused; a failure caused by Stop is marked `interrupted` and stays hidden.
 
 **Task helper**: The command `urakle-agent.js`, which a main agent runs in its shell to list the named agents and earlier tasks, give a task, continue an earlier one and wait for results. It gets the server's address and the chat id as arguments and talks to the server over HTTP on `127.0.0.1`. The server answers it only while the main chat's turn runs, and refuses requests from web pages.
 
-**Text delta**: A small piece of text streamed live while the agent writes. Codex does not send them, so each of its texts appears once complete. Shown in the browser, never stored; the full text is stored when it completes. Sent with the `seq` of the chat's latest stored event, so several deltas share one `seq`: it does not order or identify deltas, only arrival order does. The web app joins them as they arrive and replaces them with the full `text` event. A page streams text only after it has received one of the chat's stored events live; a page loaded or reconnected during a turn shows the text in progress only once it is complete, and streams from the next stored event on.
+**Text delta**: A small piece of text streamed live while the agent writes. Codex does not send them, so each of its texts appears once complete. Shown in the browser, never stored; the full text is stored when it completes. If the turn stops or fails first, the text so far is stored at its end. Sent with the `seq` of the chat's latest stored event, so several deltas share one `seq`: it does not order or identify deltas, only arrival order does. The web app joins them as they arrive and replaces them with the full `text` event. A page streams text only after it has received one of the chat's stored events live; a page loaded or reconnected during a turn shows the text in progress only once it is complete, and streams from the next stored event on.
 
 **Turn**: One message from you and the agent's full response to it. Each turn runs one agent process.
 

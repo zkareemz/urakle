@@ -312,7 +312,7 @@ function longContent(): AppState {
 const unavailable: AppState = {
   ...selected,
   profiles: profiles.filter((profile) => profile.id !== project.profileId),
-  notice: { chatId: project.id, message: "The profile for this chat is no longer available." },
+  chatNotices: { [project.id]: "The profile for this chat is no longer available." },
 };
 const checkingModels: AppState = {
   ...empty,
@@ -329,7 +329,7 @@ const signedOut: AppState = {
   profiles: profiles.map((profile, index) => (index === 0 ? { ...profile, signedOut: true } : profile)),
 };
 const allSignedOut: AppState = { ...empty, profiles: profiles.map((profile) => ({ ...profile, signedOut: true })) };
-const invalidFolder = { ...empty, notice: { message: "Working folder does not exist." } };
+const invalidFolder = { ...empty, notice: "Working folder does not exist." };
 const disconnected = reduce(running, { type: "connection", status: "closed" });
 const incompatible = reduce(selected, { type: "incompatible" });
 function withSkills(state: AppState): AppState {

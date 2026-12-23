@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { open, rm } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -429,7 +430,7 @@ test("a crash while a file access is pending exits with code 1 once that access 
   assert.doesNotMatch(started.output(), /SIGKILL/);
 });
 
-test("a second start with the same data folder exits with a message while the first keeps its chat running", limited, async () => {
+test("a second start with the same data folder names the running urakle and exits while the first keeps its chat running", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const pathFolder = makeFolder("empty-path");
   const profile = { id: "stubborn", label: "Stubborn agent", agent: "claude", binaryPath: writeStubbornAgent() };
@@ -442,13 +443,13 @@ test("a second start with the same data folder exits with a message while the fi
   const second = startMain(appDataFolder, pathFolder);
   try {
     const exited = new Promise<number | null>((resolve) => second.child.once("close", resolve));
-    assert.equal(await withinLimit(exited, "The second start did not exit"), 1);
+    assert.equal(await withinLimit(exited, "The second start did not exit"), 0);
   } finally {
     second.child.kill("SIGKILL");
   }
   assert.equal(
     second.output().replace(/^.*(ExperimentalWarning|--trace-warnings).*\n/gm, ""),
-    `${serverName}: urakle is already running with the data folder ${appDataFolder} (or another program has its database open). Use that urakle, or stop it before starting another.\n`,
+    `urakle is already running on ${url}\n`,
   );
 
   assert.equal(first.child.exitCode, null);
@@ -610,6 +611,71 @@ test("opens the browser at the port the server really uses", skipOnWindows("the 
   const url = await serverUrl(started);
   assert.notEqual(new URL(url).port, String(configuredPort));
   assert.equal(await until(() => readOpened(openedLog)), url);
+});
+
+test("a second start opens the browser at the running urakle, at the port it really uses", skipOnWindows("the program that opens the browser cannot be replaced on Windows"), async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("path");
+  const openedLog = join(folder, "opened.txt");
+  writeFakeOpeners(pathFolder, openedLog);
+  writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ port: await holdBusyPort() }));
+  const first = startMain(appDataFolder, pathFolder);
+  server = first.child;
+  const url = await serverUrl(first);
+
+  const second = startMain(appDataFolder, pathFolder, []);
+  try {
+    const exited = new Promise<number | null>((resolve) => second.child.once("close", resolve));
+    assert.equal(await withinLimit(exited, "The second start did not exit"), 0);
+  } finally {
+    second.child.kill("SIGKILL");
+  }
+  assert.equal(await until(() => readOpened(openedLog)), url);
+});
+
+test("a second start says so when the saved address is missing, outdated, not urakle's or without a page", limited, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("empty-path");
+  const addressPath = join(appDataFolder, "server-address");
+  const store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
+  const other = createHttpServer((_request, response) => response.end("other"));
+  const withoutPage = createHttpServer((_request, response) => response.writeHead(404, { server: "urakle" }).end());
+  const addressOf = async (started: typeof other) => {
+    await new Promise<void>((resolve) => started.listen(0, "127.0.0.1", resolve));
+    const address = started.address();
+    assert.ok(address !== null && typeof address === "object");
+    return `http://127.0.0.1:${address.port}`;
+  };
+  try {
+    const answering = [await addressOf(other), await addressOf(withoutPage)];
+    for (const saved of [undefined, "", "http://127.0.0.1:1", ...answering, "https://example.com"]) {
+      if (saved !== undefined) writeFileSync(addressPath, saved);
+      const second = startMain(appDataFolder, pathFolder, []);
+      server = second.child;
+      const exited = new Promise<number | null>((resolve) => second.child.once("close", resolve));
+      assert.equal(await withinLimit(exited, "The second start did not exit"), 1, saved);
+      assert.match(second.output(), /already running with the data folder .+, but it does not answer\. .+try again in a few seconds/);
+    }
+  } finally {
+    other.close();
+    withoutPage.close();
+    store.close();
+  }
+});
+
+test("the saved address is private and is removed when urakle stops", sendsSignals, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const addressPath = join(appDataFolder, "server-address");
+  writeFileSync(addressPath, "http://127.0.0.1:1", { mode: 0o644 });
+  const started = startMain(appDataFolder, makeFolder("empty-path"));
+  server = started.child;
+  const url = await serverUrl(started);
+  assert.equal(readFileSync(addressPath, "utf8"), url);
+  assert.equal(statSync(addressPath).mode & 0o777, 0o600);
+  const exited = new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  started.child.kill("SIGINT");
+  assert.equal(await withinLimit(exited, "The server did not exit"), 0);
+  assert.equal(existsSync(addressPath), false);
 });
 
 test("keeps running and shows the address when no browser opener exists", limited, async () => {

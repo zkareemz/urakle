@@ -26,7 +26,10 @@ As long as this is open:
 - Signing out while a page is open is noticed when a page connects again. If a CLI gives no clear answer about its login, for example an older version, the profile stays usable. A `config.json` profile with `extraArgs` is not checked.
 - Chats and named agents that already use a signed-out profile are not blocked; the chat shows the error of the CLI.
 - If an agent's output format changes, there is an error only when a turn shows nothing at all. A reply can be missing without one if its tool calls are still understood.
-- Text in progress is lost when a Claude turn is stopped, and a page loaded during a turn shows it only once complete.
+- A page loaded during a turn shows text in progress only once it is complete.
+- At most 50 turns run at the same time and at most 100 pages can be connected.
+- Opening an agy chat runs agy in the working folder to list its skills, with the hooks and MCP servers the user set up. agy documents no option to leave them out for one run. For Claude Code they are left out.
+- If the connection is lost while a chat is being created, and urakle restarts or the page is reloaded before you try again, an empty chat can stay behind.
 - Thinking text, Codex warnings, patches that Codex rejects, and most of what sub-agents do are not shown.
 - Secrets are masked only in the error output of failed turns. Replies and tool output are stored as they are.
 - An output line over 32 million characters is left out; the chat shows an error in its place.
@@ -66,6 +69,7 @@ As long as this is open:
 
 ## Storage and files
 - The database is copied only before a new version changes its structure, not regularly. Damage in a part that is not read at startup is noticed only when a chat needs it.
+- Text of chats that were deleted with an earlier version can stay in free parts of the database. The copy `urakle.sqlite.backup` keeps chats that were deleted after it was made.
 - A file check that is stuck on a drive that does not respond cannot be cancelled. With four stuck, the page does not load.
 - The check that only one urakle uses a database may not work on network drives.
 - On Windows, the access rights of the app-data folder are not checked.
@@ -75,18 +79,20 @@ As long as this is open:
 
 ## Updates
 - `urakle update` does not stop a running urakle or notice one. Until that one is restarted, its page may not load or may not match the server, and new turns can fail. Homebrew also removes the old version's files.
-- If the computer stops at the exact moment `urakle update` swaps the old and the new version, urakle does not start. Run the install script again; chats are not affected.
+- If the computer stops at the exact moment `urakle update` or an install script swaps the old and the new version, urakle does not start. Run the install script again; chats are not affected.
 - A copy installed with pnpm, Yarn or Bun, or with the npm of another Node.js version, is told about updates, but `urakle update` refuses it and says to use the program that installed it.
 - An update does not replace the Node.js that the install script downloaded. If a new version needs a newer one, `urakle update` changes nothing and says to run the install script again.
 - The update check and the download do not use a proxy set in environment variables by default.
 
 ## Not tried yet
 - `urakle update` with a real Homebrew install, and on Linux and Windows. It was tried on macOS with the install script and npm.
+- The install scripts with wget, and `install.ps1` with a real download on Windows.
+- What Claude Code prints after Stop was never recorded. The half-written reply is tested with made-up output only.
 - The logo at startup in Windows terminals. Older Windows consoles get plain lines, because their fonts may lack the characters.
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, messages of chats, the reply after Stop, the folder choice in New chat, unsent drafts, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
 - Prompts over stdin and pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
 - Pasting images in browsers other than Chromium.
 - Images from real agents on Linux and Windows, and the paths of image files that agents name on Windows.

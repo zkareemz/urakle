@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { Square } from "lucide-react";
-import type { Chat } from "@urakle/protocol";
+import type { Chat, ClientMessage } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { isConnected, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
+import { isConnected, profileOf, subChatsOf, type Action, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
-import { MessageInput } from "./message-input.tsx";
+import { MessageInput, type InputDraft } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 import { QueuedMessages } from "./queued-messages.tsx";
@@ -13,40 +13,32 @@ import { ActionButton, panelSpace, RunningDot } from "./ui.tsx";
 type ChatViewProps = {
   chat: Chat;
   state: AppState;
-  initialDraft?: OutgoingMessage;
-  onDraftChange?(message: OutgoingMessage): void;
-  onSend(message: OutgoingMessage): boolean;
-  onDiscardSubmission(): void;
-  onListFiles(folder: string): void;
-  onSendQueued(requestId: string): void;
-  onRemoveQueued(requestId: string): void;
+  dispatch(action: Action): void;
+  send(message: ClientMessage): boolean;
+  draft: InputDraft;
   onOpenSubChat(chatId: string): void;
-  onStop(): void;
 };
 
-export function ChatView({
-  chat,
-  state,
-  initialDraft,
-  onDraftChange,
-  onSend,
-  onDiscardSubmission,
-  onListFiles,
-  onSendQueued,
-  onRemoveQueued,
-  onOpenSubChat,
-  onStop,
-}: ChatViewProps) {
-  const events = state.histories[chat.id];
+export function ChatView({ chat, state, dispatch, send, draft, onOpenSubChat }: ChatViewProps) {
+  const chatId = chat.id;
+  const events = state.histories[chatId];
   const running = chat.status === "running";
   const connected = isConnected(state);
   const profile = profileOf(state, chat);
   const label = profile?.label ?? chat.profileId;
-  const workingAgents = subChatsOf(state, chat.id).filter(({ status }) => status === "running");
+  const workingAgents = subChatsOf(state, chatId).filter(({ status }) => status === "running");
   const previousPrompts = useMemo(
     () => (events ?? []).flatMap((event) => event.type === "user" && event.origin === undefined ? [event.prompt] : []),
     [events],
   );
+  const onStop = () => send({ type: "stop", chatId });
+
+  function sendPrompt(message: OutgoingMessage): boolean {
+    const requestId = state.submissions[chatId]?.requestId ?? crypto.randomUUID();
+    const sent = send({ type: "send", requestId, chatId, ...message });
+    if (sent) dispatch({ type: "prompt-sent", chatId, requestId, ...message });
+    return sent;
+  }
 
   return (
     <>
@@ -67,9 +59,9 @@ export function ChatView({
           messages={chat.queue ?? []}
           running={running}
           connected={connected}
-          onSend={onSendQueued}
-          onRemove={onRemoveQueued}
-          skills={state.skills[chat.id]?.list}
+          onSend={(requestId) => send({ type: "send-queued", chatId, requestId })}
+          onRemove={(requestId) => send({ type: "remove-queued", chatId, requestId })}
+          skills={state.skills[chatId]?.list}
           agents={state.agents}
           profiles={state.profiles}
         />
@@ -82,20 +74,21 @@ export function ChatView({
             </span>
           )}
           placeholder={events?.length === 0 ? "Message the agent" : undefined}
-          autoFocus={state.submissions[chat.id]?.status === "ready"}
-          initialDraft={initialDraft}
-          onDraftChange={onDraftChange}
+          autoFocus={state.submissions[chatId]?.status === "ready"}
+          draft={draft}
           previousPrompts={previousPrompts}
-          submission={state.submissions[chat.id]}
-          skills={state.skills[chat.id]}
-          files={state.files[chat.id]}
-          agents={state.agents}
-          profiles={state.profiles}
-          onListFiles={onListFiles}
+          submission={state.submissions[chatId]}
+          sources={{
+            skills: state.skills[chatId],
+            files: state.files[chatId],
+            agents: state.agents,
+            profiles: state.profiles,
+            onListFiles: (folder) => send({ type: "list-files", chatId, folder }),
+          }}
           running={running}
           enabled={connected}
-          onSend={onSend}
-          onDiscardSubmission={onDiscardSubmission}
+          onSend={sendPrompt}
+          onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId })}
           onStop={onStop}
         />
       </div>

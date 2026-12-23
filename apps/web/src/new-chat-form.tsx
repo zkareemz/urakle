@@ -37,12 +37,14 @@ export function NewChatForm({
   const [chosenFolder, setChosenFolder] = useState<string>();
   const [picking, setPicking] = useState<string>();
   const [unavailable, setUnavailable] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!connected) setPicking(undefined);
     if (!folderResult || folderResult.requestId !== picking) return;
     setPicking(undefined);
     if (folderResult.unavailable) setUnavailable(true);
+    setBusy(folderResult.busy === true);
     if (folderResult.folder) setChosenFolder(folderResult.folder);
   }, [folderResult, picking, connected]);
 
@@ -87,7 +89,11 @@ export function NewChatForm({
           disallowEmptySelection
           isDisabled={creating || picking !== undefined}
           selectedKeys={folder === "" ? [] : [folder]}
-          onSelectionChange={([path]) => path !== undefined && setChosenFolder(String(path))}
+          onSelectionChange={([path]) => {
+            if (path === undefined) return;
+            setChosenFolder(String(path));
+            setBusy(false);
+          }}
           className="flex min-w-0 flex-wrap justify-center gap-x-1"
         >
           {folders.map(({ path, label }) => (
@@ -100,6 +106,7 @@ export function NewChatForm({
             isDisabled={creating || !connected || picking !== undefined}
             onPress={() => {
               const requestId = crypto.randomUUID();
+              setBusy(false);
               if (onPick(requestId)) setPicking(requestId);
               else setUnavailable(true);
             }}
@@ -108,6 +115,11 @@ export function NewChatForm({
           </Button>
         )}
       </div>
+      {!manual && busy && (
+        <p role="status" className="mb-3 px-4 text-center text-[13px] text-faint">
+          A folder dialog is already open, maybe in another tab. Finish it there, then try again.
+        </p>
+      )}
       {manual && (
         <TextField
           aria-label="Working folder path"
@@ -133,11 +145,9 @@ export function NewChatForm({
             className="mr-1 flex h-9 min-w-0 items-center gap-2.25 rounded-[11px] px-2.5 transition-colors data-hovered:bg-lift/70 aria-expanded:bg-lift"
           />
         )}
-        initialDraft={initialDraft}
-        onDraftChange={onDraftChange}
+        draft={{ initial: initialDraft, onChange: onDraftChange }}
         submission={firstMessage}
-        agents={agents}
-        profiles={profiles}
+        sources={{ agents, profiles }}
         enabled={canCreate}
         onSend={(message) => onCreate(choice.profileId, folder, { model, effort }, message)}
         onDiscardSubmission={onDiscardMessage}

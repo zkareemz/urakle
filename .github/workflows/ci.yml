@@ -12,9 +12,9 @@ jobs:
       matrix:
         os: [ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22.20.0"
           cache: pnpm
@@ -26,9 +26,9 @@ jobs:
   verify-browser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22.20.0"
           cache: pnpm
@@ -39,9 +39,9 @@ jobs:
   verify-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22.20.0"
           cache: pnpm
@@ -90,3 +90,31 @@ jobs:
           $refusal = & pwsh -NoProfile -File .\install.ps1 2>&1 | Out-String
           if ($LASTEXITCODE -eq 0 -or $refusal -notmatch "ASCII") { throw "A separate bin folder was not refused: $refusal" }
           exit 0
+      - name: Test that install.ps1 checks downloads and keeps the installed version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:URAKLE_INSTALL_DIR = Join-Path $env:RUNNER_TEMP "urakle-checked"
+          $env:URAKLE_NO_MODIFY_PATH = "1"
+          $env:URAKLE_VERSION = "v1.0.0"
+          $packed = Join-Path $PWD "dist\release\urakle.tgz"
+          $checksum = (Get-FileHash $packed -Algorithm SHA256).Hash.ToLowerInvariant()
+          function Invoke-WebRequest([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing) {
+            if ($Uri.EndsWith(".sha256")) { Set-Content -Path $OutFile -Value "$checksum  urakle.tgz" }
+            else { Copy-Item $packed $OutFile }
+          }
+          & .\install.ps1
+          $marker = Join-Path $env:URAKLE_INSTALL_DIR "app\marker.txt"
+          Set-Content $marker "first install"
+          & .\install.ps1
+          if (Test-Path $marker) { throw "The second install did not replace the app" }
+          Set-Content $marker "second install"
+          $checksum = "0" * 64
+          $problem = ""
+          try { & .\install.ps1 } catch { $problem = "$_" }
+          if ($problem -notmatch "checksum does not match") { throw "A damaged download was not refused: $problem" }
+          if (-not (Test-Path $marker)) { throw "A damaged download replaced the app" }
+          $expected = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $answer = (& (Join-Path $env:URAKLE_INSTALL_DIR "bin\urakle.cmd") --version).Trim()
+          if ($answer -ne $expected) { throw "Expected $expected, got: $answer" }
+          if (Get-ChildItem $env:URAKLE_INSTALL_DIR -Filter ".urakle-update-*") { throw "A work folder was left behind" }

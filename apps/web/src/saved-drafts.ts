@@ -2,7 +2,7 @@ import { attempt } from "./attempt.ts";
 import type { Submission } from "./chat-state.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 
-export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 
 const draftPrefix = "urakle:draft:";
 const draftImagesPrefix = "urakle:draft-images:";
@@ -19,6 +19,18 @@ export function loadDraft(storage: DraftStorage | undefined, chatId: string): Ou
 export function saveDraft(storage: DraftStorage | undefined, chatId: string, { prompt, images }: OutgoingMessage): void {
   saveItem(storage, draftPrefix + chatId, prompt === "" ? undefined : prompt);
   saveItem(storage, draftImagesPrefix + chatId, images && JSON.stringify(images));
+}
+
+export function removeOtherDrafts(storage: DraftStorage | undefined, chatIds: ReadonlySet<string>): void {
+  attempt(() => {
+    const keys = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? "");
+    for (const key of keys) {
+      const prefix = [draftPrefix, draftImagesPrefix].find((start) => key.startsWith(start));
+      if (prefix === undefined) continue;
+      const chatId = key.slice(prefix.length);
+      if (chatId !== newChatDraft && !chatIds.has(chatId)) storage?.removeItem(key);
+    }
+  });
 }
 
 export function loadSubmissions(storage: DraftStorage | undefined): Record<string, Submission> {

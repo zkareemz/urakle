@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
-import { ArrowUp, Check, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
+import { memo, useEffect, useState } from "react";
+import { ArrowUp, Check, CircleAlert, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
 import { Button, Input, SearchField } from "react-aria-components";
 import type { AvailableUpdate, Chat, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { chatName, isConnected, profileLabel, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
+import { chatName, profileLabel, profileOf, subChatsOf, type SidebarData } from "./chat-state.ts";
 import { modelLabel, selectionLabel } from "./model-selection.ts";
 import { folderName } from "./recent-folders.ts";
 import { ActionButton, Mark, RunningDot } from "./ui.tsx";
 
-type SidebarProps = {
-  state: AppState;
+type SidebarProps = SidebarData & {
   creating: boolean;
   settingsOpen: boolean;
   onSettings(): void;
@@ -27,7 +26,9 @@ const treeStem =
 const treeBranch =
   "relative before:pointer-events-none before:absolute before:top-0 before:left-5.5 before:h-1/2 before:w-3.5 before:rounded-bl-lg before:border-b before:border-l before:border-lift not-last:after:pointer-events-none not-last:after:absolute not-last:after:inset-y-0 not-last:after:left-5.5 not-last:after:border-l not-last:after:border-lift";
 
-export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, onSelectSubChat, onNew, onClose }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({
+  creating, settingsOpen, onSettings, onSelect, onSelectSubChat, onNew, onClose, ...state
+}: SidebarProps) {
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
   const chats = state.chats.filter((chat) => chat.parent === undefined &&
@@ -40,7 +41,6 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
       value.toLowerCase().includes(query),
     ),
   );
-  const connected = isConnected(state);
 
   return (
     <aside className="flex min-h-0 w-full flex-col pt-4 pr-2 pb-3.5 pl-3">
@@ -89,15 +89,15 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
         <Button aria-current={settingsOpen ? "page" : undefined} onPress={onSettings} className={navRow}>
           <span className={navIcon}><Settings2 size={18} strokeWidth={1.75} /></span>Settings
         </Button>
-        <Uptime startedAt={connected ? state.serverStartedAt : undefined} />
+        <Uptime startedAt={state.connected ? state.serverStartedAt : undefined} />
       </div>
     </aside>
   );
-}
+});
 
 type ChatRowProps = {
   chat: Chat;
-  state: AppState;
+  state: SidebarData;
   current: boolean;
   onSelect(): void;
   onSelectSubChat(chatId: string): void;
@@ -108,6 +108,7 @@ function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowPro
   const label = profile?.label ?? chat.profileId;
   const subChats = subChatsOf(state, chat.id);
   const running = [chat, ...subChats].some(({ status }) => status === "running");
+  const hasProblem = [chat, ...subChats].some(({ id }) => id in state.chatNotices);
   const name = chatName(chat);
   return (
     <div>
@@ -130,6 +131,7 @@ function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowPro
             {folderName(chat.workingFolder)}, {modelLabel(chat, profile?.models)}
           </span>
         </span>
+        {hasProblem && <span className="flex h-5 items-center"><ProblemMark /></span>}
         {running && <span className="flex h-5 items-center"><RunningDot /></span>}
       </Button>
       {subChats.length > 0 && chat.id === state.selectedChatId && (
@@ -140,6 +142,7 @@ function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowPro
                 chat={subChat}
                 profile={profileOf(state, subChat)}
                 open={subChat.id === state.openSubChatId}
+                hasProblem={subChat.id in state.chatNotices}
                 onSelect={() => onSelectSubChat(subChat.id)}
               />
             </li>
@@ -150,9 +153,9 @@ function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowPro
   );
 }
 
-type SubChatRowProps = { chat: Chat; profile?: ProfileSummary; open: boolean; onSelect(): void };
+type SubChatRowProps = { chat: Chat; profile?: ProfileSummary; open: boolean; hasProblem: boolean; onSelect(): void };
 
-function SubChatRow({ chat: { title, parent, profileId, status }, profile, open, onSelect }: SubChatRowProps) {
+function SubChatRow({ chat: { title, parent, profileId, status }, profile, open, hasProblem, onSelect }: SubChatRowProps) {
   const label = profile?.label ?? profileId;
   return (
     <Button
@@ -164,9 +167,14 @@ function SubChatRow({ chat: { title, parent, profileId, status }, profile, open,
         <AgentLogo agent={profile?.agent} size={15} />
       </span>
       <span className="min-w-0 flex-1 truncate" title={title}>{parent?.agentName}</span>
+      {hasProblem && <ProblemMark />}
       {status === "running" ? <RunningDot /> : <Check size={14} className="-mr-0.75 text-faint" aria-label="Finished" />}
     </Button>
   );
+}
+
+function ProblemMark() {
+  return <CircleAlert size={14} role="img" aria-label="Has a message for you" className="shrink-0 text-danger" />;
 }
 
 function UpdateNote({ update: { version, currentVersion, command } }: { update: AvailableUpdate }) {

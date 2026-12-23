@@ -5,21 +5,22 @@ import { AgentLogo } from "./agent-logo.tsx";
 import { isConnected, profileOf, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
 import { selectionLabel } from "./model-selection.ts";
-import { ActionButton, RunningDot, RunStatus } from "./ui.tsx";
+import { ActionButton, Notice, RunningDot, RunStatus } from "./ui.tsx";
 
 type SubChatModalProps = {
   chat: Chat;
   state: AppState;
   onStop(): void;
+  onDismissNotice(): void;
   onClose(): void;
 };
 
-export function SubChatModal({ chat, state, onStop, onClose }: SubChatModalProps) {
+export function SubChatModal({ chat, state, onStop, onDismissNotice, onClose }: SubChatModalProps) {
   const profile = profileOf(state, chat);
   const label = profile?.label ?? chat.profileId;
   const running = chat.status === "running";
   const connected = isConnected(state);
-  const problem = state.notice?.chatId === chat.id ? state.notice.message : undefined;
+  const notice = state.chatNotices[chat.id];
   return (
     <ModalOverlay
       isOpen
@@ -46,7 +47,9 @@ export function SubChatModal({ chat, state, onStop, onClose }: SubChatModalProps
             )}
             <ActionButton variant="icon" className="-mr-2" aria-label="Close" onPress={onClose}><X size={18} /></ActionButton>
           </header>
-          {problem && <p role="alert" className="mx-auto w-[calc(100%-2rem)] max-w-180 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger wrap-anywhere">{problem}</p>}
+          {notice !== undefined && (
+            <Notice message={notice} className="mx-auto w-[calc(100%-2rem)] max-w-180 shrink-0" onDismiss={onDismissNotice} />
+          )}
           <Conversation chat={chat} state={state} />
         </Dialog>
       </Modal>

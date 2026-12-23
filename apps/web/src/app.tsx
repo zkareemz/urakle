@@ -5,7 +5,7 @@ import { initialState, reduce } from "./chat-state.ts";
 import { AppView } from "./app-view.tsx";
 import { connect, webSocketUrl, type Connection } from "./connection.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
-import { loadDraft, loadSubmissions, newChatDraft, saveDraft, saveSubmissions, sessionDrafts } from "./saved-drafts.ts";
+import { loadDraft, loadSubmissions, newChatDraft, removeOtherDrafts, saveDraft, saveSubmissions, sessionDrafts } from "./saved-drafts.ts";
 import { withTransition } from "./view-transition.ts";
 
 const storage = sessionDrafts();
@@ -43,6 +43,10 @@ export function App() {
     saveDraft(storage, newChatDraft, firstMessage);
     return () => saveDraft(storage, newChatDraft, { prompt: "" });
   }, [firstMessage]);
+
+  useEffect(() => {
+    if (state.ready) removeOtherDrafts(storage, new Set(state.chats.map(({ id }) => id)));
+  }, [state.ready, state.chats]);
 
   useEffect(() => saveSubmissions(storage, state.submissions), [state.submissions]);
 

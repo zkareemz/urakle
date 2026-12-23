@@ -16,10 +16,16 @@ if (action?.kind === "help") {
   await update(installation);
 } else if (action?.kind === "run") {
   const [{ openBrowser }, { run }] = await Promise.all([import("./open-browser.ts"), import("./run.ts")]);
-  await run(async (serverUrl) => {
+  const open = (serverUrl: string) => {
     if (action.open) openBrowser(serverUrl);
-    return undefined;
-  });
+  };
+  await run(
+    async (serverUrl) => {
+      open(serverUrl);
+      return undefined;
+    },
+    { openRunning: open },
+  );
 }
 
 function readAction(): CliAction | undefined {

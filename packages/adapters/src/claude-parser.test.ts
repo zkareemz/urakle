@@ -295,16 +295,23 @@ test("a fixture cut off at any point gives the first part of the same events", (
   for (let length = 0; length < output.length; length += 97) {
     const { pushed, flushed } = pushAndFlush(output.slice(0, length).split("\n"));
     assert.deepEqual(pushed, firstTurnEvents.slice(0, pushed.length));
-    if (length >= initLength) assert.deepEqual(flushed, []);
+    if (length < initLength) continue;
+    const lastFinished = pushed.findLastIndex(({ type }) => type !== "text-delta");
+    const heldText = pushed.slice(lastFinished + 1).map((event) => (event.type === "text-delta" ? event.text : ""));
+    assert.deepEqual(flushed, heldText.length === 0 ? [] : [{ type: "text", text: heldText.join("") }]);
   }
 });
 
-test("fixtures: flush adds nothing after a whole turn, nor after any single line of one", () => {
+test("fixtures: flush adds nothing after a whole turn, and after any single line of one only a piece of text", () => {
   const names = readdirSync(fixtureFolder);
   assert.ok(names.length > 0);
   for (const lines of names.map(fixtureLines)) {
     assert.deepEqual(pushAndFlush(lines).flushed, []);
-    for (const line of lines) assert.deepEqual(pushAndFlush([line]).flushed, [], line);
+    for (const line of lines) {
+      const { pushed, flushed } = pushAndFlush([line]);
+      const pieces = pushed.flatMap((event) => (event.type === "text-delta" ? [{ type: "text", text: event.text }] : []));
+      assert.deepEqual(flushed, pieces, line);
+    }
   }
 });
 
@@ -344,17 +351,19 @@ const renamedOutputs: Record<string, Record<string, string>> = {
 };
 
 for (const [name, renames] of Object.entries(renamedOutputs)) {
-  test(`not captured: a reply with other names for ${name} is one error at the end, unless the user stopped it`, () => {
+  test(`not captured: a reply with other names for ${name} is one error at the end, unless the user stopped it, after any live text`, () => {
     const lines = renameInFixture("resume-turn.jsonl", renames);
     const { pushed, flushed } = pushAndFlush(lines);
     assert.deepEqual(
       pushed.filter(({ type }) => type !== "text-delta"),
       [{ type: "session", sessionId: firstSession }],
     );
-    assert.deepEqual(flushed, [notUnderstoodReply]);
+    const liveText = pushed.flatMap((event) => (event.type === "text-delta" ? [event.text] : [])).join("");
+    const kept = liveText === "" ? [] : [{ type: "text", text: liveText }];
+    assert.deepEqual(flushed, [...kept, notUnderstoodReply]);
     const stopped = createClaudeParser();
     for (const line of lines) stopped.push(line);
-    assert.deepEqual(stopped.flush?.({ stoppedByUser: true }), []);
+    assert.deepEqual(stopped.flush?.({ stoppedByUser: true }), kept);
   });
 }
 
@@ -746,4 +755,47 @@ test("not captured: unknown types, missing fields and wrong types are ignored", 
   for (const line of messages.map((message) => JSON.stringify(message))) {
     assert.deepEqual(pushAndFlush([line]).pushed, [], line);
   }
+});
+
+const messageStart = JSON.stringify({ type: "stream_event", event: { type: "message_start" } });
+const piece = (text: string, parent: string | null = null) =>
+  JSON.stringify({
+    type: "stream_event",
+    parent_tool_use_id: parent,
+    event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+  });
+const wholeText = (text: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } });
+const result = (text: string) => JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text });
+
+const endingsAfterStop: Record<string, { lines: string[]; shown: string[] }> = {
+  "nothing more": { lines: [], shown: ["Half an"] },
+  "the whole text": { lines: [wholeText("Half an")], shown: ["Half an"] },
+  "a longer whole text": { lines: [wholeText("Half an answer")], shown: ["Half an answer"] },
+  "the whole text and a result": { lines: [wholeText("Half an"), result("Half an")], shown: ["Half an"] },
+  "only a result": { lines: [result("Half an")], shown: ["Half an"] },
+};
+
+for (const [name, { lines, shown }] of Object.entries(endingsAfterStop)) {
+  test(`not captured: a text that Stop cut off is kept once when Claude then prints ${name}`, () => {
+    const parser = createClaudeParser();
+    const events = [messageStart, piece("Half "), piece("an"), ...lines].flatMap((line) => parser.push(line));
+    events.push(...(parser.flush?.({ stoppedByUser: true }) ?? []));
+    assert.deepEqual(events.flatMap((event) => (event.type === "text" ? [event.text] : [])), shown);
+    assert.ok(events.every(({ type }) => type !== "error"));
+  });
+}
+
+test("not captured: an unfinished text comes before the error that ended it", () => {
+  const failed = JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["Overloaded"] });
+  const { pushed, flushed } = pushAndFlush([messageStart, piece("Half"), failed]);
+  assert.deepEqual([...pushed, ...flushed].map(({ type }) => type), ["text-delta", "text", "error"]);
+});
+
+test("not captured: a message that starts again replaces the unfinished one, and blank or sub-agent text is not kept", () => {
+  const textsOf = (lines: string[]) =>
+    pushAndFlush(lines).flushed.flatMap((event) => (event.type === "text" ? [event.text] : []));
+  assert.deepEqual(textsOf([messageStart, piece("First"), messageStart, piece("Second")]), ["Second"]);
+  assert.deepEqual(textsOf([messageStart, piece("First"), messageStart]), ["First"]);
+  assert.deepEqual(textsOf([messageStart, piece(" \n")]), []);
+  assert.deepEqual(textsOf([messageStart, piece("Inner", "toolu_1")]), []);
 });
