@@ -8,4 +8,6 @@ export type Detector = {
   findBinary(cancelled?: AbortSignal): Promise<BinaryLookup>;
 };
 
-export type LocatedAgent = Pick<Detector, "kind" | "label"> & BinaryLookup & { problem?: string };
+export type DetectableAgent = Pick<Detector, "kind" | "label">;
+
+export type LocatedAgent = DetectableAgent & BinaryLookup & { problem?: string };

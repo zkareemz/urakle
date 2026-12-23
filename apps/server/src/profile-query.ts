@@ -65,7 +65,11 @@ async function runQuery<Result extends object>(
   clearTimeout(timer);
   if (stopReason === undefined && exit.stoppedByUser) return undefined;
   const reason = stopReason ?? exitProblem(exit)?.replaceAll(command, basename(command));
-  if (reason !== undefined) return { problem: { reason, detail: detailOf(exit, env) } };
+  if (reason !== undefined) {
+    const isOwnFailure = stopReason === undefined && exit.code !== null;
+    const answer = isOwnFailure ? query.readFailure?.(exit.stderrTail) : undefined;
+    return answer ? { result: answer } : { problem: { reason, detail: detailOf(exit, env) } };
+  }
   const answer = result ?? query.finish?.();
   return answer ? { result: answer } : { problem: { reason: unreadableAnswer, detail: detailOf(exit, env) } };
 }

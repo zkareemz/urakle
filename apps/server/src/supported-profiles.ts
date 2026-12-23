@@ -1,5 +1,14 @@
 import { getAdapter } from "@urakle/adapters";
-import type { ProfileList } from "@urakle/detect";
+import { detectableAgents, type ProfileList } from "@urakle/detect";
+import type { SupportedAgent } from "@urakle/protocol";
+
+export function supportedAgents(): SupportedAgent[] {
+  return detectableAgents().flatMap(({ kind, label }): SupportedAgent[] => {
+    const adapter = getAdapter(kind);
+    if (adapter === undefined) return [];
+    return [adapter.configFolderVariable === undefined ? { kind, label } : { kind, label, takesConfigFolder: true }];
+  });
+}
 
 export function supportedProfiles({ profiles, problems }: ProfileList): ProfileList {
   const isSupported = (agent: string) => getAdapter(agent) !== undefined;

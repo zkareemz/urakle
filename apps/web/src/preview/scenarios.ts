@@ -1,4 +1,11 @@
-import type { Chat, ChatEventBody, NamedAgent, ProfileSummary } from "@urakle/protocol";
+import type {
+  Chat,
+  ChatEventBody,
+  ListedCustomProfile,
+  NamedAgent,
+  ProfileSummary,
+  SupportedAgent,
+} from "@urakle/protocol";
 import { initialState, reduce, type AppState } from "../chat-state.ts";
 
 export type Scenario = {
@@ -55,16 +62,32 @@ const agents: NamedAgent[] = [
   { id: "docs", name: "docs-writer", profileId: "gone", description: "Keeps the guides up to date." },
 ];
 
+const supportedAgents: SupportedAgent[] = [
+  { kind: "claude", label: "Claude Code", takesConfigFolder: true },
+  { kind: "codex", label: "Codex", takesConfigFolder: true },
+  { kind: "agy", label: "agy" },
+];
+
+const customProfiles: ListedCustomProfile[] = [
+  { id: "claude-work", label: "Work account", agent: "claude", configFolder: "/home/sam/.claude-work" },
+  {
+    id: "codex-nightly", label: "Codex nightly", agent: "codex", binaryPath: "/opt/nightly/codex",
+    problem: "its program is missing or is not an executable file: /opt/nightly/codex",
+  },
+];
+
 function workspace(): AppState {
   const open = reduce(initialState(), { type: "connection", status: "open" });
   return reduce(open, {
     type: "server",
     message: {
       type: "init",
-      version: 3,
+      version: 4,
       profiles,
       chats: [],
       agents,
+      customProfiles,
+      supportedAgents,
       serverStartedAt: Date.now() - 5_025_000,
       folderPicker: true,
       defaultWorkingFolder: "/work/atlas",
@@ -301,6 +324,11 @@ const failedCheck: AppState = {
     ...profile, modelsProblem: "it ended with exit code 1: Not signed in. Run the login command first.",
   })),
 };
+const signedOut: AppState = {
+  ...empty,
+  profiles: profiles.map((profile, index) => (index === 0 ? { ...profile, signedOut: true } : profile)),
+};
+const allSignedOut: AppState = { ...empty, profiles: profiles.map((profile) => ({ ...profile, signedOut: true })) };
 const invalidFolder = { ...empty, notice: { message: "Working folder does not exist." } };
 const disconnected = reduce(running, { type: "connection", status: "closed" });
 const incompatible = reduce(selected, { type: "incompatible" });
@@ -367,7 +395,7 @@ export const scenarios: Scenario[] = [
   { id: "failed-task", label: "Failed and stopped tasks", state: failedTask },
   { id: "sub-chat", label: "Sub-chat", state: { ...parallel, openSubChatId: "claude-review" } },
   { id: "settings", label: "Settings", state: selected, initialSettingsOpen: true },
-  { id: "no-named-agents", label: "Settings without agents", state: { ...selected, agents: [] }, initialSettingsOpen: true },
+  { id: "no-named-agents", label: "Settings without agents", state: { ...selected, agents: [], customProfiles: [] }, initialSettingsOpen: true },
   { id: "running", label: "Tool in progress", state: running },
   { id: "streaming", label: "Streaming reply", state: { ...selected, selectedChatId: review.id } },
   { id: "retrying", label: "Agent retry", state: retrying },
@@ -382,6 +410,8 @@ export const scenarios: Scenario[] = [
   { id: "new", label: "New chat", state: empty, initialFormOpen: true },
   { id: "checking-models", label: "New chat, models not checked yet", state: checkingModels, initialFormOpen: true },
   { id: "failed-check", label: "New chat, failed model check", state: failedCheck, initialFormOpen: true },
+  { id: "signed-out", label: "New chat, one agent signed out", state: signedOut, initialFormOpen: true },
+  { id: "all-signed-out", label: "New chat, no agent signed in", state: allSignedOut, initialFormOpen: true },
   { id: "no-folder", label: "No default folder", state: { ...empty, defaultWorkingFolder: undefined }, initialFormOpen: true },
   { id: "no-agents", label: "No agents", state: { ...empty, profiles: [] }, initialFormOpen: true },
   { id: "creating", label: "Creating chat", state: { ...empty, firstMessage: { requestId: "pending", prompt: "Keep search filters when the page is refreshed", status: "sending" } }, initialFormOpen: true },

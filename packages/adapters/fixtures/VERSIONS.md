@@ -274,3 +274,14 @@ The files under `skills/` are extracts from the same Claude and Codex versions a
 - Claude Code received the same `initialize` control request as for models, in the working folder. In safe mode (`--safe-mode`) it lists only built-in commands, so the skills check leaves that flag out and keeps the others (no session persistence, no MCP servers, hooks off). Project, user, synced and plugin skills come back as commands without `builtin`, each with a `source`. A custom command has the same shape as a skill: Claude Code treats both as skills and runs both with `/<name>`. Built-in commands (`builtin: true`) mix commands like `/compact` with bundled skills like `/simplify` and are left out. The `reload_plugins` control request returns the same list. The `init` line's `skills` field comes only with a user message, so it is not used.
 - Codex received `initialize`, `initialized` and `skills/list` with `cwds: [<working folder>]` on app-server stdio, started in a temporary folder. No thread or turn was started. Each skill has a `scope` (`repo`, `user`, `system`) and `enabled`. `codex exec` runs a skill named in the prompt as `$<name>`: the reply to `Use $probe-skill hello` was `QUARTZ-58 hello`, after the agent read the skill file.
 - `agy --output-format stream-json -p /skills` in the working folder answered with a `command_result` listing bundled (`builtin: true`), user and project skills, then a `result` with zero turns and tokens and an empty `conversation_id`. Exit 0.
+
+## Login
+
+Captured on 2026-12-23 on macOS with `claude` 2.1.357, `codex` 0.179.0 and `agy` 1.6.3. The signed-out runs used an empty config folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) or, for agy, an empty `HOME`. Paths, account data and the Codex request id were replaced.
+
+| File | Command | Exit code |
+| --- | --- | --- |
+| `login/claude-signed-in.txt` | `claude auth status` | 0 |
+| `login/claude-signed-out.txt` | `claude auth status` | 1 |
+| `login/codex-signed-in.json`, `login/codex-signed-out.json` | `account/read` with `refreshToken: false` over `codex app-server` | |
+| `login/agy-signed-out.txt` (standard error) | `agy login --status` | 1 |

@@ -1,5 +1,6 @@
 import type {
   Chat,
+  CustomProfile,
   ModelSelection,
   NamedAgent,
   NamedAgentInput,
@@ -54,5 +55,8 @@ export type Store = {
   listAgents(): NamedAgent[];
   saveAgent(agent: NamedAgentInput): NamedAgent;
   deleteAgent(agentId: string): void;
+  listCustomProfiles(): CustomProfile[];
+  saveCustomProfile(profile: CustomProfile): void;
+  deleteCustomProfile(profileId: string): void;
   close(): void;
 };

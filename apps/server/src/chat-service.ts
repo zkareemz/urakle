@@ -1,10 +1,10 @@
 import { getAdapter, type AgentAdapter } from "@urakle/adapters";
 import {
   protocolVersion,
-  type AgentLimits,
   type AgentSkill,
   type Chat,
   type ClientMessage,
+  type ListedCustomProfile,
   type ModelListing,
   type ModelSelection,
   type Profile,
@@ -17,10 +17,13 @@ import type { AgentHelper } from "./agent-note.ts";
 import { listFolder } from "./folder-listing.ts";
 import { requireImages, type Images } from "./images.ts";
 import type { LimitsMonitor } from "./limits.ts";
+import type { LoginMonitor } from "./logins.ts";
 import { createMainPrompts, requireSendable, type MainPrompt } from "./main-prompt.ts";
+import type { Profiles } from "./profiles.ts";
 import { RequestError } from "./request-error.ts";
 import { createRunningTurns, emptyMessage } from "./running-turns.ts";
 import type { SkillDiscovery } from "./skills.ts";
+import { supportedAgents } from "./supported-profiles.ts";
 import { createTasks, type Tasks } from "./tasks.ts";
 import { newWorkingFolderProblem } from "./working-folder.ts";
 
@@ -30,7 +33,8 @@ export type ChatServiceOptions = {
   images: Images;
   models?: { get(profileId: string): ModelListing | undefined };
   skills?: SkillDiscovery;
-  profiles: Profile[];
+  logins?: Pick<LoginMonitor, "isSignedOut">;
+  profiles: Profiles;
   defaultWorkingFolder?: string;
   protectedFolders: string[];
   broadcast(message: ServerMessage): void;
@@ -47,11 +51,14 @@ export type Client = {
   drained(): Promise<boolean>;
 };
 
-export type ChatMessage = Exclude<ClientMessage, { type: "pick-folder" }>;
+export type ChatMessage = Exclude<ClientMessage, { type: "pick-folder" | "save-profile" | "delete-profile" }>;
+
+export type ProfileDescriptions = { profiles: ProfileSummary[]; customProfiles: ListedCustomProfile[] };
 
 export type ChatService = {
   handle(message: ChatMessage, client: Client): void;
   tasks: Tasks;
+  describeProfiles(): ProfileDescriptions;
   refuseNewTurns(): void;
 };
 
@@ -68,6 +75,7 @@ export function createChatService({
   images,
   models,
   skills,
+  logins,
   profiles,
   defaultWorkingFolder,
   protectedFolders,
@@ -109,6 +117,7 @@ export function createChatService({
 
   return {
     tasks,
+    describeProfiles,
     refuseNewTurns: turns.refuseNew,
     handle(message, client) {
       try {
@@ -167,14 +176,23 @@ export function createChatService({
     }
   }
 
+  function describeProfiles(): ProfileDescriptions {
+    const summaries = profiles.list().map(({ id, label, agent }): ProfileSummary => {
+      const reading = limits.get(id);
+      const signedOut = logins?.isSignedOut(id);
+      return { id, label, agent, ...(reading && { limits: reading }), ...(signedOut && { signedOut }), ...models?.get(id) };
+    });
+    return { profiles: summaries, customProfiles: profiles.listCustom() };
+  }
+
   function initMessage(): ServerMessage {
-    const summaries = profiles.map((profile) => summary(profile, limits.get(profile.id), models?.get(profile.id)));
     const init = {
       type: "init",
       version: protocolVersion,
       serverStartedAt,
       folderPicker: true,
-      profiles: summaries,
+      ...describeProfiles(),
+      supportedAgents: supportedAgents(),
       chats: store.listChats(),
       agents: store.listAgents(),
     } as const;
@@ -183,6 +201,9 @@ export function createChatService({
 
   function createChat({ profileId, workingFolder, model, effort }: Extract<ClientMessage, { type: "create-chat" }>): Chat {
     requireSelection(profileId, { model, effort });
+    if (logins?.isSignedOut(profileId)) {
+      throw new RequestError(`"${requireProfile(profileId).label}" is not signed in. Sign in with its CLI first.`);
+    }
     const problem = newWorkingFolderProblem(workingFolder, protectedFolders);
     if (problem !== undefined) throw new RequestError(problem);
     return store.createChat({ profileId, workingFolder, model, effort });
@@ -350,7 +371,7 @@ export function createChatService({
   }
 
   function adapterOf({ profileId }: Chat): AgentAdapter | undefined {
-    const profile = profiles.find(({ id }) => id === profileId);
+    const profile = profiles.find(profileId);
     return profile && getAdapter(profile.agent);
   }
 
@@ -361,7 +382,7 @@ export function createChatService({
   }
 
   function requireProfile(profileId: string, chatId?: string): Profile {
-    const profile = profiles.find(({ id }) => id === profileId);
+    const profile = profiles.find(profileId);
     if (profile === undefined) throw new RequestError(`The profile "${profileId}" is not available.`, chatId);
     return profile;
   }
@@ -385,8 +406,4 @@ function chatIdOf(message: ChatMessage): string | undefined {
 
 function historyMessage(chatId: string, { events, more }: EventPage, continues: boolean): ServerMessage {
   return { type: "history", chatId, events, ...(continues && { continues: true }), ...(more && { more: true }) };
-}
-
-function summary({ id, label, agent }: Profile, limits?: AgentLimits, listing?: ModelListing): ProfileSummary {
-  return { id, label, agent, ...(limits && { limits }), ...listing };
 }

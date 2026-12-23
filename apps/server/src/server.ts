@@ -1,18 +1,27 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ProfileQuery } from "@urakle/adapters";
-import { parseClientMessage, webSocketPath, type Profile, type ServerMessage } from "@urakle/protocol";
+import {
+  parseClientMessage,
+  webSocketPath,
+  type ClientMessage,
+  type Profile,
+  type ServerMessage,
+} from "@urakle/protocol";
 import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import { agentHelper } from "./agent-note.ts";
 import { agentHelperPath } from "./app-folders.ts";
 import { createChatService } from "./chat-service.ts";
 import { createCheckProblems, type CheckedPart } from "./check-problems.ts";
+import { createCustomProfileEditor } from "./custom-profiles.ts";
 import { pickFolder } from "./folder-picker.ts";
 import { createImages, isImageRequest, serveImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
+import { createLoginMonitor } from "./logins.ts";
 import { createModelDiscovery } from "./models.ts";
 import { runProfileQuery, unreadableAnswer } from "./profile-query.ts";
+import { createProfiles, type CheckedCustomProfile } from "./profiles.ts";
 import { createSkillDiscovery } from "./skills.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import { serveTaskRequests, taskRequestPath } from "./task-requests.ts";
@@ -37,6 +46,7 @@ const loopbackHostnames = new Set(["127.0.0.1", "localhost", "[::1]"]);
 export type ServerOptions = {
   store: Store;
   profiles: Profile[];
+  customProfiles?: CheckedCustomProfile[];
   port: number;
   webFolder: string;
   imagesFolder: string;
@@ -45,6 +55,8 @@ export type ServerOptions = {
   chooseFolder?: (signal: AbortSignal) => Promise<string | undefined>;
   printProblem(message: string): void;
 };
+
+type ProfileChange = Extract<ClientMessage, { type: "save-profile" | "delete-profile" }>;
 
 export type RunningServer = {
   port: number;
@@ -62,6 +74,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const text = JSON.stringify(message);
     for (const client of compatibleClients) client.send(text);
   };
+  const profiles = createProfiles(options.profiles, options.customProfiles);
   const problems = createCheckProblems(options.printProblem);
   const check = async <Part extends CheckedPart, Answer>(
     part: Part,
@@ -75,10 +88,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     if (answer !== undefined) return { answer };
     return { problem: problems.report(profile, part, outcome.problem ?? { reason: unreadableAnswer }) };
   };
-  const limits = createLimitsMonitor(options.profiles, broadcast, async (query, profile) =>
+  const limits = createLimitsMonitor(profiles, broadcast, async (query, profile) =>
     (await check("limits", query, profile)).answer,
   );
-  const models = createModelDiscovery(options.profiles, broadcast, async (query, profile) => {
+  const models = createModelDiscovery(profiles, broadcast, async (query, profile) => {
     const { answer: found, problem } = await check("models", query, profile);
     if (found?.length === 0) return { problem: problems.report(profile, "models", { reason: "it reported no models" }) };
     return { models: found, problem };
@@ -86,6 +99,25 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const skills = createSkillDiscovery(async (query, workingFolder, profile) => {
     const folder = query.runsIn === "working-folder" ? workingFolder : undefined;
     return (await check("skills", query, profile, folder)).answer;
+  });
+  const forgetAnswers = (profileId: string) => {
+    limits.forget(profileId);
+    models.forget(profileId);
+  };
+  const checkAgain = (profile: Profile) => {
+    forgetAnswers(profile.id);
+    models.load();
+    void limits.refresh(profile);
+  };
+  const announceProfiles = () => broadcast({ type: "profiles", ...chats.describeProfiles() });
+  const logins = createLoginMonitor({
+    profiles,
+    publish: broadcast,
+    read: async (query, profile) => (await check("login", query, profile)).answer,
+    onSignedIn(profile) {
+      checkAgain(profile);
+      announceProfiles();
+    },
   });
   const images = createImages(options.imagesFolder);
   try {
@@ -95,7 +127,23 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   }
   let url = "";
   const helper = agentHelper(agentHelperPath, () => url);
-  const chats = createChatService({ ...options, limits, images, models, skills, broadcast, helper });
+  const chats = createChatService({
+    ...options, profiles, limits, images, models, skills, logins, broadcast, helper,
+  });
+  const customProfiles = createCustomProfileEditor({
+    store: options.store,
+    profiles,
+    onChange(profileId) {
+      forgetAnswers(profileId);
+      logins.forget(profileId);
+      const profile = profiles.find(profileId);
+      if (profile !== undefined) {
+        checkAgain(profile);
+        void logins.check(profile);
+      }
+      announceProfiles();
+    },
+  });
   const serveFiles = serveStaticFiles(options.webFolder);
   const serveTasks = serveTaskRequests(chats.tasks);
   const serveImageRequest = serveImages(images);
@@ -122,7 +170,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const stopUpdates = () => {
       connection.abort();
       compatibleClients.delete(client);
-      if (!compatibleClients.size) limits.pause();
+      if (compatibleClients.size > 0) return;
+      limits.pause();
+      logins.pause();
     };
     clients.add(client);
     compatibleClients.add(client);
@@ -149,12 +199,28 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         ).finally(() => { activePicker = undefined; });
         return;
       }
+      if (message.type === "save-profile" || message.type === "delete-profile") {
+        return void changeProfile(message).then(reply);
+      }
       const isStarting = message.type === "hello" && !closing;
       if (isStarting) models.load();
       chats.handle(message, chatClient);
-      if (isStarting) limits.start();
+      if (!isStarting) return;
+      limits.start();
+      logins.start();
     });
   });
+
+  async function changeProfile(message: ProfileChange): Promise<ServerMessage> {
+    const { requestId } = message;
+    try {
+      if (message.type === "save-profile") await customProfiles.save(message.profile);
+      else customProfiles.remove(message.profileId);
+      return { type: "profile-saved", requestId };
+    } catch (error) {
+      return { type: "error", message: error instanceof Error ? error.message : String(error), requestId };
+    }
+  }
 
   const port = await listen(server, options.port);
   url = `http://${host}:${port}`;
@@ -164,6 +230,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     close() {
       activePicker?.abort();
       limits.pause();
+      logins.pause();
       chats.refuseNewTurns();
       return closing ??= close(server, clients);
     },

@@ -1,7 +1,7 @@
 import type { Profile } from "@urakle/protocol";
 import type { QueryProblem } from "./profile-query.ts";
 
-export type CheckedPart = "models" | "limits" | "skills";
+export type CheckedPart = "login" | "models" | "limits" | "skills";
 
 export type CheckProblems = {
   report(profile: Profile, part: CheckedPart, problem: QueryProblem): string;

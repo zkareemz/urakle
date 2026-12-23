@@ -37,6 +37,10 @@ import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
 if (args.includes("--no-session-persistence")) process.exit(0);
+if (args[0] === "auth") {
+  console.log(JSON.stringify({ loggedIn: !process.env.CLAUDE_CONFIG_DIR?.endsWith("signed-out") }));
+  process.exit(0);
+}
 const print = (message) => console.log(JSON.stringify(message));
 const stream = (text) =>
   print({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
@@ -91,6 +95,7 @@ if (prompt === "wait") {
 
 export type AppUnderTest = {
   workingFolder: string;
+  agentPath: string;
   openPage(): Promise<Page>;
   close(): Promise<void>;
 };
@@ -101,7 +106,8 @@ export async function startApp(): Promise<AppUnderTest> {
   const workingFolder = join(folder, "work");
   const emptyPathFolder = join(folder, "no-agents");
   for (const path of [appDataFolder, workingFolder, emptyPathFolder]) mkdirSync(path, { mode: 0o700 });
-  const profile = { id: "stand-in", label: "Stand-in", agent: "claude", binaryPath: installStandInAgent(folder) };
+  const agentPath = installStandInAgent(folder);
+  const profile = { id: "stand-in", label: "Stand-in", agent: "claude", binaryPath: agentPath };
   writeFileSync(
     join(appDataFolder, "config.json"),
     JSON.stringify({ profiles: [profile], defaultWorkingFolder: workingFolder }),
@@ -124,6 +130,7 @@ export async function startApp(): Promise<AppUnderTest> {
     const launched = browser;
     return {
       workingFolder,
+      agentPath,
       async openPage() {
         const context = await launched.newContext({ viewport: { width: 1280, height: 800 } });
         contexts.push(context);

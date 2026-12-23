@@ -21,7 +21,10 @@ As long as this is open:
 - The commands an agent runs are in the process list, which other programs and accounts can usually read. That includes the chat id in the task helper's command and usually the text of the task.
 - A message can be at most 900 KB for Claude Code and Codex and 180 KB for agy, which cuts anything beyond 192,000 bytes without an error. A longer one is refused. A model can have a lower limit of its own; the chat then shows the agent's error. With very long `extraArgs` or environment variables, a turn can fail to start; the chat says why.
 - On Windows, urakle starts agents from an `.exe` or from a launcher made by npm or pnpm. Other batch files are refused. Variables that a pnpm launcher sets (`NODE_PATH`) are not passed on.
-- Config and installed agents are read once at startup; changes need a restart.
+- `config.json` and installed agents are read once at startup; changes need a restart. Custom profiles from Settings apply at once.
+- agy 1.6.3 has no known variable for another config folder, so a custom agy profile can only use another program.
+- Signing out while a page is open is noticed when a page connects again. If a CLI gives no clear answer about its login, for example an older version, the profile stays usable. A `config.json` profile with `extraArgs` is not checked.
+- Chats and named agents that already use a signed-out profile are not blocked; the chat shows the error of the CLI.
 - If an agent's output format changes, there is an error only when a turn shows nothing at all. A reply can be missing without one if its tool calls are still understood.
 - Text in progress is lost when a Claude turn is stopped, and a page loaded during a turn shows it only once complete.
 - Thinking text, Codex warnings, patches that Codex rejects, and most of what sub-agents do are not shown.

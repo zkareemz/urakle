@@ -4,7 +4,7 @@ import { isJsonObject, parseJsonObject, type JsonObject } from "./json.ts";
 
 export function codexQuery<Result extends object>(
   profile: Profile,
-  method: "model/list" | "account/rateLimits/read" | "skills/list",
+  method: "account/read" | "model/list" | "account/rateLimits/read" | "skills/list",
   parse: (result: JsonObject | undefined) => Result | { cursor: string },
   params: (cursor?: string) => JsonValue | undefined = () => undefined,
 ): ProfileQuery<Result> {

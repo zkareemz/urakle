@@ -1,6 +1,7 @@
 import type { Profile } from "@urakle/protocol";
 import { ConfigError } from "./config-error.ts";
-import { pathStyle, requireHomeFolder, type System } from "./system.ts";
+import { pathStyle, type System } from "./system.ts";
+import { withHomeFolder } from "./user-path.ts";
 
 export type Config = {
   profiles: Profile[];
@@ -124,13 +125,9 @@ function readAbsolutePath(value: unknown, field: string, source: Source): string
 }
 
 function expandHome(value: string, field: string, source: Source): string {
-  const path = pathStyle(source.system);
-  const hasHomePrefix = value.startsWith("~/") || value.startsWith(`~${path.sep}`);
-  if (value !== "~" && !hasHomePrefix) return value;
-  const homeFolder = requireHomeFolder(source.system, (problem) =>
+  return withHomeFolder(value, source.system, (problem) =>
     invalid(source, `${field} starts with ~, but ${problem}. Fix it or write the full path`),
   );
-  return hasHomePrefix ? path.join(homeFolder, path.sep) + value.slice(2) : homeFolder;
 }
 
 function readPort(value: unknown, source: Source): number {

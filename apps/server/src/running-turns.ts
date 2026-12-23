@@ -124,7 +124,7 @@ export function createRunningTurns({
         broadcast(message);
         if (message.type === "event") onEvent?.(message.event);
       },
-      onLimits: (update) => limits.update(profile.id, update),
+      onLimits: (update) => limits.update(profile, update),
       runCommand,
       onEnd(end) {
         turns.delete(chatId);

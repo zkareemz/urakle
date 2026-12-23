@@ -10,6 +10,7 @@ import { openSqliteStore, type PageLimits, type Store } from "@urakle/store";
 import { createChatService, type ChatMessage, type ChatService, type Client } from "./chat-service.ts";
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
+import { createProfiles } from "./profiles.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
   return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
@@ -63,15 +64,15 @@ function startService(historyPage?: PageLimits, usedStore: Store = store): void 
   service = createChatService({
     historyPage,
     store: usedStore,
-    profiles: [
+    profiles: createProfiles([
       { id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") },
       { id: "small", label: "Small", agent: "agy", binaryPath: join(folder, "agent") },
-    ],
+    ]),
     models: new Map([["agent", { models: [
       { id: "custom", label: "Custom", effortLevels: ["medium", "high"] },
       { id: "fixed", label: "Fixed" },
     ] }]]),
-    limits: createLimitsMonitor([], broadcast, async () => undefined),
+    limits: createLimitsMonitor(createProfiles([]), broadcast, async () => undefined),
     images: createImages(imagesFolder()),
     protectedFolders: [],
     broadcast,
@@ -618,8 +619,8 @@ test("a later page that cannot be read is reported for its chat", async () => {
   };
   const failing = createChatService({
     store: failingStore,
-    profiles: [],
-    limits: createLimitsMonitor([], () => {}, async () => undefined),
+    profiles: createProfiles([]),
+    limits: createLimitsMonitor(createProfiles([]), () => {}, async () => undefined),
     images: createImages(imagesFolder()),
     protectedFolders: [],
     broadcast: () => {},

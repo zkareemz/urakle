@@ -77,7 +77,7 @@ test("storage that is missing or refuses access loses drafts without failing", (
 
 function afterReload(storage: DraftStorage, history: StoredEventBody[]): AppState {
   const messages: ServerMessage[] = [
-    { type: "init", version: 3, agents: [], profiles: [], chats: [{ id: "a", title: "", profileId: "p", workingFolder: "/work", status: "idle" }] },
+    { type: "init", version: 4, agents: [], customProfiles: [], supportedAgents: [], profiles: [], chats: [{ id: "a", title: "", profileId: "p", workingFolder: "/work", status: "idle" }] },
     { type: "history", chatId: "a", events: history.map((body, index) => ({ ...body, chatId: "a", seq: index + 1, timestamp: 0 })) },
   ];
   const opened = reduce(initialState("a", loadSubmissions(storage)), { type: "connection", status: "open" });

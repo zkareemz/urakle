@@ -211,13 +211,20 @@ export function AppView({
           <SettingsView
             agents={state.agents}
             profiles={state.profiles}
-            request={state.agentRequest}
+            customProfiles={state.customProfiles}
+            supportedAgents={state.supportedAgents}
+            request={state.settingsRequest}
             connected={connected}
             onSave={(agent) => {
               const requestId = crypto.randomUUID();
-              if (send({ type: "save-agent", requestId, agent })) dispatch({ type: "agent-sent", requestId });
+              if (send({ type: "save-agent", requestId, agent })) dispatch({ type: "settings-sent", requestId });
             }}
             onDelete={(agentId) => send({ type: "delete-agent", requestId: crypto.randomUUID(), agentId })}
+            onSaveProfile={(profile) => {
+              const requestId = crypto.randomUUID();
+              if (send({ type: "save-profile", requestId, profile })) dispatch({ type: "settings-sent", requestId });
+            }}
+            onDeleteProfile={(profileId) => send({ type: "delete-profile", requestId: crypto.randomUUID(), profileId })}
           />
         )}
         {composing && (

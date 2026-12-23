@@ -7,7 +7,7 @@ export type ProfileList = { profiles: Profile[]; problems: string[] };
 
 export type BinaryCheckOptions = LookupLimits & { checkExecutable?: (path: string) => Promise<boolean> };
 
-type CheckedProfile = { profile: Profile; problem?: never } | { problem: string; profile?: never };
+export type CheckedProfile = { profile: Profile; reason?: never } | { reason: string; profile?: never };
 
 export function needsBinaryFromPath(kind: AgentKind, userProfiles: Profile[]): boolean {
   const defaultIsReplaced = userProfiles.some(({ id }) => id === kind);
@@ -20,11 +20,16 @@ export async function mergeProfiles(
   options: BinaryCheckOptions = {},
 ): Promise<ProfileList> {
   const userIds = new Set(userProfiles.map(({ id }) => id));
-  const checked = await Promise.all(userProfiles.map((profile) => withBinary(profile, agents, options)));
+  const checked = await Promise.all(
+    userProfiles.map(async (profile) => ({ id: profile.id, ...(await withBinary(profile, agents, options)) })),
+  );
   const availableUserProfiles = checked.flatMap(({ profile }) => profile ?? []);
+  const unavailable = checked.flatMap(({ id, reason }) =>
+    reason === undefined ? [] : [`Profile "${id}" is not offered: ${reason}`],
+  );
   return {
     profiles: [...defaultProfiles(agents).filter(({ id }) => !userIds.has(id)), ...availableUserProfiles],
-    problems: [...agents, ...checked].flatMap(({ problem }) => problem ?? []),
+    problems: [...agents.flatMap(({ problem }) => problem ?? []), ...unavailable],
   };
 }
 
@@ -34,16 +39,16 @@ function defaultProfiles(agents: LocatedAgent[]): Profile[] {
   );
 }
 
-async function withBinary(
+export async function withBinary(
   profile: Profile,
   agents: LocatedAgent[],
   options: BinaryCheckOptions,
 ): Promise<CheckedProfile> {
   if (profile.binaryPath !== undefined) return withOwnBinary(profile, profile.binaryPath, options);
   const agent = agents.find(({ kind }) => kind === profile.agent);
-  if (agent === undefined) return notOffered(profile, `urakle cannot look for the agent "${profile.agent}"`);
-  if (agent.problem !== undefined) return notOffered(profile, `looking for ${agent.label} failed`);
-  if (!agent.found) return notOffered(profile, `${agent.label} was not found on PATH`);
+  if (agent === undefined) return { reason: `urakle cannot look for the agent "${profile.agent}"` };
+  if (agent.problem !== undefined) return { reason: `looking for ${agent.label} failed` };
+  if (!agent.found) return { reason: `${agent.label} was not found on PATH` };
   return { profile: { ...profile, binaryPath: agent.binaryPath } };
 }
 
@@ -54,14 +59,10 @@ async function withOwnBinary(
 ): Promise<CheckedProfile> {
   try {
     if (await withinTimeLimit(() => checkExecutable(binaryPath), limits)) return { profile };
-    return notOffered(profile, `its program is missing or is not an executable file: ${binaryPath}`);
+    return { reason: `its program is missing or is not an executable file: ${binaryPath}` };
   } catch (error) {
     limits.cancelled?.throwIfAborted();
     const reason = error instanceof Error ? error.message : String(error);
-    return notOffered(profile, `checking its program ${binaryPath} failed: ${reason}`);
+    return { reason: `checking its program ${binaryPath} failed: ${reason}` };
   }
-}
-
-function notOffered({ id }: Profile, reason: string): CheckedProfile {
-  return { problem: `Profile "${id}" is not offered: ${reason}` };
 }

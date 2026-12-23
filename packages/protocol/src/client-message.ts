@@ -1,5 +1,5 @@
 import { protocolVersion } from "./constants.ts";
-import type { ClientMessage, NamedAgentInput } from "./types.ts";
+import type { ClientMessage, CustomProfileInput, NamedAgentInput } from "./types.ts";
 import { isObject, isOptional, isString, isStringList, parseJson } from "./value-checks.ts";
 
 export function parseClientMessage(text: string): ClientMessage | "incompatible" | undefined {
@@ -55,9 +55,27 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
       return isString(value.requestId) && isString(value.agentId)
         ? { type: value.type, requestId: value.requestId, agentId: value.agentId }
         : undefined;
+    case "save-profile": {
+      const profile = readProfile(value.profile);
+      return isString(value.requestId) && profile
+        ? { type: value.type, requestId: value.requestId, profile }
+        : undefined;
+    }
+    case "delete-profile":
+      return isString(value.requestId) && isString(value.profileId)
+        ? { type: value.type, requestId: value.requestId, profileId: value.profileId }
+        : undefined;
     default:
       return undefined;
   }
+}
+
+function readProfile(value: unknown): CustomProfileInput | undefined {
+  if (!isObject(value)) return undefined;
+  const { id, label, agent, binaryPath, configFolder } = value;
+  if (!isString(label) || !isString(agent) || !isOptional(id, isString)) return undefined;
+  if (!isOptional(binaryPath, isString) || !isOptional(configFolder, isString)) return undefined;
+  return { id, label, agent, binaryPath, configFolder };
 }
 
 function readAgent(value: unknown): NamedAgentInput | undefined {

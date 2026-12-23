@@ -425,19 +425,19 @@ test("deletion reaches every tab and leaves the working folder intact", async ()
   const error = await errorFor(observer);
   assert.ok(error.type === "error" && error.chatId === chatId);
   const reconnected = await connect();
-  reconnected.send({ type: "hello", version: 3 });
+  reconnected.send({ type: "hello", version: 4 });
   const init = await reconnected.next(() => true);
   assert.deepEqual(init.type === "init" && init.chats, []);
 });
 
 test("answers hello with profile summaries, chats and the default working folder", async () => {
   const client = await connect();
-  client.send({ type: "hello", version: 3 });
+  client.send({ type: "hello", version: 4 });
   const init = await client.next(() => true);
   assert.equal(init.type, "init");
   assert.ok(init.serverStartedAt && init.serverStartedAt <= Date.now());
   const reconnected = await connect();
-  reconnected.send({ type: "hello", version: 3 });
+  reconnected.send({ type: "hello", version: 4 });
   const next = await reconnected.next(() => true);
   assert.equal(next.type, "init");
   assert.equal(next.serverStartedAt, init.serverStartedAt);
@@ -445,13 +445,19 @@ test("answers hello with profile summaries, chats and the default working folder
     type: "init",
     serverStartedAt: init.serverStartedAt,
     folderPicker: true,
-    version: 3,
+    version: 4,
     profiles: [
       { id: "fake", label: "Fake agent", agent: "claude", checkingModels: true },
       { id: "missing", label: "Missing agent", agent: "claude", checkingModels: true },
     ],
     chats: [],
     agents: [],
+    customProfiles: [],
+    supportedAgents: [
+      { kind: "claude", label: "Claude Code", takesConfigFolder: true },
+      { kind: "codex", label: "Codex", takesConfigFolder: true },
+      { kind: "agy", label: "agy" },
+    ],
     defaultWorkingFolder: workFolder,
   });
 });
@@ -472,7 +478,7 @@ test("only the requesting tab receives the chosen folder, cancellation or manual
     first.send({ type: "pick-folder", requestId });
     assert.deepEqual(await first.next(() => true), { type: "folder-picked", requestId, ...response });
   }
-  second.send({ type: "hello", version: 3 });
+  second.send({ type: "hello", version: 4 });
   const init = await second.next(() => true);
   assert.deepEqual(init.type === "init" && init.chats, []);
 });
@@ -480,7 +486,7 @@ test("only the requesting tab receives the chosen folder, cancellation or manual
 test("a page of another version is asked to reload, gets no init or updates and cannot send", async () => {
   const current = await connect();
   const chatId = await createChat(current);
-  for (const hello of [{ type: "hello" }, { type: "hello", version: 2 }, { type: "hello", version: 4 }]) {
+  for (const hello of [{ type: "hello" }, { type: "hello", version: 3 }, { type: "hello", version: 5 }]) {
     const other = await connect();
     other.send(hello as unknown as ClientMessage);
     const answer = await other.next(() => true);
@@ -494,7 +500,7 @@ test("a page of another version is asked to reload, gets no init or updates and 
     assert.deepEqual(await other.next(() => true), answer);
   }
   assert.deepEqual(listEvents(store, chatId), []);
-  current.send({ type: "hello", version: 3 });
+  current.send({ type: "hello", version: 4 });
   await current.next((message) => message.type === "init");
 });
 
@@ -529,7 +535,7 @@ test("model discovery and limits use each profile environment and share results 
   await restart({ profiles: [...profiles, missingAgent] });
   const expected = profiles.map(({ id }) => [{ id: "example-" + id, label: "example-" + id, effortLevels: ["low"] }]);
   const tabs = [await connect(), await connect()];
-  for (const client of tabs) client.send({ type: "hello", version: 3 });
+  for (const client of tabs) client.send({ type: "hello", version: 4 });
   for (const client of tabs) {
     const init = await client.next((message) => message.type === "init");
     assert.equal(init.type, "init");
@@ -550,7 +556,7 @@ test("model discovery and limits use each profile environment and share results 
     assert.deepEqual(usage, new Map([["12", 12], ["57", 57]]));
   }
   const reloaded = await connect();
-  reloaded.send({ type: "hello", version: 3 });
+  reloaded.send({ type: "hello", version: 4 });
   const init = await reloaded.next(() => true);
   assert.equal(init.type, "init");
   assert.deepEqual(init.profiles.map((profile) => profile.limits?.hourly?.usedPercent), [12, 57, undefined]);
@@ -581,7 +587,7 @@ test("skills are listed for the asking tab from the chat's working folder", asyn
   `);
   const tabs = [await connect(), await connect()];
   for (const client of tabs) {
-    client.send({ type: "hello", version: 3 });
+    client.send({ type: "hello", version: 4 });
     await client.next((message) => message.type === "init");
   }
   const chatId = await createChat(tabs[0]!);
@@ -594,7 +600,7 @@ test("skills are listed for the asking tab from the chat's working folder", asyn
   const skillQueries = queries.filter((args) => !args.includes("--safe-mode"));
   assert.deepEqual(skillQueries.map(([cwd]) => cwd), [workFolder]);
   assert.ok(queries.filter((args) => args.includes("--safe-mode")).every(([cwd]) => cwd !== workFolder));
-  tabs[1]!.send({ type: "hello", version: 3 });
+  tabs[1]!.send({ type: "hello", version: 4 });
   const next = await tabs[1]!.next((message) => message.type === "init" || message.type === "skills");
   assert.equal(next.type, "init");
 });
@@ -603,7 +609,7 @@ test("files are listed for the asking tab relative to the chat's working folder"
   mkdirSync(join(workFolder, "notes"), { recursive: true });
   writeFileSync(join(workFolder, "notes", "todo.md"), "");
   const client = await connect();
-  client.send({ type: "hello", version: 3 });
+  client.send({ type: "hello", version: 4 });
   await client.next((message) => message.type === "init");
   const chatId = await createChat(client);
   client.send({ type: "list-files", chatId, folder: "notes/" });
@@ -633,7 +639,7 @@ test("a failed model listing is discarded, explained and not repeated for the ne
   const ready = { models: [{ id: "sample", label: "Sample", effortLevels: ["high", "low"] }] };
   const failed = { modelsProblem: "it ended with exit code 1" };
   const first = await connect();
-  first.send({ type: "hello", version: 3 });
+  first.send({ type: "hello", version: 4 });
   const answers = new Map<string, ServerMessage>();
   while (answers.size < 2) {
     const message = await first.next(({ type }) => type === "models", 5000);
@@ -642,7 +648,7 @@ test("a failed model listing is discarded, explained and not repeated for the ne
   assert.deepEqual(answers.get("ready"), { type: "models", profileId: "ready", ...ready });
   assert.deepEqual(answers.get("failed"), { type: "models", profileId: "failed", ...failed });
   const second = await connect();
-  second.send({ type: "hello", version: 3 });
+  second.send({ type: "hello", version: 4 });
   const init = await second.next((message) => message.type === "init");
   const expected = [["ready", ready], ["failed", failed]] as const;
   assert.deepEqual(init.type === "init" && init.profiles, expected.map(([id, listing]) => ({ id, label: fakeAgent.label, agent: "agy", ...listing })));
@@ -658,15 +664,115 @@ test("an agent CLI that ends with an error is explained once in the terminal and
   const signedOut = { id: "signed-out", label: "Signed out", agent: "claude", binaryPath, env: { SAMPLE_API_KEY: secret } };
   await restart({ profiles: [signedOut] });
   const client = await connect();
-  client.send({ type: "hello", version: 3 });
+  client.send({ type: "hello", version: 4 });
   const reason = "it ended with exit code 1: Please sign in with key [hidden]";
   assert.deepEqual(await client.next(({ type }) => type === "models"), { type: "models", profileId: "signed-out", modelsProblem: reason });
   const chatId = await createChat(client, "signed-out");
   client.send({ type: "list-skills", chatId });
   assert.deepEqual(await client.next(({ type }) => type === "skills"), { type: "skills", chatId, skills: [], unavailable: true });
   assert.equal(printedProblems.length, 1);
-  assert.match(printedProblems[0] ?? "", /^could not check the (models|limits) of "Signed out": /);
+  assert.match(printedProblems[0] ?? "", /^could not check the (login|models|limits) of "Signed out": /);
   assert.ok(printedProblems[0]?.endsWith(reason));
+});
+
+test("a signed-out agent is listed but takes no new chat until it is signed in", async () => {
+  const loginFile = join(folder, "signed-in");
+  const binaryPath = installAgent("account-agent", `
+    import { existsSync } from "node:fs";
+    if (process.argv[2] !== "auth") process.exit(0);
+    const loggedIn = existsSync(${JSON.stringify(loginFile)});
+    console.log(JSON.stringify({ loggedIn }, null, 2));
+    process.exitCode = loggedIn ? 0 : 1;
+  `);
+  await restart({ profiles: [{ id: "account", label: "Account", agent: "claude", binaryPath }] });
+  const client = await connect();
+  client.send({ type: "hello", version: 4 });
+  assert.deepEqual(await client.next(({ type }) => type === "login"), { type: "login", profileId: "account", signedOut: true });
+  client.send({ type: "create-chat", requestId: "one", profileId: "account", workingFolder: workFolder });
+  const refused = await errorFor(client);
+  assert.equal(refused.type === "error" && refused.message, '"Account" is not signed in. Sign in with its CLI first.');
+  writeFileSync(loginFile, "");
+  const reloaded = await connect();
+  reloaded.send({ type: "hello", version: 4 });
+  const init = await reloaded.next(({ type }) => type === "init");
+  assert.equal(init.type === "init" && init.profiles[0]?.signedOut, true);
+  assert.deepEqual(await reloaded.next(({ type }) => type === "login"), { type: "login", profileId: "account" });
+  const again = await reloaded.next(({ type }) => type === "profiles");
+  assert.deepEqual(again.type === "profiles" && again.profiles, [{ id: "account", label: "Account", agent: "claude", checkingModels: true }]);
+  await createChat(client, "account");
+  assert.ok(!printedProblems.some((message) => message.includes("login")), printedProblems.join());
+});
+
+test("a changed custom profile is checked again with its new config folder", async () => {
+  const folders = ["first", "second"].map((name) => join(folder, name));
+  for (const path of folders) mkdirSync(path);
+  const binaryPath = installAgent("folder-agent", `
+    import { basename } from "node:path";
+    import { createInterface } from "node:readline";
+    const name = basename(process.env.CLAUDE_CONFIG_DIR);
+    if (process.argv[2] === "auth") {
+      console.log(JSON.stringify({ loggedIn: name === "second" }));
+      process.exit(0);
+    }
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { request_id, request } = JSON.parse(line);
+      const usage = { rate_limits_available: true, rate_limits: { seven_day: { utilization: name === "first" ? 91 : 12 } } };
+      const models = { models: [{ value: name, displayName: name }] };
+      const response = { subtype: "success", request_id, response: request.subtype === "get_usage" ? usage : models };
+      console.log(JSON.stringify({ type: "control_response", response }));
+    }
+  `);
+  const client = await connect();
+  client.send({ type: "hello", version: 4 });
+  const seen = async (weekly: number, model: string) => {
+    const missing = new Set(["limits", "models"]);
+    while (missing.size > 0) {
+      const message = await client.next(({ type }) => type === "limits" || type === "models");
+      if (!("profileId" in message) || message.profileId !== "claude-mine") continue;
+      if (message.type === "limits") assert.equal(message.limits.weekly?.usedPercent, weekly);
+      if (message.type === "models") assert.deepEqual(message.models?.map(({ id }) => id), [model]);
+      missing.delete(message.type);
+    }
+  };
+  const profile = { label: "Mine", agent: "claude", binaryPath, configFolder: folders[0] };
+  client.send({ type: "save-profile", requestId: "one", profile });
+  await seen(91, "first");
+  client.send({ type: "save-profile", requestId: "two", profile: { ...profile, id: "claude-mine", label: "Yours", configFolder: folders[1] } });
+  const changed = await client.next((message) => message.type === "profiles" && message.customProfiles[0]?.label === "Yours");
+  const summary = changed.type === "profiles" ? changed.profiles.find(({ id }) => id === "claude-mine") : undefined;
+  assert.deepEqual(summary, { id: "claude-mine", label: "Yours", agent: "claude", checkingModels: true });
+  await seen(12, "second");
+});
+
+test("a custom profile reaches every tab, works without a restart and can be changed and deleted", async () => {
+  const accountFolder = join(folder, "account-b");
+  mkdirSync(accountFolder);
+  const [client, observer] = [await connect(), await connect()];
+  const profile = { label: "Claude B", agent: "claude", binaryPath: fakeAgent.binaryPath, configFolder: accountFolder };
+  client.send({ type: "save-profile", requestId: "one", profile });
+  for (const tab of [client, observer]) {
+    const listed = await tab.next(({ type }) => type === "profiles");
+    assert.ok(listed.type === "profiles");
+    assert.deepEqual(listed.customProfiles, [{ id: "claude-b", ...profile }]);
+    assert.deepEqual(listed.profiles.map(({ id }) => id), ["fake", "missing", "claude-b"]);
+    assert.ok(!JSON.stringify(listed.profiles).includes(accountFolder));
+  }
+  assert.deepEqual(await client.next(() => true), { type: "profile-saved", requestId: "one" });
+  const chatId = await createChat(client, "claude-b");
+  sendPrompt(client, chatId, "hello");
+  const end = (await client.eventsUntilTurnEnd(chatId)).at(-1);
+  assert.equal(end?.type === "turn-end" && end.reason, "completed");
+
+  client.send({ type: "save-profile", requestId: "two", profile: { ...profile, id: "claude-b", binaryPath: join(folder, "gone") } });
+  const refused = await errorFor(client);
+  assert.ok(refused.type === "error" && refused.requestId === "two" && /was not saved: its program is missing/.test(refused.message));
+
+  client.send({ type: "delete-profile", requestId: "three", profileId: "claude-b" });
+  const left = await observer.next(({ type }) => type === "profiles");
+  assert.deepEqual(left.type === "profiles" && left.customProfiles, []);
+  sendPrompt(client, chatId, "again");
+  const unavailable = await errorFor(client);
+  assert.equal(unavailable.type === "error" && unavailable.message, 'The profile "claude-b" is not available.');
 });
 
 async function restartWithSilentAgent(): Promise<void> {
@@ -677,7 +783,7 @@ async function restartWithSilentAgent(): Promise<void> {
 test("a page is ready within a second while an agent CLI never answers, and other agents work", async () => {
   await restartWithSilentAgent();
   const client = await connect();
-  client.send({ type: "hello", version: 3 });
+  client.send({ type: "hello", version: 4 });
   await client.next((message) => message.type === "init", 1000);
   const chatId = await createChat(client);
   sendPrompt(client, chatId, "hello");
@@ -694,7 +800,7 @@ test("Stop works right after a reconnect while an agent CLI never answers", asyn
   sendPrompt(observer, chatId, "wait");
   await observer.nextEvent(({ type }) => type === "session");
   const reconnected = await connect();
-  reconnected.send({ type: "hello", version: 3 });
+  reconnected.send({ type: "hello", version: 4 });
   reconnected.send({ type: "stop", chatId });
   const end = await observer.next((message) => message.type === "event" && message.event.type === "turn-end", 3000);
   assert.equal(end.type === "event" && end.event.type === "turn-end" && end.event.reason, "stopped");
@@ -712,7 +818,7 @@ test("limits reach other clients and reconnects only for the reporting profile",
   assert.equal(message.limits.weekly?.usedPercent, 50);
   await client.eventsUntilTurnEnd(chatId);
   const reloaded = await connect();
-  reloaded.send({ type: "hello", version: 3 });
+  reloaded.send({ type: "hello", version: 4 });
   const init = await reloaded.next((message) => message.type === "init");
   assert.equal(init.type, "init");
   const latest = init.profiles[0]?.limits;
@@ -1087,7 +1193,7 @@ test("lists chats newest first", async () => {
   const client = await connect();
   const first = await createChat(client);
   const second = await createChat(client);
-  client.send({ type: "hello", version: 3 });
+  client.send({ type: "hello", version: 4 });
   const message = await client.next((message) => message.type === "init");
   assert.deepEqual(message.type === "init" && message.chats.map(({ id }) => id), [second, first]);
 });

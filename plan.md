@@ -10,7 +10,8 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 ## Product rules
 - Name: urakle. Packages `@urakle/*`, env vars `URAKLE_*`, app-data folder `urakle`, command `urakle`.
 - No user paths, account names or agent lists in code; everything comes from detection, config or OS-standard locations.
-- Agents in the UI = installed agents found by `detect` + extra profiles from the user's config.
+- Agents in the UI = installed agents found by `detect` + profiles the user added, in Settings or in `config.json`. urakle never guesses other accounts or programs.
+- A detected agent is always listed, unless a `config.json` profile with the same id replaces it. A profile that is not signed in is shown but disabled: it takes no new chat. If urakle cannot tell, the profile stays usable.
 - Profile = agent kind + optional binary path, env vars and extra args, e.g. a second account for the same agent.
 - App data (config, database) lives in the OS app-data folder; `URAKLE_HOME` overrides it.
 - The port is configurable; if it is busy, urakle uses a free one.

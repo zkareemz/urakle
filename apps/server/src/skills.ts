@@ -6,35 +6,41 @@ export type SkillDiscovery = {
   refresh(profile: Profile, workingFolder: string): Promise<AgentSkill[] | undefined>;
 };
 
+type SkillCache = {
+  results: Map<string, AgentSkill[]>;
+  pending: Map<string, Promise<AgentSkill[] | undefined>>;
+};
+
 export function createSkillDiscovery(
   read: (query: SkillsQuery, workingFolder: string, profile: Profile) => Promise<AgentSkill[] | undefined>,
 ): SkillDiscovery {
-  const results = new Map<string, AgentSkill[]>();
-  const pending = new Map<string, Promise<AgentSkill[] | undefined>>();
+  const caches = new WeakMap<Profile, SkillCache>();
 
-  async function discover(key: string, profile: Profile, workingFolder: string) {
+  function cacheOf(profile: Profile): SkillCache {
+    const cache = caches.get(profile) ?? { results: new Map(), pending: new Map() };
+    caches.set(profile, cache);
+    return cache;
+  }
+
+  async function discover(profile: Profile, workingFolder: string) {
     const query = getAdapter(profile.agent)?.createSkillsQuery?.(profile, workingFolder);
     if (!query) return undefined;
     const skills = await read(query, workingFolder, profile);
-    if (skills) results.set(key, skills);
+    if (skills) cacheOf(profile).results.set(workingFolder, skills);
     return skills;
   }
 
   return {
-    cached: (profile, workingFolder) => results.get(keyOf(profile, workingFolder)),
+    cached: (profile, workingFolder) => cacheOf(profile).results.get(workingFolder),
     refresh(profile, workingFolder) {
-      const key = keyOf(profile, workingFolder);
-      const running = pending.get(key);
+      const { pending } = cacheOf(profile);
+      const running = pending.get(workingFolder);
       if (running) return running;
-      const discovery = discover(key, profile, workingFolder)
+      const discovery = discover(profile, workingFolder)
         .catch(() => undefined)
-        .finally(() => pending.delete(key));
-      pending.set(key, discovery);
+        .finally(() => pending.delete(workingFolder));
+      pending.set(workingFolder, discovery);
       return discovery;
     },
   };
-}
-
-function keyOf(profile: Profile, workingFolder: string) {
-  return JSON.stringify([profile.id, workingFolder]);
 }

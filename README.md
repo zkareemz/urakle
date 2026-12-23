@@ -70,7 +70,7 @@ The page opens at once. When it connects, urakle checks all profiles in parallel
 
 Tabs share checks, and the server keeps the results in memory until restart. If a check fails or returns no usable models, the profile remains available, and the agent picker shows why. A page that connects at least 30 seconds later repeats the check. Missing effort levels stay unspecified.
 
-When a check of models, limits or skills fails, the terminal names the profile and the reason, such as a timeout, an exit code or an answer urakle could not read, with secrets masked. Each reason is printed once per profile until restart.
+When a check of the sign-in, models, limits or skills fails, the terminal names the profile and the reason, such as a timeout, an exit code or an answer urakle could not read, with secrets masked. Each reason is printed once per profile until restart.
 
 ### Skills
 
@@ -132,6 +132,26 @@ urakle checks account limits when the first browser connects, every two minutes 
 Windows follow the provider's duration, often five hours and one week. Reset and update times are local. Missing or expired readings show **Unavailable**. A failed refresh leaves the previous reading marked with its last update time. Readings stay in server memory until restart and never enter chat history.
 
 Checks use the profile's binary and environment. They omit `extraArgs`, which can contain turn-specific options. Use the profile environment to select an account. Some sign-in methods, including API keys, and older CLI versions may provide no plan limits.
+
+### Custom profiles and sign-in
+
+urakle finds installed agents by itself and always lists them, unless a `config.json` profile [replaces one](#configuration). To use another account or another program of an agent, open **Settings**, choose **Add profile** under Custom profiles, and fill in:
+
+- **Name** and **Agent**. Two profiles of one agent need different names. The agent cannot be changed later.
+- **Program path** (optional): another program of that agent. Without it, the profile uses the one found on `PATH`.
+- **Config folder** (optional, Claude Code and Codex): the folder with the other account's login and settings, passed as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. It has to exist.
+
+Paths are absolute or start with `~/`. The profile works at once, in New chat, named agents and the limits panel. Deleting it keeps its chats, but they cannot go on without it. To bring them back, add a profile with the same agent and the name it was first saved with.
+
+A profile that is not signed in is shown greyed out and cannot be chosen for a new chat. Sign in with its CLI, then reload the page. For a profile with a config folder, set the variable for that command, as in `CLAUDE_CONFIG_DIR=~/.claude-work claude auth login`. urakle asks each CLI when a page connects, and signed-out ones again every two minutes, without sending a prompt:
+
+| CLI | Sign-in check |
+| --- | --- |
+| Claude Code | `claude auth status --json` |
+| Codex | `account/read` of the app server. `CODEX_API_KEY` counts as signed in. |
+| agy | `agy login --status` |
+
+If a CLI gives no clear answer, the profile stays usable. A `config.json` profile with `extraArgs` is not checked, because those can change how it signs in.
 
 ## Requirements
 
@@ -241,7 +261,7 @@ When a new version of urakle changes the structure of the database (`urakle.sqli
 
 On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database, the copy of it and the images readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
-An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
+An optional `config.json` there can set the port and default working folder, and add **profiles** with settings that [custom profiles](#custom-profiles-and-sign-in) do not offer, such as other environment variables or extra arguments:
 
 ```json
 {

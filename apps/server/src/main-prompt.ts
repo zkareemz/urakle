@@ -1,7 +1,8 @@
 import type { AgentAdapter } from "@urakle/adapters";
-import type { Chat, Profile, PromptOrigin, QueuedMessage } from "@urakle/protocol";
+import type { Chat, PromptOrigin, QueuedMessage } from "@urakle/protocol";
 import type { Store } from "@urakle/store";
 import { agentNote, imageNote, mentionsAgent, type AgentHelper } from "./agent-note.ts";
+import type { Profiles } from "./profiles.ts";
 import { promptSizeProblem } from "./prompt-size.ts";
 import { RequestError } from "./request-error.ts";
 import type { SkillDiscovery } from "./skills.ts";
@@ -22,7 +23,7 @@ export type MainPrompt = {
 
 export type MainPromptOptions = {
   store: Store;
-  profiles: Profile[];
+  profiles: Pick<Profiles, "find">;
   skills?: SkillDiscovery;
   helper?: AgentHelper;
   tasks: Pick<Tasks, "uncollected">;
@@ -118,7 +119,7 @@ export function createMainPrompts({
 
   function promptKind(chat: Chat, prompt: string): "text" | "command" | "unknown-command" {
     const command = adapterOf(chat)?.leadingCommand?.(prompt);
-    const profile = profiles.find(({ id }) => id === chat.profileId);
+    const profile = profiles.find(chat.profileId);
     if (command === undefined || profile === undefined) return "text";
     const known = skills?.cached(profile, chat.workingFolder);
     if (known === undefined) return "unknown-command";

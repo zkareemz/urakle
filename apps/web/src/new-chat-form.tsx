@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Folder, LoaderCircle } from "lucide-react";
 import { Button, Input, TextField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import type { Chat, ModelSelection, NamedAgent, ProfileSummary, ServerMessage } from "@urakle/protocol";
-import { AgentPicker, ChoiceSummary, type AgentChoice } from "./agent-picker.tsx";
+import { AgentPicker, ChoiceSummary, defaultChoice, usableProfiles, type AgentChoice } from "./agent-picker.tsx";
 import type { Submission } from "./chat-state.ts";
 import { MessageInput } from "./message-input.tsx";
 import { modelSelection } from "./model-selection.ts";
@@ -48,7 +48,8 @@ export function NewChatForm({
     if (folderResult.folder) setChosenFolder(folderResult.folder);
   }, [folderResult, picking, connected]);
 
-  const choice = chosen ?? { profileId: profiles[0]?.id ?? "" };
+  const usable = usableProfiles(profiles);
+  const choice = chosen && usable.some(({ id }) => id === chosen.profileId) ? chosen : defaultChoice(profiles);
   const profile = profiles.find(({ id }) => id === choice.profileId);
   const { model, effort } = modelSelection(profile?.models, choice);
   const manual = !onPick || unavailable;
@@ -58,12 +59,14 @@ export function NewChatForm({
   const creating = firstMessage !== undefined && firstMessage.status !== "not-sent";
   const canCreate = connected && !picking && profile !== undefined && folder !== "";
 
-  if (ready && profiles.length === 0) {
+  if (ready && usable.length === 0) {
     return (
       <div className="m-auto max-w-md space-y-2 px-6 text-center">
-        <h1 className="text-3xl font-medium tracking-[-0.03em]">No agents available</h1>
+        <h1 className="text-3xl font-medium tracking-[-0.03em]">{profiles.length === 0 ? "No agents available" : "No agent is signed in"}</h1>
         <p className="leading-6 text-muted">
-          Install a supported agent CLI or add a profile to config.json, then restart the server.
+          {profiles.length === 0
+            ? "Install a supported agent CLI and restart urakle, or add a custom profile in Settings."
+            : "Sign in with the CLI of one of your agents, then reload this page."}
         </p>
       </div>
     );

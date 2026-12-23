@@ -59,17 +59,18 @@ export function AgentLimitsPanel({ profiles, ready, onClose, drawer }: LimitsPro
         {profiles.length === 0 && (
           <p className="text-[13px] text-faint">{ready ? "No agents available" : "Waiting for profiles…"}</p>
         )}
-        {profiles.map(({ id, label, agent, limits }) => (
+        {profiles.map(({ id, label, agent, limits, signedOut }) => (
           <section key={id} className="flex gap-2.75">
-            <AgentLogo agent={agent} size={18} />
+            <span className={`shrink-0 ${signedOut ? "opacity-40 grayscale" : ""}`}><AgentLogo agent={agent} size={18} /></span>
             <div className="min-w-0 flex-1">
               <h3
-                className="mb-1.5 text-[13.5px] leading-4.5 wrap-anywhere"
+                className={`mb-1.5 text-[13.5px] leading-4.5 wrap-anywhere ${signedOut ? "text-muted" : ""}`}
                 title={limits?.reportedAt === undefined ? undefined : `Updated ${localTime(limits.reportedAt)}`}
               >
                 {label}
               </h3>
-              {limitGroups(limits).map(({ name, hourly, weekly }, index) => {
+              {signedOut && <p className="text-[12.5px] leading-4.5 text-faint">Not signed in</p>}
+              {!signedOut && limitGroups(limits).map(({ name, hourly, weekly }, index) => {
                 const title = name ? `${label} ${name}` : label;
                 return (
                   <div key={index} className="space-y-2 not-first-of-type:mt-3">
@@ -84,7 +85,7 @@ export function AgentLimitsPanel({ profiles, ready, onClose, drawer }: LimitsPro
                   </div>
                 );
               })}
-              {limits?.refreshFailed && limits.reportedAt !== undefined && (
+              {!signedOut && limits?.refreshFailed && limits.reportedAt !== undefined && (
                 <p className="mt-2 text-xs text-faint">Refresh failed. Last updated {localTime(limits.reportedAt)}.</p>
               )}
             </div>

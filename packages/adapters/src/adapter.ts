@@ -34,8 +34,12 @@ export type ProfileQuery<Result> = AgentCommand & {
   initialInput?: string;
   read(line: string): { input: string } | Result | undefined;
   finish?(): Result | undefined;
+  readFailure?(errorOutput: string): Result | undefined;
 };
 
+export type LoginState = "signed-in" | "signed-out";
+
+export type LoginQuery = ProfileQuery<{ login: LoginState | undefined }>;
 export type LimitsQuery = ProfileQuery<{ limits: AgentLimits }>;
 export type ModelsQuery = ProfileQuery<{ models: AgentModel[] | undefined }>;
 export type SkillsQuery = ProfileQuery<{ skills: AgentSkill[] | undefined }> & {
@@ -63,7 +67,9 @@ export type ParserOptions = {
 export type AgentAdapter = {
   kind: AgentKind;
   maxPromptBytes: number;
+  configFolderVariable?: string;
   buildCommand(request: TurnRequest): TurnCommand;
+  createLoginQuery?(profile: Profile): LoginQuery;
   createLimitsQuery?(profile: Profile): LimitsQuery;
   createModelsQuery?(profile: Profile): ModelsQuery;
   createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;

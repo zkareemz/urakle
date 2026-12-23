@@ -46,7 +46,21 @@ export type FolderEntry = {
 
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
-} & ModelListing & { limits?: AgentLimits };
+} & ModelListing & { limits?: AgentLimits; signedOut?: true };
+
+export type SupportedAgent = { kind: AgentKind; label: string; takesConfigFolder?: true };
+
+export type CustomProfile = {
+  id: string;
+  label: string;
+  agent: AgentKind;
+  binaryPath?: string;
+  configFolder?: string;
+};
+
+export type CustomProfileInput = Omit<CustomProfile, "id"> & { id?: string };
+
+export type ListedCustomProfile = CustomProfile & { problem?: string };
 
 export type ModelListing = {
   models?: AgentModel[];
@@ -136,7 +150,7 @@ export type NamedAgent = ModelSelection & {
 
 export type NamedAgentInput = Omit<NamedAgent, "id"> & { id?: string };
 
-export type ProtocolVersion = 3;
+export type ProtocolVersion = 4;
 
 export type ClientMessage =
   | { type: "hello"; version: ProtocolVersion }
@@ -151,7 +165,9 @@ export type ClientMessage =
   | { type: "remove-queued"; chatId: string; requestId: string }
   | { type: "stop"; chatId: string }
   | { type: "save-agent"; requestId: string; agent: NamedAgentInput }
-  | { type: "delete-agent"; requestId: string; agentId: string };
+  | { type: "delete-agent"; requestId: string; agentId: string }
+  | { type: "save-profile"; requestId: string; profile: CustomProfileInput }
+  | { type: "delete-profile"; requestId: string; profileId: string };
 
 export type ServerMessage =
   | {
@@ -160,6 +176,8 @@ export type ServerMessage =
       profiles: ProfileSummary[];
       chats: Chat[];
       agents: NamedAgent[];
+      customProfiles: ListedCustomProfile[];
+      supportedAgents: SupportedAgent[];
       defaultWorkingFolder?: string;
       serverStartedAt?: number;
       folderPicker?: true;
@@ -167,6 +185,9 @@ export type ServerMessage =
   | { type: "folder-picked"; requestId: string; folder?: string; unavailable?: true }
   | { type: "agents"; agents: NamedAgent[] }
   | { type: "agent-saved"; requestId: string }
+  | { type: "profiles"; profiles: ProfileSummary[]; customProfiles: ListedCustomProfile[] }
+  | { type: "profile-saved"; requestId: string }
+  | { type: "login"; profileId: string; signedOut?: true }
   | { type: "limits"; profileId: string; limits: AgentLimits }
   | ({ type: "models"; profileId: string } & ModelListing)
   | { type: "chat"; chat: Chat }

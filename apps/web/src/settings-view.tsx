@@ -1,85 +1,130 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
-import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { Button, Form, Input, Label, TextArea, TextField } from "react-aria-components";
-import type { NamedAgent, NamedAgentInput, ProfileSummary } from "@urakle/protocol";
+import type {
+  CustomProfileInput,
+  ListedCustomProfile,
+  NamedAgent,
+  NamedAgentInput,
+  ProfileSummary,
+  SupportedAgent,
+} from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { agentSetup } from "./agent-menu.ts";
-import { AgentPicker, ChoiceSummary, type AgentChoice } from "./agent-picker.tsx";
-import type { AgentRequest } from "./chat-state.ts";
+import { AgentPicker, ChoiceSummary, defaultChoice, type AgentChoice } from "./agent-picker.tsx";
+import type { SettingsRequest } from "./chat-state.ts";
+import { CustomProfileForm, CustomProfileRow } from "./custom-profiles.tsx";
 import { modelSelection } from "./model-selection.ts";
-import { ActionButton, field, NoApprovalNote, Unfold } from "./ui.tsx";
+import { formLabel, formRow, Note, RowActions, SettingsSection, textField } from "./settings-parts.tsx";
+import { ActionButton, NoApprovalNote, Unfold } from "./ui.tsx";
 
 type SettingsViewProps = {
   agents: NamedAgent[];
   profiles: ProfileSummary[];
-  request: AgentRequest | undefined;
+  customProfiles: ListedCustomProfile[];
+  supportedAgents: SupportedAgent[];
+  request: SettingsRequest | undefined;
   connected: boolean;
   onSave(agent: NamedAgentInput): void;
   onDelete(agentId: string): void;
+  onSaveProfile(profile: CustomProfileInput): void;
+  onDeleteProfile(profileId: string): void;
 };
 
-type Editing = { agent?: NamedAgent };
+type Editing =
+  | { section: "agents"; agent?: NamedAgent }
+  | { section: "profiles"; profile?: ListedCustomProfile };
 
-export function SettingsView({ agents, profiles, request, connected, onSave, onDelete }: SettingsViewProps) {
-  const [editing, setEditing] = useState<Editing>();
+export function SettingsView({
+  agents, profiles, customProfiles, supportedAgents, request, connected, onSave, onDelete, onSaveProfile, onDeleteProfile,
+}: SettingsViewProps) {
+  const [opened, setEditing] = useState<Editing>();
+  const editedId = opened && (opened.section === "agents" ? opened.agent : opened.profile)?.id;
+  const listed: { id: string }[] = opened?.section === "agents" ? agents : customProfiles;
+  const isDeleted = editedId !== undefined && !listed.some(({ id }) => id === editedId);
+  const editing = isDeleted ? undefined : opened;
+  const editedAgent = editing?.section === "agents" ? editing : undefined;
+  const editedProfile = editing?.section === "profiles" ? editing : undefined;
+  const disabled = !connected || editing !== undefined;
+  const formState = { saving: request?.status === "saving", connected, onCancel: () => setEditing(undefined) };
 
   useEffect(() => {
     if (request?.status === "saved") setEditing(undefined);
   }, [request]);
 
-  const form = editing && (
-    <AgentForm
-      key={editing.agent?.id ?? "new"}
-      agent={editing.agent}
-      profiles={profiles}
-      saving={request?.status === "saving"}
-      connected={connected}
-      onSave={onSave}
-      onCancel={() => setEditing(undefined)}
+  const agentForm = editedAgent && (
+    <AgentForm {...formState} key={editedAgent.agent?.id ?? "new"} agent={editedAgent.agent} profiles={profiles} onSave={onSave} />
+  );
+  const profileForm = editedProfile && (
+    <CustomProfileForm
+      {...formState}
+      key={editedProfile.profile?.id ?? "new"}
+      profile={editedProfile.profile}
+      supportedAgents={supportedAgents}
+      onSave={onSaveProfile}
     />
   );
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-      <section aria-labelledby="agents-heading" className="mx-auto max-w-3xl px-4 pt-3 pb-12 sm:px-6">
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
-          <div className="min-w-60 flex-1">
-            <h1 id="agents-heading" className="text-[28px] leading-tight font-semibold tracking-[-0.03em]">Named agents</h1>
-            <p className="mt-1.5 max-w-[31.5rem] text-[15px] leading-[23px] text-muted">
-              Give an agent, model and effort a name. Mention it with # in any chat, and the chat’s agent can hand it tasks.
-            </p>
-          </div>
-          <ActionButton
-            variant="secondary"
-            className="h-9.5! pl-3!"
-            isDisabled={!connected || profiles.length === 0 || editing !== undefined}
-            onPress={() => setEditing({})}
-          >
-            <Plus size={17} strokeWidth={1.75} />Add agent
-          </ActionButton>
-        </div>
-        {agents.length === 0 && !editing && (
+      <SettingsSection
+        id="agents-heading"
+        title="Named agents"
+        description="Give an agent, model and effort a name. Mention it with # in any chat, and the chat’s agent can hand it tasks."
+        addLabel="Add agent"
+        canAdd={!disabled && profiles.length > 0}
+        onAdd={() => setEditing({ section: "agents" })}
+      >
+        {agents.length === 0 && !editedAgent && (
           <p className="mt-11 text-[15px] text-faint">
-            {profiles.length === 0 ? "Install a supported agent CLI first, then restart urakle." : "No agents yet."}
+            {profiles.length === 0
+              ? "Install a supported agent CLI and restart urakle, or add a custom profile below."
+              : "No agents yet."}
           </p>
         )}
         <ul className="mt-11 space-y-7">
-          {editing && !editing.agent && <li className="enter">{form}</li>}
+          {editedAgent && !editedAgent.agent && <li className="enter">{agentForm}</li>}
           {agents.map((agent) => (
             <li key={agent.id}>
-              {editing?.agent?.id === agent.id ? form : (
+              {editedAgent?.agent?.id === agent.id ? agentForm : (
                 <AgentRow
                   agent={agent}
                   profile={profiles.find(({ id }) => id === agent.profileId)}
-                  disabled={!connected || editing !== undefined}
-                  onEdit={() => setEditing({ agent })}
+                  disabled={disabled}
+                  onEdit={() => setEditing({ section: "agents", agent })}
                   onDelete={() => onDelete(agent.id)}
                 />
               )}
             </li>
           ))}
         </ul>
-      </section>
+      </SettingsSection>
+      <SettingsSection
+        id="profiles-heading"
+        title="Custom profiles"
+        description="Installed agents are found automatically. Add your own for another account or another program of an agent."
+        addLabel="Add profile"
+        canAdd={!disabled && supportedAgents.length > 0}
+        onAdd={() => setEditing({ section: "profiles" })}
+      >
+        {customProfiles.length === 0 && !editedProfile && <p className="mt-11 text-[15px] text-faint">No custom profiles yet.</p>}
+        <ul className="mt-11 space-y-7">
+          {editedProfile && !editedProfile.profile && <li className="enter">{profileForm}</li>}
+          {customProfiles.map((profile) => (
+            <li key={profile.id}>
+              {editedProfile?.profile?.id === profile.id ? profileForm : (
+                <CustomProfileRow
+                  profile={profile}
+                  supportedAgents={supportedAgents}
+                  disabled={disabled}
+                  onEdit={() => setEditing({ section: "profiles", profile })}
+                  onDelete={() => onDeleteProfile(profile.id)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      </SettingsSection>
     </div>
   );
 }
@@ -93,7 +138,6 @@ type AgentRowProps = {
 };
 
 function AgentRow({ agent, profile, disabled, onEdit, onDelete }: AgentRowProps) {
-  const [confirming, setConfirming] = useState(false);
   const { name, description } = agent;
   const setup = agentSetup(agent, profile ? [profile] : []);
   return (
@@ -104,27 +148,7 @@ function AgentRow({ agent, profile, disabled, onEdit, onDelete }: AgentRowProps)
         <p className="wrap-anywhere">{[setup.profile?.label, setup.selection].filter(Boolean).join(", ")}</p>
         {description && <p className="line-clamp-2 wrap-anywhere">{description}</p>}
       </div>
-      {confirming ? (
-        <div className="enter flex gap-1.5">
-          <ActionButton autoFocus variant="quiet" className="h-8!" onPress={() => setConfirming(false)}>Keep</ActionButton>
-          <ActionButton variant="danger" className="h-8!" isDisabled={disabled} onPress={onDelete}>Delete</ActionButton>
-        </div>
-      ) : (
-        <div className="-mr-2 flex gap-2">
-          <ActionButton variant="icon" aria-label={`Edit ${name}`} isDisabled={disabled} onPress={onEdit}>
-            <Pencil size={16} strokeWidth={1.75} />
-          </ActionButton>
-          <ActionButton
-            variant="icon"
-            aria-label={`Delete ${name}`}
-            isDisabled={disabled}
-            className="data-hovered:text-danger"
-            onPress={() => setConfirming(true)}
-          >
-            <Trash2 size={16} strokeWidth={1.75} />
-          </ActionButton>
-        </div>
-      )}
+      <RowActions name={name} disabled={disabled} onEdit={onEdit} onDelete={onDelete} />
     </div>
   );
 }
@@ -138,16 +162,12 @@ type AgentFormProps = {
   onCancel(): void;
 };
 
-const formRow = "grid gap-x-4 gap-y-1.5 @lg:grid-cols-[7rem_minmax(0,1fr)]";
-const formLabel = "text-[14.5px] leading-[22px] text-muted @lg:pt-2.25";
-const textField = `${field} text-[14.5px] outline-none placeholder:text-faint`;
-
 function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: AgentFormProps) {
   const [name, setName] = useState(agent?.name ?? "");
   const [newChoice, setNewChoice] = useState<AgentChoice>();
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerId = useId();
-  const choice = newChoice ?? agent ?? { profileId: profiles[0]?.id ?? "" };
+  const choice = newChoice ?? agent ?? defaultChoice(profiles);
   const [description, setDescription] = useState(agent?.description ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const profile = profiles.find(({ id }) => id === choice.profileId);
@@ -228,8 +248,4 @@ function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: Age
       </div>
     </Form>
   );
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="mt-1.5 text-[13px] leading-[19px] text-faint">{children}</p>;
 }

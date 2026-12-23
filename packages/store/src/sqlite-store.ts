@@ -11,6 +11,7 @@ import {
   type StoredEventBody,
   type TaskEndBody,
 } from "@urakle/protocol";
+import { createCustomProfiles } from "./custom-profiles.ts";
 import { existingCopyOf, replaceCopy } from "./database-copy.ts";
 import { isJsonValue } from "./json-value.ts";
 import { createMessageQueue } from "./message-queue.ts";
@@ -189,6 +190,7 @@ function createSqliteStore(db: DatabaseSync): Store {
   const selectNoteHash = db.prepare("SELECT note_hash FROM chats WHERE id = ?");
   const updateNoteHash = db.prepare("UPDATE chats SET note_hash = ? WHERE id = ?");
   const agents = createNamedAgents(db);
+  const customProfiles = createCustomProfiles(db);
   const queue = createMessageQueue(db);
   const updateSessionId = db.prepare("UPDATE chats SET session_id = ? WHERE id = ?");
   const updateTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ?");
@@ -335,6 +337,9 @@ function createSqliteStore(db: DatabaseSync): Store {
     listAgents: agents.list,
     saveAgent: agents.save,
     deleteAgent: agents.remove,
+    listCustomProfiles: customProfiles.list,
+    saveCustomProfile: customProfiles.save,
+    deleteCustomProfile: customProfiles.remove,
     close: () => db.close(),
   };
 }

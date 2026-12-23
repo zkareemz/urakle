@@ -5,7 +5,7 @@ import { parseServerMessage } from "./server-message.ts";
 
 const chat = { id: "a", title: "", profileId: "first", workingFolder: "/work", status: "idle" };
 const profile = { id: "first", label: "First agent", agent: "kind-a" };
-const init = { type: "init", version: 3, agents: [], profiles: [profile], chats: [chat] };
+const init = { type: "init", version: 4, agents: [], customProfiles: [], supportedAgents: [], profiles: [profile], chats: [chat] };
 
 function parse(message: unknown) {
   return parseServerMessage(JSON.stringify(message));
@@ -62,8 +62,8 @@ test("init accepts model metadata with optional effort levels and rejects malfor
 });
 
 test("an init that is incomplete or has no or another version is incompatible", () => {
-  for (const field of ["version", "profiles", "chats", "agents"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
-  for (const version of [2, 4, "3", null]) assert.equal(parse({ ...init, version }), "incompatible");
+  for (const field of ["version", "profiles", "chats", "agents", "customProfiles", "supportedAgents"]) assert.equal(parse({ ...init, [field]: undefined }), "incompatible", field);
+  for (const version of [3, 5, "4", null]) assert.equal(parse({ ...init, version }), "incompatible");
   for (const field of ["id", "title", "profileId", "workingFolder", "status"]) {
     assert.equal(parse({ ...init, chats: [{ ...chat, [field]: undefined }] }), "incompatible", field);
   }
@@ -83,12 +83,29 @@ test("folder choices and server startup information are validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["agents", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
+  for (const type of ["agents", "profiles", "profile-saved", "login", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
   assert.equal(parse({ type: "event", event: { type: "text", text: "hi", chatId: "a" } }), "incompatible");
   assert.equal(parse({ type: "error", message: "Reload the page.", reload: true }), "incompatible");
+});
+
+test("custom profiles, supported agents and logins are validated", () => {
+  const custom = { id: "mine", label: "Mine", agent: "kind-a", binaryPath: "/bin/agent", configFolder: "/work", problem: "missing" };
+  const message = { type: "profiles", profiles: [{ ...profile, signedOut: true }], customProfiles: [custom] };
+  assert.deepEqual(parse(message), message);
+  const full = { ...init, customProfiles: [custom], supportedAgents: [{ kind: "kind-a", label: "A", takesConfigFolder: true }] };
+  assert.deepEqual(parse(full), full);
+  for (const field of Object.keys(custom)) {
+    assert.equal(parse({ ...message, customProfiles: [{ ...custom, [field]: 1 }] }), "incompatible", field);
+  }
+  assert.equal(parse({ ...message, profiles: [{ ...profile, signedOut: false }] }), "incompatible");
+  assert.equal(parse({ ...full, supportedAgents: [{ kind: "kind-a" }] }), "incompatible");
+  for (const login of [{ type: "login", profileId: "first" }, { type: "login", profileId: "first", signedOut: true }]) {
+    assert.deepEqual(parse(login), login);
+  }
+  assert.equal(parse({ type: "login", profileId: "first", signedOut: false }), "incompatible");
 });
 
 test("a models message lists a profile's models, or says that they are being checked or why the check failed", () => {

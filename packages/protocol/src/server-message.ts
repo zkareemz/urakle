@@ -17,18 +17,23 @@ import {
 } from "./value-checks.ts";
 
 const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
-  init: ({ version, profiles, chats, agents, defaultWorkingFolder, serverStartedAt, folderPicker }) =>
+  init: ({ version, profiles, chats, agents, customProfiles, supportedAgents, ...optional }) =>
     version === protocolVersion &&
     isListOf(profiles, isProfile) &&
     isListOf(chats, isChat) &&
     isListOf(agents, isNamedAgent) &&
-    isOptional(folderPicker, isTrue) &&
-    isOptional(serverStartedAt, isNumber) &&
-    isOptional(defaultWorkingFolder, isString),
+    isListOf(customProfiles, isCustomProfile) &&
+    isListOf(supportedAgents, isSupportedAgent) &&
+    isOptional(optional.folderPicker, isTrue) &&
+    isOptional(optional.serverStartedAt, isNumber) &&
+    isOptional(optional.defaultWorkingFolder, isString),
   "folder-picked": ({ requestId, folder, unavailable }) =>
     isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue),
   agents: ({ agents }) => isListOf(agents, isNamedAgent),
   "agent-saved": ({ requestId }) => isString(requestId),
+  profiles: ({ profiles, customProfiles }) => isListOf(profiles, isProfile) && isListOf(customProfiles, isCustomProfile),
+  "profile-saved": ({ requestId }) => isString(requestId),
+  login: ({ profileId, signedOut }) => isString(profileId) && isOptional(signedOut, isTrue),
   limits: ({ profileId, limits }) => isString(profileId) && isLimits(limits),
   models: (message) => isString(message.profileId) && isModelListing(message),
   chat: ({ chat }) => isChat(chat),
@@ -130,7 +135,29 @@ function isProfile(value: unknown): boolean {
     isString(value.label) &&
     isString(value.agent) &&
     isOptional(value.limits, isLimits) &&
+    isOptional(value.signedOut, isTrue) &&
     isModelListing(value)
+  );
+}
+
+function isCustomProfile(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.id) &&
+    isString(value.label) &&
+    isString(value.agent) &&
+    isOptional(value.binaryPath, isString) &&
+    isOptional(value.configFolder, isString) &&
+    isOptional(value.problem, isString)
+  );
+}
+
+function isSupportedAgent(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isString(value.kind) &&
+    isString(value.label) &&
+    isOptional(value.takesConfigFolder, isTrue)
   );
 }
 

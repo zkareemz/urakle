@@ -7,7 +7,7 @@ const agent = { name: "review", profileId: "first" };
 const fullAgent = { ...agent, id: "one", model: "m", effort: "high", description: "d", instructions: "i" };
 
 const messages: { [Type in ClientMessage["type"]]: Extract<ClientMessage, { type: Type }> } = {
-  hello: { type: "hello", version: 3 },
+  hello: { type: "hello", version: 4 },
   "pick-folder": { type: "pick-folder", requestId: "r" },
   "create-chat": { type: "create-chat", requestId: "r", profileId: "first", workingFolder: "/work" },
   "open-chat": { type: "open-chat", chatId: "a" },
@@ -20,6 +20,8 @@ const messages: { [Type in ClientMessage["type"]]: Extract<ClientMessage, { type
   stop: { type: "stop", chatId: "a" },
   "save-agent": { type: "save-agent", requestId: "r", agent },
   "delete-agent": { type: "delete-agent", requestId: "r", agentId: "one" },
+  "save-profile": { type: "save-profile", requestId: "r", profile: { label: "Work", agent: "kind-a" } },
+  "delete-profile": { type: "delete-profile", requestId: "r", profileId: "first" },
 };
 
 function parse(message: unknown): unknown {
@@ -68,8 +70,18 @@ test("a named agent keeps its optional fields and drops unknown ones", () => {
   }
 });
 
+test("a custom profile keeps its optional fields and drops unknown ones", () => {
+  const profile = { id: "one", label: "Work", agent: "kind-a", binaryPath: "/bin/agent", configFolder: "~/.agent-b" };
+  const message = { ...messages["save-profile"], profile };
+  assert.deepEqual(parse(message), message);
+  assert.deepEqual(parse({ ...message, profile: { ...profile, env: { KEY: "value" } } }), message);
+  for (const field of Object.keys(profile)) {
+    assert.equal(parse({ ...message, profile: { ...profile, [field]: 1 } }), undefined, field);
+  }
+});
+
 test("hello from another version, or without one, is incompatible", () => {
-  for (const version of [2, 4, "3", null, undefined]) assert.equal(parse({ type: "hello", version }), "incompatible");
+  for (const version of [3, 5, "4", null, undefined]) assert.equal(parse({ type: "hello", version }), "incompatible");
 });
 
 test("text that is not a known message is not recognized", () => {

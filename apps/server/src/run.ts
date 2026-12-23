@@ -2,11 +2,13 @@ import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appName, loadConfig, paths } from "@urakle/config";
 import { availableProfiles, type ProfileList } from "@urakle/detect";
-import type { Profile } from "@urakle/protocol";
+import type { CustomProfile, Profile } from "@urakle/protocol";
 import { onWatchdogMessage, stopAll } from "@urakle/runner";
 import { accessWarnings, DatabaseDamagedError, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
 import { installFolder, webAppFolder } from "./app-folders.ts";
+import { checkCustomProfiles } from "./custom-profiles.ts";
 import { defaultPort, serverName, startServer, type RunningServer } from "./index.ts";
+import type { CheckedCustomProfile } from "./profiles.ts";
 import { supportedProfiles } from "./supported-profiles.ts";
 
 export type Companion = { close(): Promise<void> };
@@ -72,12 +74,14 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   }
 
   try {
-    const { profiles, problems } = supportedProfiles(await lookUpProfiles(config.profiles, shutdown.signal));
+    const found = await lookUpProfiles(config.profiles, store.listCustomProfiles(), shutdown.signal);
+    const { profiles, problems } = supportedProfiles(found);
     if (shutdown.signal.aborted) return await stop();
     for (const problem of problems) console.error(`${serverName}: ${problem}`);
     server = await startServer({
       store,
       profiles,
+      customProfiles: found.customProfiles,
       port: config.port ?? defaultPort,
       webFolder: webAppFolder,
       imagesFolder,
@@ -102,12 +106,22 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   }
 }
 
-async function lookUpProfiles(userProfiles: Profile[], cancelled: AbortSignal): Promise<ProfileList> {
+type FoundProfiles = ProfileList & { customProfiles: CheckedCustomProfile[] };
+
+async function lookUpProfiles(
+  userProfiles: Profile[],
+  entries: CustomProfile[],
+  cancelled: AbortSignal,
+): Promise<FoundProfiles> {
   const notice = setTimeout(() => {
     console.log(`${serverName}: still looking for the agents' programs; a drive may be slow or not responding`);
   }, slowLookupNoticeMs);
   try {
-    return await availableProfiles(userProfiles, cancelled);
+    const [list, customProfiles] = await Promise.all([
+      availableProfiles(userProfiles, cancelled),
+      checkCustomProfiles(entries, cancelled),
+    ]);
+    return { ...list, customProfiles };
   } finally {
     clearTimeout(notice);
   }

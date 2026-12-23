@@ -1,9 +1,10 @@
 import type { AgentKind } from "@urakle/protocol";
-import type { Detector, LocatedAgent } from "./detector.ts";
+import type { DetectableAgent, Detector, LocatedAgent } from "./detector.ts";
 import { withinTimeLimit, type LookupLimits } from "./time-limit.ts";
 
 export type DetectorRegistry = {
   registerDetector(detector: Detector): void;
+  listAgents(): DetectableAgent[];
   findBinaries(isNeeded: (kind: AgentKind) => boolean, cancelled?: AbortSignal): Promise<LocatedAgent[]>;
 };
 
@@ -16,6 +17,7 @@ export function createDetectorRegistry(timeLimitMs?: number): DetectorRegistry {
       }
       detectors.set(detector.kind, detector);
     },
+    listAgents: () => [...detectors.values()].map(({ kind, label }) => ({ kind, label })),
     findBinaries: (isNeeded, cancelled) =>
       Promise.all(
         [...detectors.values()]

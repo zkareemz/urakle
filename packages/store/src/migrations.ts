@@ -53,6 +53,15 @@ export const migrations: readonly string[] = [
   `
   ALTER TABLE queued_messages ADD COLUMN images TEXT;
   `,
+  `
+  CREATE TABLE custom_profiles (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    binary_path TEXT,
+    config_folder TEXT
+  ) STRICT;
+  `,
 ];
 
 export function schemaVersion(db: DatabaseSync): number {

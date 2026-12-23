@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentModel, ServerMessage } from "@urakle/protocol";
 import { createModelDiscovery, type ModelsAnswer } from "./models.ts";
+import { createProfiles } from "./profiles.ts";
 
 const profileOf = (id: string) => ({ id, agent: "claude", label: id, binaryPath: id });
 const modelsOf = (id: string): AgentModel[] => [{ id, label: id }];
@@ -10,7 +11,7 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 test("every profile is published when it answers, and one that never answers holds back no other", async () => {
   const published: ServerMessage[] = [];
   const calls: string[] = [];
-  const discovery = createModelDiscovery(["silent", "ready"].map(profileOf), (message) => published.push(message), ({ command }) => {
+  const discovery = createModelDiscovery(createProfiles(["silent", "ready"].map(profileOf)), (message) => published.push(message), ({ command }) => {
     calls.push(command);
     return command === "silent" ? new Promise<ModelsAnswer>(() => {}) : Promise.resolve({ models: modelsOf(command) });
   });
@@ -29,7 +30,7 @@ test("a failed check is repeated only after a while, and one that succeeded neve
   t.mock.timers.enable({ apis: ["Date"], now: 100_000 });
   const published: ServerMessage[] = [];
   const calls: string[] = [];
-  const discovery = createModelDiscovery(["ready", "failed", "broken"].map(profileOf), (message) => published.push(message), async ({ command }) => {
+  const discovery = createModelDiscovery(createProfiles(["ready", "failed", "broken"].map(profileOf)), (message) => published.push(message), async ({ command }) => {
     calls.push(command);
     if (calls.length > 3) return { models: modelsOf(command) };
     if (command === "broken") throw new Error("broken");
@@ -54,7 +55,7 @@ test("a failed check is repeated only after a while, and one that succeeded neve
 test("a check that was cut off is neither published nor counted as failed", async () => {
   const published: ServerMessage[] = [];
   let calls = 0;
-  const discovery = createModelDiscovery([profileOf("a")], (message) => published.push(message), async () => {
+  const discovery = createModelDiscovery(createProfiles([profileOf("a")]), (message) => published.push(message), async () => {
     calls++;
     return {};
   });
@@ -63,4 +64,21 @@ test("a check that was cut off is neither published nor counted as failed", asyn
   assert.deepEqual([published, discovery.get("a")], [[], undefined]);
   discovery.load();
   assert.equal(calls, 2);
+});
+
+test("forgetting a profile drops the check that is running and allows a new one at once", async () => {
+  const published: ServerMessage[] = [];
+  const answers: ((answer: ModelsAnswer) => void)[] = [];
+  const discovery = createModelDiscovery(createProfiles([profileOf("a")]), (message) => published.push(message), () =>
+    new Promise<ModelsAnswer>((resolve) => { answers.push(resolve); }));
+  discovery.load();
+  discovery.forget("a");
+  discovery.load();
+  assert.equal(answers.length, 2);
+  answers[0]?.({ models: modelsOf("old") });
+  await settled();
+  assert.deepEqual([published, discovery.get("a")], [[], { checkingModels: true }]);
+  answers[1]?.({ models: modelsOf("new") });
+  await settled();
+  assert.deepEqual(published, [{ type: "models", profileId: "a", models: modelsOf("new") }]);
 });

@@ -9,6 +9,7 @@ import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService } from "./chat-service.ts";
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
+import { createProfiles } from "./profiles.ts";
 import { runProfileQuery } from "./profile-query.ts";
 import { createSkillDiscovery, type SkillDiscovery } from "./skills.ts";
 
@@ -59,8 +60,8 @@ function serviceWith(skills: SkillDiscovery | undefined, protectedFolders: strin
   const broadcasts: ServerMessage[] = [];
   const broadcast = (message: ServerMessage) => void broadcasts.push(message);
   const service = createChatService({
-    store, skills, protectedFolders, broadcast, profiles: [profile],
-    limits: createLimitsMonitor([], broadcast, async () => undefined),
+    store, skills, protectedFolders, broadcast, profiles: createProfiles([profile]),
+    limits: createLimitsMonitor(createProfiles([]), broadcast, async () => undefined),
     images: createImages(join(folder, "images")),
   });
   const replies: ServerMessage[] = [];

@@ -43,7 +43,7 @@ beforeEach(async () => {
   chatId = store.createChat({ profileId: "fake", workingFolder: join(folder, "work") }).id;
   socket = new WebSocket(`${server.url.replace("http", "ws")}${webSocketPath}`);
   await new Promise((resolve) => socket.addEventListener("open", resolve, { once: true }));
-  send({ type: "hello", version: 3 });
+  send({ type: "hello", version: 4 });
 });
 
 afterEach(async () => {

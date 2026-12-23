@@ -10,6 +10,7 @@ import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService, type ChatMessage, type ChatService } from "./chat-service.ts";
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
+import { createProfiles } from "./profiles.ts";
 
 const onWindows = process.platform === "win32";
 const maxBytesWithResults = 120_000;
@@ -60,14 +61,14 @@ function startService(): void {
   const profile = (id: string, agent = "claude") => ({ id, label: id, agent, binaryPath: join(folder, "agent") });
   service = createChatService({
     store,
-    profiles: [
+    profiles: createProfiles([
       profile("agent"),
       profile("other"),
       { ...profile("no-commands", "codex"), env: { CODEX_HOME: join(folder, "second-account") } },
-    ],
+    ]),
     models: new Map([["agent", { models: [{ id: "big", label: "Big", effortLevels: ["high"] }] }]]),
     limits: {
-      ...createLimitsMonitor([], broadcast, async () => undefined),
+      ...createLimitsMonitor(createProfiles([]), broadcast, async () => undefined),
       refresh: async ({ id }) => void steps.push(`limits of ${id} checked`),
     },
     images: createImages(join(folder, "images")),

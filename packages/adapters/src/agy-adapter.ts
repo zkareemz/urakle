@@ -1,5 +1,6 @@
 import type { AgentAdapter, TurnImage, TurnRequest } from "./adapter.ts";
 import { agyLimitsQuery } from "./agy-limits.ts";
+import { agyLoginQuery } from "./agy-login.ts";
 import { agyModelsQuery } from "./agy-models.ts";
 import { agySkillsQuery } from "./agy-skills.ts";
 import { createAgyParser } from "./agy-parser.ts";
@@ -16,6 +17,7 @@ const cutMark = "…";
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
   maxPromptBytes: 180_000,
+  createLoginQuery: agyLoginQuery,
   createLimitsQuery: agyLimitsQuery,
   createModelsQuery: agyModelsQuery,
   createSkillsQuery: agySkillsQuery,

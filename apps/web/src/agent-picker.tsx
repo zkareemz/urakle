@@ -8,6 +8,14 @@ import { highUsage, shortTermPercent, usageSentences } from "./usage.ts";
 
 export type AgentChoice = ModelSelection & { profileId: string };
 
+export function defaultChoice(profiles: ProfileSummary[]): AgentChoice {
+  return { profileId: usableProfiles(profiles)[0]?.id ?? "" };
+}
+
+export function usableProfiles(profiles: ProfileSummary[]): ProfileSummary[] {
+  return profiles.filter(({ signedOut }) => !signedOut);
+}
+
 type PickerProps = {
   profiles: ProfileSummary[];
   choice: AgentChoice;
@@ -59,6 +67,9 @@ export function AgentPicker({ profiles, choice, disabled = false, onChange }: Pi
           <div role="status" className="mt-auto space-y-0.5 pt-2 text-[13px] leading-5 text-faint wrap-anywhere">
             {profile?.checkingModels && <p>Checking which models this agent offers…</p>}
             {profile?.modelsProblem !== undefined && <p>Could not check this agent’s models: {profile.modelsProblem}</p>}
+            {profiles.filter(({ signedOut }) => signedOut).map(({ id, label }) => (
+              <p key={id}>{label} is not signed in. Sign in with its CLI, using the profile’s config folder if it has one, then reload this page.</p>
+            ))}
             {usageSentences(profile?.limits, now).map((sentence) => <p key={sentence}>{sentence}</p>)}
           </div>
         </div>
@@ -78,13 +89,14 @@ type ProfileRailProps = {
 function ProfileRail({ profiles, chosen, now, disabled, onChange }: ProfileRailProps) {
   const rail = useRef<HTMLDivElement>(null);
   const focusChosen = useFocusOnChange(rail, chosen);
-  const index = profiles.findIndex(({ id }) => id === chosen);
+  const usable = usableProfiles(profiles);
+  const index = usable.findIndex(({ id }) => id === chosen);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const direction = directions[event.key];
     if (!direction) return;
     event.preventDefault();
-    const next = profiles[index + (direction === "up" || direction === "left" ? -1 : 1)];
+    const next = usable[index + (direction === "up" || direction === "left" ? -1 : 1)];
     if (!next || disabled) return;
     focusChosen();
     onChange({ profileId: next.id });
@@ -92,25 +104,26 @@ function ProfileRail({ profiles, chosen, now, disabled, onChange }: ProfileRailP
 
   return (
     <div ref={rail} role="radiogroup" aria-label="Agent" aria-disabled={disabled} onKeyDown={onKeyDown} className="flex flex-col gap-2">
-      {profiles.map((profile, position) => {
+      {profiles.map((profile) => {
         const isChosen = profile.id === chosen;
         const used = shortTermPercent(profile.limits, now);
         const badge = profileBadge(profile, profiles);
         const usage = used === undefined ? "" : `, ${used}% of its short-term limit used`;
+        const note = profile.signedOut ? ", not signed in" : usage;
         return (
           <button
             key={profile.id}
             type="button"
             role="radio"
             aria-checked={isChosen}
-            aria-label={`${profile.label}${usage}`}
-            title={`${profile.label}${usage}`}
-            tabIndex={isChosen || (index === -1 && position === 0) ? 0 : -1}
-            disabled={disabled}
+            aria-label={`${profile.label}${note}`}
+            title={`${profile.label}${note}`}
+            tabIndex={isChosen || (index === -1 && profile === usable[0]) ? 0 : -1}
+            disabled={disabled || profile.signedOut}
             onClick={() => !isChosen && onChange({ profileId: profile.id })}
-            className={`relative grid size-12 shrink-0 place-items-center rounded-full transition-colors ${isChosen ? "bg-lift" : "hover:bg-lift/50"}`}
+            className={`relative grid size-12 shrink-0 place-items-center rounded-full transition-colors ${isChosen ? "bg-lift" : "enabled:hover:bg-lift/50"} ${profile.signedOut ? "opacity-40 grayscale" : ""}`}
           >
-            <UsageRing used={used} chosen={isChosen} />
+            <UsageRing used={profile.signedOut ? undefined : used} chosen={isChosen} />
             <AgentLogo agent={profile.agent} size={22} />
             {badge && (
               <span className="absolute -right-1 -bottom-0.5 rounded-md bg-ink px-1 text-[11px] leading-4 font-semibold text-surface">{badge}</span>

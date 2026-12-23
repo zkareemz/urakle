@@ -1,5 +1,6 @@
 import type { AgentAdapter, TurnImage } from "./adapter.ts";
 import { codexLimitsQuery } from "./codex-limits.ts";
+import { codexLoginQuery } from "./codex-login.ts";
 import { codexModelsQuery } from "./codex-models.ts";
 import { codexSkillsQuery } from "./codex-skills.ts";
 import { createCodexParser } from "./codex-parser.ts";
@@ -16,6 +17,8 @@ const promptFromStdin = "-";
 export const codexAdapter: AgentAdapter = {
   kind: "codex",
   maxPromptBytes: 900_000,
+  configFolderVariable: "CODEX_HOME",
+  createLoginQuery: codexLoginQuery,
   createLimitsQuery: codexLimitsQuery,
   createModelsQuery: codexModelsQuery,
   createSkillsQuery: codexSkillsQuery,

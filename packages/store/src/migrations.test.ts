@@ -45,5 +45,5 @@ test("a failing migration leaves the schema at the last good version", () => {
 
 test("the default migrations create the tables", () => {
   migrate(db);
-  assert.deepEqual(tableNames(), ["chats", "events", "named_agents", "queued_messages"]);
+  assert.deepEqual(tableNames(), ["chats", "custom_profiles", "events", "named_agents", "queued_messages"]);
 });

@@ -1,4 +1,15 @@
-import type { AgentSkill, Chat, ChatEvent, FolderEntry, NamedAgent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type {
+  AgentSkill,
+  Chat,
+  ChatEvent,
+  FolderEntry,
+  ListedCustomProfile,
+  NamedAgent,
+  ProfileSummary,
+  ServerMessage,
+  StoredEvent,
+  SupportedAgent,
+} from "@urakle/protocol";
 import type { OutgoingMessage } from "./outgoing-message.ts";
 import { folderName } from "./recent-folders.ts";
 
@@ -17,7 +28,7 @@ export type ChatFolder = { entries: FolderEntry[]; truncated?: true; unavailable
 
 export type ChatFolders = Record<string, ChatFolder>;
 
-export type AgentRequest = { requestId: string; status: "saving" | "saved" | "failed" };
+export type SettingsRequest = { requestId: string; status: "saving" | "saved" | "failed" };
 
 export type AppState = {
   connection: ConnectionStatus;
@@ -31,7 +42,9 @@ export type AppState = {
   defaultWorkingFolder: string | undefined;
   chats: Chat[];
   agents: NamedAgent[];
-  agentRequest: AgentRequest | undefined;
+  customProfiles: ListedCustomProfile[];
+  supportedAgents: SupportedAgent[];
+  settingsRequest: SettingsRequest | undefined;
   selectedChatId: string | undefined;
   openSubChatId: string | undefined;
   firstMessage: Submission | undefined;
@@ -52,7 +65,7 @@ export type Action =
   | { type: "incompatible" }
   | { type: "select-chat"; chatId: string | undefined }
   | { type: "open-sub-chat"; chatId: string | undefined }
-  | { type: "agent-sent"; requestId: string }
+  | { type: "settings-sent"; requestId: string }
   | ({ type: "create-chat-sent"; requestId: string } & OutgoingMessage)
   | { type: "discard-first-message" }
   | ({ type: "prompt-sent"; chatId: string; requestId: string } & OutgoingMessage)
@@ -71,7 +84,9 @@ export function initialState(selectedChatId?: string, submissions: Record<string
     defaultWorkingFolder: undefined,
     chats: [],
     agents: [],
-    agentRequest: undefined,
+    customProfiles: [],
+    supportedAgents: [],
+    settingsRequest: undefined,
     selectedChatId,
     openSubChatId: undefined,
     firstMessage: undefined,
@@ -95,7 +110,7 @@ export function reduce(state: AppState, action: Action): AppState {
         ...state,
         connection: action.status,
         ready: action.status === "open" && state.ready,
-        agentRequest: action.status === "open" ? state.agentRequest : undefined,
+        settingsRequest: action.status === "open" ? state.settingsRequest : undefined,
         firstMessage: action.status === "open" ? state.firstMessage : notSent(state.firstMessage),
         submissions: action.status === "open" ? state.submissions : unconfirmed(state.submissions),
         notice: losesFirstMessage ? { message: lostPromptMessage } : state.notice,
@@ -109,8 +124,8 @@ export function reduce(state: AppState, action: Action): AppState {
       return { ...state, selectedChatId: action.chatId, openSubChatId: undefined };
     case "open-sub-chat":
       return { ...state, openSubChatId: action.chatId };
-    case "agent-sent":
-      return { ...state, agentRequest: { requestId: action.requestId, status: "saving" }, notice: undefined };
+    case "settings-sent":
+      return { ...state, settingsRequest: { requestId: action.requestId, status: "saving" }, notice: undefined };
     case "create-chat-sent":
       return { ...state, firstMessage: sending(action), notice: undefined };
     case "discard-first-message":
@@ -143,7 +158,9 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         defaultWorkingFolder: message.defaultWorkingFolder,
         chats: message.chats,
         agents: message.agents,
-        agentRequest: undefined,
+        customProfiles: message.customProfiles,
+        supportedAgents: message.supportedAgents,
+        settingsRequest: undefined,
         selectedChatId: linkedChat?.parent?.chatId ?? linkedChat?.id,
         openSubChatId: linkedChat?.parent ? linkedChat.id : openSubChat?.id,
         submissions: Object.fromEntries(Object.entries(submissions).filter(([id]) => chatIds.has(id))),
@@ -162,9 +179,14 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, folderResult: message };
     case "agents":
       return { ...state, agents: message.agents };
+    case "profiles":
+      return { ...state, profiles: message.profiles, customProfiles: message.customProfiles };
+    case "login":
+      return withProfile(state, message.profileId, { signedOut: message.signedOut });
     case "agent-saved":
-      if (message.requestId !== state.agentRequest?.requestId) return state;
-      return { ...state, agentRequest: { ...state.agentRequest, status: "saved" } };
+    case "profile-saved":
+      if (message.requestId !== state.settingsRequest?.requestId) return state;
+      return { ...state, settingsRequest: { ...state.settingsRequest, status: "saved" } };
     case "limits":
       return withProfile(state, message.profileId, { limits: message.limits });
     case "models": {
@@ -219,13 +241,13 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "error": {
       const notice = message.chatId === undefined ? { message: message.message } : { message: message.message, chatId: message.chatId };
       const firstMessage = message.chatId === undefined ? notSent(state.firstMessage) : state.firstMessage;
-      const { agentRequest } = state;
-      const isAgentRefused = agentRequest !== undefined && agentRequest.requestId === message.requestId;
+      const { settingsRequest } = state;
+      const isSettingsRefused = settingsRequest !== undefined && settingsRequest.requestId === message.requestId;
       return {
         ...rejectSubmission(state, message.chatId, message.requestId),
         notice,
         firstMessage,
-        agentRequest: isAgentRefused ? { ...agentRequest, status: "failed" } : agentRequest,
+        settingsRequest: isSettingsRefused ? { ...settingsRequest, status: "failed" } : settingsRequest,
       };
     }
   }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { AgentAdapter, TurnImage, TurnRequest } from "./adapter.ts";
 import { claudeLimitsQuery } from "./claude-limits.ts";
+import { claudeLoginQuery } from "./claude-login.ts";
 import { claudeModelsQuery } from "./claude-models.ts";
 import { claudeSkillsQuery } from "./claude-skills.ts";
 import { createClaudeParser } from "./claude-parser.ts";
@@ -17,6 +18,8 @@ const skipPermissionsArg = "--dangerously-skip-permissions";
 export const claudeAdapter: AgentAdapter = {
   kind: "claude",
   maxPromptBytes: 900_000,
+  configFolderVariable: "CLAUDE_CONFIG_DIR",
+  createLoginQuery: claudeLoginQuery,
   createLimitsQuery: claudeLimitsQuery,
   createModelsQuery: claudeModelsQuery,
   createSkillsQuery: claudeSkillsQuery,

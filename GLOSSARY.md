@@ -24,6 +24,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Chat**: A conversation in the sidebar, titled with the first line of its first message. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
+**Custom profile**: A profile the user added in Settings: a name, an agent and optionally a program path and a config folder. Saved in the database and used without a restart. Its id comes from the agent and the name, and stays the same when the name changes.
+
 **Database copy**: The file `urakle.sqlite.backup`, saved next to the database before an upgrade changes its schema. Only the latest one is kept. urakle never reads it; the user can put it back by hand.
 
 **Detector**: Code that checks whether one agent CLI is installed, by looking for its binary on `PATH`. It never runs the agent. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
@@ -42,6 +44,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Limits query** — An adapter's command and response parser for reading account limits without a prompt or model turn. It uses the profile's binary and environment. The runner pipes control messages to the CLI only when the query needs them.
 
+**Login query** — An adapter's command and response parser for asking a CLI whether it is signed in, without a prompt or model turn. It answers `signed-in`, `signed-out` or nothing when the CLI gives no clear answer. Only `signed-out` disables a profile.
+
 **Main agent**: The agent of a main chat, seen from the named agents it gives tasks to.
 
 **Main chat**: A chat you write in, as opposed to the sub-chats under it.
@@ -56,9 +60,9 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Process tree**: The agent process plus everything it started. On macOS and Linux, Stop looks up the agent's descendants and kills every process group they are in; it misses only a process that moved to a group of its own and whose starter has already exited, because nothing links it to the agent any more. If the process list cannot be read (e.g. `ps` fails or times out), Stop tries again for up to half of its time limit before the first signal; if it still cannot, it stops only the groups it already knows, and the chat and the terminal say that processes in other groups may still be running. The chat still takes new messages then. A group whose agent had already exited when the watchdog learned of it is signaled only after a process list shows it. On Windows, Stop terminates the agent's tree with `taskkill /T /F`. If something is still running after the time limit, the chat shows an error with the process ids and takes no new message until those processes are gone; each attempt to send tries to stop them again. Anything still running after the agent exits by itself is left alone until the server shuts down.
 
-**Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from `config.json`. One from `config.json` replaces a default one with the same id.
+**Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from Settings (custom profiles) or `config.json`. One from `config.json` replaces a default one with the same id.
 
-**Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits and its **model listing**: the models its CLI reported, that they are still being checked, or why the check failed. A listing that changes later is sent as a `models` message. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
+**Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits, whether it is signed out, and its **model listing**: the models its CLI reported, that they are still being checked, or why the check failed. A listing that changes later is sent as a `models` message. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys. Settings gets the program path and config folder of custom profiles separately.
 
 **Protocol**: The shared types and WebSocket messages between server and web app, and the only checks of whether a message or a stored event is valid. Lives in `@urakle/protocol`.
 
