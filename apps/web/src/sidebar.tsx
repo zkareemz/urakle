@@ -3,7 +3,7 @@ import { ChevronRight, Folder, LoaderCircle, PanelLeftClose, Plus, Search, Setti
 import { Button, Input, SearchField } from "react-aria-components";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { chatName, profileLabel, subChatsOf, type AppState } from "./chat-state.ts";
+import { chatName, isConnected, profileLabel, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
 import { selectionLabel } from "./model-selection.ts";
 import { ActionButton, Mark } from "./ui.tsx";
 
@@ -32,7 +32,7 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
       value.toLowerCase().includes(query),
     ),
   );
-  const connected = state.ready && state.connection === "open";
+  const connected = isConnected(state);
 
   return (
     <aside className="flex min-h-0 w-full flex-col border-r border-line bg-panel">
@@ -70,7 +70,7 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
         {chats.map((chat) => {
           const selected = !creating && !settingsOpen && chat.id === state.selectedChatId;
           const name = chatName(chat);
-          const profile = state.profiles.find(({ id }) => id === chat.profileId);
+          const profile = profileOf(state, chat);
           const selection = selectionLabel(chat, profile?.models);
           const label = profile?.label ?? chat.profileId;
           const subChats = subChatsOf(state, chat.id);

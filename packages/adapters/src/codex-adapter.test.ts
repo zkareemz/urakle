@@ -9,10 +9,6 @@ const skipChecksArgs = ["--skip-git-repo-check", "--dangerously-bypass-approvals
 const firstTurnArgs = ["--json", ...skipChecksArgs];
 const followUpArgs = ["--json", "resume", ...skipChecksArgs, sessionId];
 
-test("declares resume and skip-permissions, but no live tokens", () => {
-  assert.deepEqual(codexAdapter.capabilities, { resume: true, liveTokens: false, skipPermissions: true });
-});
-
 test("only the line about stdin never explains a failure", () => {
   const stderr = [
     "Reading additional input from stdin. Close stdin to start the turn.",

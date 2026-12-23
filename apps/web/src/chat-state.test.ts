@@ -4,8 +4,10 @@ import type { Chat, ChatEvent, ChatEventBody, ServerMessage } from "@urakle/prot
 import {
   chatName,
   initialState,
+  isConnected,
   openSubChat,
   profileLabel,
+  profileOf,
   reduce,
   selectedChat,
   subChatsOf,
@@ -554,6 +556,20 @@ test("a reconnect keeps the open sub-chat, and a link to a sub-chat opens it ove
   const again = apply(linked, { type: "init", version: 3, agents: [], profiles, chats });
   assert.deepEqual([again.selectedChatId, again.openSubChatId], ["a", "sub"]);
   assert.equal(apply(linked, { type: "init", version: 3, agents: [], profiles, chats: [chat("a")] }).openSubChatId, undefined);
+});
+
+test("the page is connected once the connection is open and the server has sent its state", () => {
+  const opened = reduce(initialState(), { type: "connection", status: "open" });
+  assert.equal(isConnected(opened), false);
+  const ready = apply(opened, { type: "init", version: 3, agents: [], profiles, chats: [] });
+  assert.equal(isConnected(ready), true);
+  assert.equal(isConnected(reduce(ready, { type: "connection", status: "closed" })), false);
+});
+
+test("a chat has the profile with its id, or none when that profile is gone", () => {
+  const state = connected("a");
+  assert.equal(profileOf(state, chat("a"))?.label, "First agent");
+  assert.equal(profileOf(state, { ...chat("a"), profileId: "gone" }), undefined);
 });
 
 test("saving an agent is confirmed or refused by its own answer only", () => {

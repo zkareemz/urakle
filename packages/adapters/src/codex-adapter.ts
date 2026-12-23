@@ -15,7 +15,6 @@ const readFromStdinPrompt = "-";
 
 export const codexAdapter: AgentAdapter = {
   kind: "codex",
-  capabilities: { resume: true, liveTokens: false, skipPermissions: true },
   irrelevantStderrLines: [/^Reading additional input from stdin\b/],
   createLimitsQuery: codexLimitsQuery,
   createModelsQuery: codexModelsQuery,

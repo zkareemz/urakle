@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatEventBody, StoredEventBody } from "@urakle/protocol";
+import type { ChatEventBody, StoredEventBody } from "./types.ts";
 import { parseServerMessage } from "./server-message.ts";
 
 const chat = { id: "a", title: "", profileId: "first", workingFolder: "/work", status: "idle" };
@@ -43,6 +43,14 @@ test("a complete init is accepted, also with limits, a session and fields this p
   assert.deepEqual(parse(full), full);
 });
 
+test("limits are validated", () => {
+  const message = { type: "limits", profileId: "first", limits: { weekly: { usedPercent: 1 }, refreshFailed: false } };
+  assert.deepEqual(parse(message), message);
+  for (const broken of [{ refreshFailed: "yes" }, { reportedAt: "now" }, { weekly: {} }, { hourly: { usedPercent: 1 } }, { groups: [{}] }]) {
+    assert.equal(parse({ ...message, limits: broken }), "incompatible", JSON.stringify(broken));
+  }
+});
+
 test("init accepts model metadata with optional effort levels and rejects malformed entries", () => {
   const model = { id: "sample", label: "Sample" };
   const models = [model, { ...model, id: "other", effortLevels: ["low"], defaultEffort: "low", isDefault: true }];
@@ -75,7 +83,7 @@ test("folder choices and server startup information are validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["chats", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
+  for (const type of ["agents", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");

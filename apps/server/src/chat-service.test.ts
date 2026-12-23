@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
-import type { Chat, ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
+import { protocolVersion, type Chat, type ServerMessage, type StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type PageLimits, type Store } from "@urakle/store";
-import { createChatService, type ChatService, type Client } from "./chat-service.ts";
-import { protocolVersion } from "./client-message.ts";
+import { createChatService, type ChatMessage, type ChatService, type Client } from "./chat-service.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
@@ -123,7 +122,6 @@ function fakeRun(): FakeRun {
     endInput() {},
     onLine: (handler) => void (onLine = handler),
     onSkippedLine() {},
-    onStderr() {},
     onExit: (handler) => void (onExit = handler),
     async stop() {
       fake.stops++;
@@ -192,7 +190,7 @@ function sendQueued(requestId: string): ServerMessage[] {
   return handle({ type: "send-queued", chatId, requestId });
 }
 
-function handle(message: ClientMessage): ServerMessage[] {
+function handle(message: ChatMessage): ServerMessage[] {
   const replies: ServerMessage[] = [];
   service.handle(message, collectingClient(replies));
   return replies;

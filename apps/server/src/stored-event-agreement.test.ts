@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import type { StoredEvent } from "@urakle/protocol";
-import { isStoredEventBody, openSqliteStore, type Store } from "@urakle/store";
-import { parseServerMessage } from "../../web/src/server-message.ts";
+import { isStoredEventBody, parseServerMessage, type StoredEvent } from "@urakle/protocol";
+import { openSqliteStore, type Store } from "@urakle/store";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
   return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;

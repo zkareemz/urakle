@@ -4,9 +4,9 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { ServerMessage } from "@urakle/protocol";
+import { webSocketPath, type ServerMessage } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
-import { startServer, webSocketPath, type RunningServer } from "./index.ts";
+import { startServer, type RunningServer } from "./index.ts";
 import { startWebDevServer, type WebDevServer } from "./web-dev-server.ts";
 
 let folder: string;

@@ -14,10 +14,6 @@ const fixedArgs = [
   "--dangerously-skip-permissions",
 ];
 
-test("declares resume, live tokens and skip-permissions", () => {
-  assert.deepEqual(claudeAdapter.capabilities, { resume: true, liveTokens: true, skipPermissions: true });
-});
-
 test("a first turn runs the profile's binary with the prompt last", () => {
   assert.deepEqual(claudeAdapter.buildCommand({ profile, prompt: "hello there" }), {
     command: "/bin/claude",

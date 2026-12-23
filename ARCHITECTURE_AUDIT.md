@@ -253,18 +253,26 @@ Start once T4 and T5 have been stable and the beta's first fixes are out.
 
 | Step | Findings | Modules | Effort |
 | --- | --- | --- | --- |
-| 3.1 Copy the database before schema changes; explain how to recover | AUDIT-015 (D12) | `packages/store`, `run.ts` | S |
-| 3.2 Remove the remaining unused code | D5 | `packages/detect`, protocol, others | S |
-| 3.3 Keep message checks and shared constants in one place | D6 | `packages/protocol`, server, web, store | M |
-| 3.4 Split running turns and prompt building out of `chat-service.ts` | D7 | `apps/server` | M |
-| 3.5 Move the `/command` rule into the adapters; share the helper's texts | D10 | `packages/adapters`, `apps/server` | S |
-| 3.6 Split the message box and add selectors | D8 | `apps/web` | M |
+| `[x]` 3.1 Copy the database before schema changes; explain how to recover | AUDIT-015 (D12) | `packages/store`, `run.ts` | S |
+| `[x]` 3.2 Remove the remaining unused code | D5 | `packages/detect`, protocol, others | S |
+| `[x]` 3.3 Keep message checks and shared constants in one place | D6 | `packages/protocol`, server, web, store | M |
+| `[x]` 3.4 Split running turns and prompt building out of `chat-service.ts` | D7 | `apps/server` | M |
+| `[x]` 3.5 Move the `/command` rule into the adapters; share the helper's texts | D10 | `packages/adapters`, `apps/server` | S |
+| `[x]` 3.6 Split the message box and add selectors | D8 | `apps/web` | M |
 | 3.7 Send prompts over stdin | AUDIT-008 (second part) | `packages/adapters`, `turn.ts` | M |
 
 - **Order:** 3.3 before 3.4, so that the split does not carry duplicate checks along. 3.4 before approving actions in the browser, which needs both. 3.1 must ship no later than the first new migration.
-- **3.7** depends on each CLI accepting prompts over stdin, which has not been tested.
+- **3.7** depends on each CLI accepting prompts over stdin. See the status below.
 - **Acceptance:** no change in behaviour in 3.2 to 3.6, and T4 and T5 pass without edits. For 3.1, T10 passes.
 - **Rollback:** revert one step at a time. After any migration, older versions refuse the database, so rolling back then means restoring the copy from 3.1.
+
+**Status, 2026-12-23:** 3.1 to 3.6 are done on the branch `phase-3`, tested on macOS only. 3.7 is open. Notes:
+
+- **Before merging:** CI on Linux and Windows, above all for 3.1 (file locks and renames) and 3.3 (moved files).
+- **3.1** ships no migration. The schema version stays 4.
+- **3.5** changes behaviour in two cases, both named in D10. A Codex message that starts with `/word` now carries task results and the agent note. A task that starts with a path, such as `/tmp/log`, now gets the agent's instructions first.
+- **3.6** made the smallest fix of D8. Still open from D8: `ChatView` and `MessageInput` take many props, and every streamed piece of text re-renders the sidebar.
+- **3.7** contradicts `plan.md`, which says that the prompt is passed as an argument, so `plan.md` has to change first. One short prompt over stdin worked with each CLI on macOS, and today's parsers read the replies: Claude Code 2.1.356 (`-p` without a prompt), Codex 0.179.0 (`-` as the prompt) and agy 1.6.2 (`--input-format stream-json`, one line `{"event":"user","message":{"content":"…"}}`). Not tried: follow-ups, `/commands`, long prompts, Linux and Windows.
 
 ---
 

@@ -6,6 +6,7 @@ import { createClaudeParser } from "./claude-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
 import { shellCommandReader } from "./shell-command.ts";
+import { leadingSlashCommand } from "./slash-command.ts";
 
 const binaryName = "claude";
 const headlessArgs = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
@@ -13,7 +14,6 @@ const skipPermissionsArg = "--dangerously-skip-permissions";
 
 export const claudeAdapter: AgentAdapter = {
   kind: "claude",
-  capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: claudeLimitsQuery,
   createModelsQuery: claudeModelsQuery,
   createSkillsQuery: claudeSkillsQuery,
@@ -28,6 +28,7 @@ export const claudeAdapter: AgentAdapter = {
     };
   },
   createParser: createClaudeParser,
+  leadingCommand: leadingSlashCommand,
   shellCommand: shellCommandReader("Bash", "command"),
   isSessionNotFound: (failureText, sessionId) =>
     failureText.includes(`No conversation found with session ID: ${sessionId}`),

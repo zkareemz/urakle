@@ -42,7 +42,6 @@ afterEach(async () => {
 type Recording = {
   handle: RunHandle;
   lines: string[];
-  stderr: string[];
   exits: RunExit[];
   exited: Promise<RunExit>;
 };
@@ -51,20 +50,18 @@ function record(options: Partial<RunOptions>, watchdog?: Watchdog, createTree?: 
   const defaults = { command: process.execPath, args: [], cwd: folder, stopTimeoutMs: 200 };
   const handle = run({ ...defaults, ...options }, watchdog, createTree);
   const lines: string[] = [];
-  const stderr: string[] = [];
   const exits: RunExit[] = [];
   handle.onLine((line) => {
     assert.equal(exits.length, 0, "a line arrived after the exit");
     lines.push(line);
   });
-  handle.onStderr((text) => stderr.push(text));
   const exited = new Promise<RunExit>((resolve) => {
     handle.onExit((exit) => {
       exits.push(exit);
       resolve(exit);
     });
   });
-  return { handle, lines, stderr, exits, exited };
+  return { handle, lines, exits, exited };
 }
 
 function runScript(script: string, options: Partial<RunOptions> = {}, watchdog?: Watchdog): Recording {
@@ -178,15 +175,14 @@ for (const ending of ["\\nnext\\nlast", ""]) {
   });
 }
 
-test("streams stderr and reports its last bytes with a failing exit code", async () => {
-  const { stderr, exited } = runScript(
+test("reports the last bytes of stderr with a failing exit code", async () => {
+  const { exited } = runScript(
     `process.stderr.write("x".repeat(100_000) + "the end é", () => process.exit(3));`,
     { stderrTailBytes: Buffer.byteLength("the end é") },
   );
   const exit = await exited;
   assert.equal(exit.code, 3);
   assert.equal(exit.stderrTail, "the end é");
-  assert.equal(stderr.join(""), "x".repeat(100_000) + "the end é");
 });
 
 test("reports the signal of a command that was not stopped by the user", skipOnWindows("Windows has no signals"), async () => {

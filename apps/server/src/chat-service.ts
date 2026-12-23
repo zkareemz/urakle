@@ -1,33 +1,27 @@
 import { getAdapter } from "@urakle/adapters";
-import type {
-  AgentLimits,
-  AgentSkill,
-  Chat,
-  ChatEvent,
-  ClientMessage,
-  ModelListing,
-  ModelSelection,
-  Profile,
-  ProfileSummary,
-  PromptOrigin,
-  ServerMessage,
-  TaskEventBody,
+import {
+  protocolVersion,
+  type AgentLimits,
+  type AgentSkill,
+  type Chat,
+  type ClientMessage,
+  type ModelListing,
+  type ModelSelection,
+  type Profile,
+  type ProfileSummary,
+  type ServerMessage,
 } from "@urakle/protocol";
 import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
-import { agentNote, leadingCommand, mentionsAgent, type AgentHelper } from "./agent-note.ts";
-import { protocolVersion } from "./client-message.ts";
+import type { AgentHelper } from "./agent-note.ts";
 import { listFolder } from "./folder-listing.ts";
 import type { LimitsMonitor } from "./limits.ts";
-import { promptSizeProblem } from "./prompt-size.ts";
+import { createMainPrompts, requireSendable, type MainPrompt } from "./main-prompt.ts";
 import { RequestError } from "./request-error.ts";
+import { createRunningTurns, emptyMessage } from "./running-turns.ts";
 import type { SkillDiscovery } from "./skills.ts";
-import { runsOnlyTaskCommands } from "./task-command.ts";
-import { sizeOf } from "./task-result.ts";
-import { createTasks, titleOf, type Results, type Tasks } from "./tasks.ts";
-import { textHash } from "./text-hash.ts";
-import { startTurn, type Turn, type TurnEndBody } from "./turn.ts";
-import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folder.ts";
+import { createTasks, type Tasks } from "./tasks.ts";
+import { newWorkingFolderProblem } from "./working-folder.ts";
 
 export type ChatServiceOptions = {
   store: Store;
@@ -51,41 +45,20 @@ export type Client = {
   drained(): Promise<boolean>;
 };
 
+export type ChatMessage = Exclude<ClientMessage, { type: "pick-folder" }>;
+
 export type ChatService = {
-  handle(message: ClientMessage, client: Client): void;
+  handle(message: ChatMessage, client: Client): void;
   tasks: Tasks;
   refuseNewTurns(): void;
 };
 
 const defaultHistoryPage: PageLimits = { maxEvents: 1000, maxBytes: 1024 * 1024 };
 
-const survivorMessage =
-  "Your message was not sent: the agent from the last turn could not be stopped and is still running. " +
-  "urakle is trying to stop it again. Wait a few seconds, then send your message again.";
-
-const maxPromptBytes = process.platform === "win32" ? 24_000 : 120_000;
-
 type SendMessage = Extract<ClientMessage, { type: "send" }>;
 type QueuedMessageRequest = Extract<ClientMessage, { type: "send-queued" | "remove-queued" }>;
 
-type NewTurn = {
-  prompt: string;
-  sentPrompt?: string;
-  requestId?: string;
-  origin?: PromptOrigin;
-  onEvent?(event: ChatEvent): void;
-  onEnd?(end: TurnEndBody): void;
-};
-
-type MainPrompt = Pick<NewTurn, "requestId" | "origin"> & {
-  prompt: string;
-  note?: string;
-  remembersNote?: boolean;
-  attachment?: string;
-  results?: Results;
-};
-
-const editsAgents = (message: ClientMessage) => message.type === "save-agent" || message.type === "delete-agent";
+const editsAgents = (message: ChatMessage) => message.type === "save-agent" || message.type === "delete-agent";
 
 export function createChatService({
   store,
@@ -102,32 +75,29 @@ export function createChatService({
   taskWaitLimitMs,
 }: ChatServiceOptions): ChatService {
   const serverStartedAt = Date.now();
-  const turns = new Map<string, Turn>();
-  const survivors = new Map<string, Turn>();
   const historyLoads = new WeakMap<Client, Map<string, symbol>>();
-  const stoppingChats = new Set<string>();
-  let isRefusingTurns = false;
+  const turns = createRunningTurns({ store, limits, protectedFolders, helper, runCommand, requireProfile, broadcast });
   const tasks = createTasks({
     store,
     command: (chatId) => helper?.command(chatId) ?? "",
-    isRunning: (chatId) => turns.has(chatId),
-    isStopping: (chatId) => stoppingChats.has(chatId),
+    isRunning: turns.has,
+    isStopping: turns.isStopping,
+    leadingCommand,
     startSubTurn(subChat, turn) {
       requireSendable(subChat.id, turn.sentPrompt);
-      beginTurn(subChat, { ...turn, origin: "main-agent" });
+      turns.begin(subChat, { ...turn, origin: "main-agent" });
     },
-    stopTurn: (chatId) => void turns.get(chatId)?.stop(),
-    record: recordTaskEvent,
+    stopTurn: turns.stop,
+    record: turns.record,
     continueMainChat,
     reportProblem,
     waitLimitMs: taskWaitLimitMs,
   });
+  const prompts = createMainPrompts({ store, profiles, skills, helper, tasks, leadingCommand, reportProblem });
 
   return {
     tasks,
-    refuseNewTurns() {
-      isRefusingTurns = true;
-    },
+    refuseNewTurns: turns.refuseNew,
     handle(message, client) {
       try {
         respond(message, client);
@@ -141,13 +111,11 @@ export function createChatService({
     },
   };
 
-  function respond(message: ClientMessage, client: Client) {
+  function respond(message: ChatMessage, client: Client) {
     const { reply } = client;
     switch (message.type) {
       case "hello":
         return reply(initMessage());
-      case "list-chats":
-        return reply({ type: "chats", chats: store.listChats() });
       case "create-chat": {
         const chat = createChat(message);
         broadcast({ type: "chat", chat });
@@ -182,6 +150,8 @@ export function createChatService({
       case "delete-agent":
         store.deleteAgent(message.agentId);
         return broadcast({ type: "agents", agents: store.listAgents() });
+      default:
+        message satisfies never;
     }
   }
 
@@ -224,7 +194,7 @@ export function createChatService({
     if (parent !== undefined) throw new RequestError("Delete the main chat to delete this one.", parent.chatId);
     const subChatIds = store.listChats().filter((chat) => chat.parent?.chatId === chatId).map(({ id }) => id);
     const chatIds = [...subChatIds, chatId];
-    if (chatIds.some((id) => turns.has(id) || survivingTurn(id))) {
+    if (chatIds.some((id) => turns.runningOrSurviving(id) !== undefined)) {
       throw new RequestError("Stop the running chat before deleting it.", chatId);
     }
     store.deleteChat(chatId);
@@ -279,9 +249,9 @@ export function createChatService({
     if (store.hasPrompt(chatId, requestId)) return sendHistory(chatId, client);
     if (chat.parent !== undefined) throw new RequestError("Only the main agent can write in this chat.", chatId);
     if (chat.queue?.some((message) => message.requestId === requestId)) return client.reply({ type: "chat", chat });
-    if (!turns.has(chatId)) return sendPrompt(chat, prompt, requestId);
+    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, prompt, requestId));
     if (prompt.trim() === "") throw emptyMessage(chatId);
-    requireSendable(chatId, joined([prompt, noteForMessage(chat, prompt)]));
+    prompts.requireSendable(chat, prompt);
     broadcast({ type: "chat", chat: store.queueMessage(chatId, { requestId, prompt }) });
   }
 
@@ -289,7 +259,7 @@ export function createChatService({
     const chat = requireChat(chatId);
     const message = chat.queue?.find((queued) => queued.requestId === requestId);
     if (message === undefined) throw notQueued(chatId);
-    if (!turns.has(chatId)) return sendPrompt(chat, message.prompt, requestId);
+    if (!turns.has(chatId)) return beginMainTurn(chat, prompts.forMessage(chat, message.prompt, requestId));
     announce(store.releaseQueued(chatId, requestId));
   }
 
@@ -305,8 +275,8 @@ export function createChatService({
       const chat = store.getChat(chatId);
       const next = chat?.queue?.find(({ held }) => !held);
       if (chat === undefined || next === undefined) return false;
-      if (isRefusingTurns) holdQueue(chatId);
-      else sendPrompt(chat, next.prompt, next.requestId);
+      if (turns.isRefusingNew()) holdQueue(chatId);
+      else beginMainTurn(chat, prompts.forMessage(chat, next.prompt, next.requestId));
     } catch (error) {
       holdQueue(chatId);
       reportProblem(chatId, error);
@@ -326,41 +296,20 @@ export function createChatService({
     if (chat !== undefined) broadcast({ type: "chat", chat });
   }
 
-  function sendPrompt(chat: Chat, prompt: string, requestId: string) {
-    const kind = promptKind(chat, prompt);
-    const note = noteForMessage(chat, prompt);
-    requireSendable(chat.id, joined([prompt, note]));
-    const room = maxPromptBytes - sizeOf(attachedResults("")) - sizeOf(prompt + (note ?? ""));
-    const results = kind === "text" ? tasks.uncollected(chat.id, "message", room) : undefined;
-    const attachment = results && attachedResults(results.text);
-    beginMainTurn(chat, { prompt, requestId, note, remembersNote: kind === "text", attachment, results });
-  }
-
   function continueMainChat(chatId: string) {
-    if (isRefusingTurns) return;
+    if (turns.isRefusingNew()) return;
     const chat = requireChat(chatId);
-    const note = noteFor(chat, "");
-    const room = maxPromptBytes - sizeOf(continuation("")) - sizeOf(note ?? "");
-    const results = tasks.uncollected(chatId, "automatic-turn", room);
-    if (results === undefined) return;
-    const prompt = continuation(results.text);
-    beginMainTurn(chat, { prompt, origin: "task-results", note, remembersNote: true, results });
+    const prompt = prompts.forResults(chat);
+    if (prompt !== undefined) beginMainTurn(chat, prompt);
   }
 
-  function beginMainTurn(chat: Chat, { prompt, requestId, origin, note, remembersNote, attachment, results }: MainPrompt) {
+  function beginMainTurn(chat: Chat, { markReceived, ...prompt }: MainPrompt) {
     const chatId = chat.id;
-    beginTurn(chat, {
-      prompt,
-      requestId,
-      origin,
-      sentPrompt: joined([prompt, attachment, note]),
+    turns.begin(chat, {
+      ...prompt,
       onEvent: tasks.mainEvent,
-      onEnd({ reason }) {
-        if (reason === "completed") {
-          results?.collect();
-          if (note !== undefined && remembersNote) rememberNote(chatId, note);
-        }
-        const isStopped = stoppingChats.delete(chatId) || reason === "stopped";
+      onEnd({ reason }, isStopped) {
+        if (reason === "completed") markReceived();
         tasks.mainTurnEnded(chatId, isStopped ? "stopped" : reason);
         if (isStopped || reason === "failed") holdQueue(chatId);
         else if (!sendNextQueued(chatId)) tasks.continueIfReady(chatId);
@@ -368,99 +317,15 @@ export function createChatService({
     });
   }
 
-  function noteForMessage(chat: Chat, prompt: string): string | undefined {
-    const needsNote = promptKind(chat, prompt) !== "command" || mentionsAgent(prompt, store.listAgents());
-    return needsNote ? noteFor(chat, prompt) : undefined;
-  }
-
-  function noteFor(chat: Chat, prompt: string): string | undefined {
-    const agents = helper === undefined ? [] : store.listAgents();
-    if (helper === undefined || agents.length === 0) return undefined;
-    const note = agentNote(agents, helper.command(chat.id));
-    const isKnown = chat.sessionId !== undefined && store.getNoteHash(chat.id) === textHash(note);
-    return isKnown && !mentionsAgent(prompt, agents) ? undefined : note;
-  }
-
-  function rememberNote(chatId: string, note: string) {
-    try {
-      store.setNoteHash(chatId, textHash(note));
-    } catch (error) {
-      reportProblem(chatId, error);
-    }
-  }
-
-  function promptKind({ profileId, workingFolder }: Chat, prompt: string): "text" | "command" | "unknown-command" {
-    const command = leadingCommand(prompt);
-    const profile = profiles.find(({ id }) => id === profileId);
-    if (command === undefined || profile === undefined) return "text";
-    const known = skills?.cached(profile, workingFolder);
-    if (known === undefined) return "unknown-command";
-    return known.some(({ invocation }) => invocation.trim() === command) ? "text" : "command";
-  }
-
-  function recordTaskEvent(chatId: string, body: TaskEventBody) {
-    const turn = turns.get(chatId);
-    if (turn !== undefined) return turn.record(body);
-    broadcast({ type: "event", event: store.appendEvent(chatId, body) });
-  }
-
   function reportProblem(chatId: string, error: unknown) {
     broadcast({ type: "error", message: error instanceof Error ? error.message : String(error), chatId });
   }
 
-  function beginTurn(chat: Chat, { prompt, sentPrompt, requestId, origin, onEvent, onEnd }: NewTurn) {
-    const chatId = chat.id;
-    if (isRefusingTurns) throw new RequestError("urakle is stopping.", chatId);
-    if (turns.has(chatId)) {
-      throw new RequestError("This chat is already running. Stop it or wait for it to finish.", chatId);
-    }
-    const survivor = survivingTurn(chatId);
-    if (survivor !== undefined) {
-      void survivor.stop();
-      throw new RequestError(survivorMessage, chatId);
-    }
-    if (prompt.trim() === "") throw emptyMessage(chatId);
-    const profile = requireProfile(chat.profileId, chatId);
-    const adapter = getAdapter(profile.agent);
-    if (adapter === undefined) throw new RequestError(`No adapter for agent "${profile.agent}".`, chatId);
-    const problem = protectedFolderProblem(chat.workingFolder, protectedFolders);
-    if (problem !== undefined) throw new RequestError(problem, chatId);
-
-    const turn = startTurn({
-      store,
-      chat,
-      profile,
-      adapter,
-      prompt,
-      sentPrompt,
-      requestId,
-      origin,
-      title: chat.title === "" && origin === undefined ? titleOf(prompt) : undefined,
-      isTaskCommand:
-        helper && chat.parent === undefined
-          ? (command) => runsOnlyTaskCommands(command, helper.command(chatId))
-          : undefined,
-      publish(message) {
-        broadcast(message);
-        if (message.type === "event") onEvent?.(message.event);
-      },
-      onLimits: (update) => limits.update(profile.id, update),
-      runCommand,
-      onEnd(end) {
-        turns.delete(chatId);
-        if (turn.survivedStop()) survivors.set(chatId, turn);
-        void limits.refresh(profile);
-        onEnd?.(end);
-      },
-    });
-    turns.set(chatId, turn);
-  }
-
   function stop(chatId: string) {
-    const { parent } = requireChat(chatId);
-    const turn = turns.get(chatId) ?? survivingTurn(chatId);
+    requireChat(chatId);
+    const turn = turns.runningOrSurviving(chatId);
     const hasWorkingAgents = tasks.isWorking(chatId);
-    if (parent === undefined && turns.has(chatId)) stoppingChats.add(chatId);
+    turns.markStopping(chatId);
     holdQueue(chatId);
     tasks.stopAll(chatId);
     if (turn === undefined && hasWorkingAgents) return;
@@ -468,11 +333,9 @@ export function createChatService({
     void turn.stop();
   }
 
-  function survivingTurn(chatId: string): Turn | undefined {
-    const turn = survivors.get(chatId);
-    if (turn?.survivedStop()) return turn;
-    survivors.delete(chatId);
-    return undefined;
+  function leadingCommand({ profileId }: Chat, prompt: string): string | undefined {
+    const profile = profiles.find(({ id }) => id === profileId);
+    return profile && getAdapter(profile.agent)?.leadingCommand?.(prompt);
   }
 
   function requireChat(chatId: string): Chat {
@@ -488,32 +351,8 @@ export function createChatService({
   }
 }
 
-function requireSendable(chatId: string, text: string) {
-  const problem = promptSizeProblem(text);
-  if (problem !== undefined) throw new RequestError(problem, chatId);
-}
-
-function joined(parts: (string | undefined)[]): string {
-  return parts.filter((part) => part !== undefined).join("\n\n");
-}
-
-function emptyMessage(chatId: string) {
-  return new RequestError("The message is empty.", chatId);
-}
-
 function notQueued(chatId: string) {
   return new RequestError("This message is no longer waiting: it was sent or removed.", chatId);
-}
-
-function attachedResults(text: string): string {
-  return `<urakle-task-results>\n${text}\n</urakle-task-results>`;
-}
-
-function continuation(results: string): string {
-  return (
-    `The agents you gave tasks to have finished after your last reply. These are their results:\n\n${results}\n\n` +
-    "Continue with what you were asked to do."
-  );
 }
 
 function usableOption(value: string) {
@@ -524,7 +363,7 @@ function sameSkills(found: AgentSkill[], cached: AgentSkill[] | undefined) {
   return cached !== undefined && JSON.stringify(found) === JSON.stringify(cached);
 }
 
-function chatIdOf(message: ClientMessage): string | undefined {
+function chatIdOf(message: ChatMessage): string | undefined {
   return "chatId" in message ? message.chatId : undefined;
 }
 

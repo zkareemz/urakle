@@ -2,12 +2,20 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Chat, ChatEventBody, StoredEvent, StoredEventBody, TaskEndBody } from "@urakle/protocol";
+import {
+  isStoredEventBody,
+  isStoredEventType,
+  type Chat,
+  type ChatEventBody,
+  type StoredEvent,
+  type StoredEventBody,
+  type TaskEndBody,
+} from "@urakle/protocol";
+import { existingCopyOf, replaceCopy } from "./database-copy.ts";
 import { isJsonValue } from "./json-value.ts";
 import { createMessageQueue } from "./message-queue.ts";
-import { migrate } from "./migrations.ts";
+import { migrate, needsUpgrade } from "./migrations.ts";
 import { createNamedAgents } from "./named-agents.ts";
-import { isObject, isStoredEventBody, isStoredEventType } from "./stored-event-body.ts";
 import type { EventPage, NewChat, PageLimits, SavedChange, Store, TurnEndBody } from "./store.ts";
 import { inTransaction } from "./transaction.ts";
 
@@ -48,11 +56,23 @@ const ownershipWaitMs = 200;
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
 const sqliteBusy = 5;
+const sqliteCorrupt = 11;
+const sqliteNotADatabase = 26;
 
 export class DatabaseInUseError extends Error {
   constructor(dbPath: string) {
     super(`The database ${dbPath} is already open elsewhere`);
     this.name = "DatabaseInUseError";
+  }
+}
+
+export class DatabaseDamagedError extends Error {
+  readonly copyPath: string | undefined;
+
+  constructor(dbPath: string, copyPath: string | undefined, cause: unknown) {
+    super(`The database ${dbPath} is damaged`, { cause });
+    this.name = "DatabaseDamagedError";
+    this.copyPath = copyPath;
   }
 }
 
@@ -62,11 +82,12 @@ export function openSqliteStore(dbPath: string): Store {
   const db = new DatabaseSync(dbPath, { timeout: ownershipWaitMs });
   try {
     takeOwnership(db, dbPath);
+    if (needsUpgrade(db)) copyBeforeUpgrade(db, dbPath);
     migrate(db);
     closeInterruptedTurns(db);
   } catch (error) {
     db.close();
-    throw error;
+    throw isDamage(error) ? new DatabaseDamagedError(dbPath, existingCopyOf(dbPath), error) : error;
   }
   return createSqliteStore(db);
 }
@@ -88,6 +109,19 @@ function takeOwnership(db: DatabaseSync, dbPath: string): void {
   }
   db.exec("PRAGMA locking_mode = EXCLUSIVE");
   db.exec("COMMIT");
+}
+
+function copyBeforeUpgrade(db: DatabaseSync, dbPath: string): void {
+  try {
+    replaceCopy(db, dbPath);
+  } catch (error) {
+    if (isDamage(error)) throw error;
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `The database ${dbPath} was not upgraded, because it could not be copied first: ${reason}. Nothing was changed.`,
+      { cause: error },
+    );
+  }
 }
 
 function closeInterruptedTurns(db: DatabaseSync): void {
@@ -121,8 +155,17 @@ function closeInterruptedTurns(db: DatabaseSync): void {
 }
 
 function isBusy(error: unknown): boolean {
+  return sqliteCode(error) === sqliteBusy;
+}
+
+function isDamage(error: unknown): boolean {
+  const code = sqliteCode(error);
+  return code === sqliteCorrupt || code === sqliteNotADatabase;
+}
+
+function sqliteCode(error: unknown): number | undefined {
   const code = (error as { errcode?: unknown } | undefined)?.errcode;
-  return typeof code === "number" && code % 256 === sqliteBusy;
+  return typeof code === "number" ? code % 256 : undefined;
 }
 
 function createSqliteStore(db: DatabaseSync): Store {
@@ -304,8 +347,12 @@ function toChat(row: ChatRow): Chat {
 function readEvent(row: EventRow): StoredEvent[] {
   const body = parseJson(row.body);
   if (isStoredEventBody(body) && body.type === row.type) return [toStoredEvent(row, body)];
-  const isUnshownKind = isObject(body) && body.type === row.type && !isStoredEventType(row.type);
+  const isUnshownKind = isOfType(body, row.type) && !isStoredEventType(row.type);
   return isUnshownKind ? [] : [toStoredEvent(row, unreadableEvent(row.seq))];
+}
+
+function isOfType(body: unknown, type: string): boolean {
+  return typeof body === "object" && body !== null && "type" in body && body.type === type;
 }
 
 function unreadableEvent(seq: number): StoredEventBody {

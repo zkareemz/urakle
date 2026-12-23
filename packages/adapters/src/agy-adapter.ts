@@ -6,6 +6,7 @@ import { createAgyParser } from "./agy-parser.ts";
 import { modelArgs } from "./model-args.ts";
 import { isUsableSessionId } from "./session-id.ts";
 import { shellCommandReader } from "./shell-command.ts";
+import { leadingSlashCommand } from "./slash-command.ts";
 
 const binaryName = "agy";
 const headlessArgs = ["--output-format", "stream-json"];
@@ -15,7 +16,6 @@ const cutMark = "…";
 
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
-  capabilities: { resume: true, liveTokens: true, skipPermissions: true },
   createLimitsQuery: agyLimitsQuery,
   createModelsQuery: agyModelsQuery,
   createSkillsQuery: agySkillsQuery,
@@ -30,6 +30,7 @@ export const agyAdapter: AgentAdapter = {
     };
   },
   createParser: createAgyParser,
+  leadingCommand: leadingSlashCommand,
   shellCommand: shellCommandReader("run_command", "CommandLine", completeCommand),
   isSessionNotFound: (failureText, sessionId) => failureText.includes(`conversation "${sessionId}" not found`),
 };

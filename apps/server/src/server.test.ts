@@ -19,10 +19,18 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { getAdapter, registerAdapter, type AgentAdapter, type AgentParser } from "@urakle/adapters";
-import type { AgentEventBody, ChatEvent, ClientMessage, Profile, ServerMessage, StoredEvent } from "@urakle/protocol";
+import {
+  webSocketPath,
+  type AgentEventBody,
+  type ChatEvent,
+  type ClientMessage,
+  type Profile,
+  type ServerMessage,
+  type StoredEvent,
+} from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { installFolder } from "./app-folders.ts";
-import { startServer, webSocketPath, type RunningServer, type ServerOptions } from "./index.ts";
+import { startServer, type RunningServer, type ServerOptions } from "./index.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
   return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
@@ -415,8 +423,9 @@ test("deletion reaches every tab and leaves the working folder intact", async ()
   const error = await errorFor(observer);
   assert.ok(error.type === "error" && error.chatId === chatId);
   const reconnected = await connect();
-  reconnected.send({ type: "list-chats" });
-  assert.deepEqual(await reconnected.next(() => true), { type: "chats", chats: [] });
+  reconnected.send({ type: "hello", version: 3 });
+  const init = await reconnected.next(() => true);
+  assert.deepEqual(init.type === "init" && init.chats, []);
 });
 
 test("answers hello with profile summaries, chats and the default working folder", async () => {
@@ -461,8 +470,9 @@ test("only the requesting tab receives the chosen folder, cancellation or manual
     first.send({ type: "pick-folder", requestId });
     assert.deepEqual(await first.next(() => true), { type: "folder-picked", requestId, ...response });
   }
-  second.send({ type: "list-chats" });
-  assert.deepEqual(await second.next(() => true), { type: "chats", chats: [] });
+  second.send({ type: "hello", version: 3 });
+  const init = await second.next(() => true);
+  assert.deepEqual(init.type === "init" && init.chats, []);
 });
 
 test("a page of another version is asked to reload, gets no init or updates and cannot send", async () => {
@@ -582,9 +592,9 @@ test("skills are listed for the asking tab from the chat's working folder", asyn
   const skillQueries = queries.filter((args) => !args.includes("--safe-mode"));
   assert.deepEqual(skillQueries.map(([cwd]) => cwd), [workFolder]);
   assert.ok(queries.filter((args) => args.includes("--safe-mode")).every(([cwd]) => cwd !== workFolder));
-  tabs[1]!.send({ type: "list-chats" });
-  const next = await tabs[1]!.next((message) => message.type === "chats" || message.type === "skills");
-  assert.equal(next.type, "chats");
+  tabs[1]!.send({ type: "hello", version: 3 });
+  const next = await tabs[1]!.next((message) => message.type === "init" || message.type === "skills");
+  assert.equal(next.type, "init");
 });
 
 test("files are listed for the asking tab relative to the chat's working folder", async () => {
@@ -1075,9 +1085,9 @@ test("lists chats newest first", async () => {
   const client = await connect();
   const first = await createChat(client);
   const second = await createChat(client);
-  client.send({ type: "list-chats" });
-  const message = await client.next((message) => message.type === "chats");
-  assert.deepEqual(message.type === "chats" && message.chats.map(({ id }) => id), [second, first]);
+  client.send({ type: "hello", version: 3 });
+  const message = await client.next((message) => message.type === "init");
+  assert.deepEqual(message.type === "init" && message.chats.map(({ id }) => id), [second, first]);
 });
 
 test("refuses WebSocket connections from other origins or hosts", async () => {

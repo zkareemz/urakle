@@ -3,7 +3,17 @@ import { ArrowLeft, CircleAlert, Folder, PanelLeftOpen, PanelRightOpen, WifiOff,
 import type { Chat, ClientMessage, ProfileSummary } from "@urakle/protocol";
 import { AgentLimitsPanel, LimitsDrawer } from "./agent-limits.tsx";
 import { AgentLogo } from "./agent-logo.tsx";
-import { chatName, openSubChat, selectedChat, subChatsOf, visibleNotice, type Action, type AppState } from "./chat-state.ts";
+import {
+  chatName,
+  isConnected,
+  openSubChat,
+  profileOf,
+  selectedChat,
+  subChatsOf,
+  visibleNotice,
+  type Action,
+  type AppState,
+} from "./chat-state.ts";
 import { ChatView } from "./chat-view.tsx";
 import { DeleteChat } from "./delete-chat.tsx";
 import { selectionLabel } from "./model-selection.ts";
@@ -44,7 +54,7 @@ export function AppView({
   const chat = selectedChat(state);
   const subChat = openSubChat(state);
   const notice = visibleNotice(state);
-  const connected = state.connection === "open" && state.ready;
+  const connected = isConnected(state);
 
   useEffect(() => {
     const resize = () => setSidebarOpen(wideScreen.matches);
@@ -144,7 +154,7 @@ export function AppView({
             </>
           ) : chat && !formOpen ? (
             <>
-              <ChatHeader chat={chat} profile={state.profiles.find(({ id }) => id === chat.profileId)} />
+              <ChatHeader chat={chat} profile={profileOf(state, chat)} />
               <DeleteChat
                 key={chat.id}
                 chat={chat}
@@ -297,7 +307,7 @@ function ChatHeader({ chat, profile }: { chat: Chat; profile?: ProfileSummary })
 }
 
 function ConnectionStatus({ state }: { state: AppState }) {
-  const connected = state.connection === "open" && state.ready;
+  const connected = isConnected(state);
   let label = state.connection === "closed" ? "Reconnecting…" : "Connecting…";
   if (connected) label = "connected";
   if (state.incompatible) label = "Reload needed";

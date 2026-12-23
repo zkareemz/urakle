@@ -1,9 +1,19 @@
-import type { ChatEvent, ProtocolVersion, ServerMessage, StoredEvent } from "@urakle/protocol";
-
-type Fields = Record<string, unknown>;
-type FieldsCheck = (fields: Fields) => boolean;
-
-export const protocolVersion: ProtocolVersion = 3;
+import { protocolVersion } from "./constants.ts";
+import { isStoredEventBody, isStoredEventType } from "./stored-event-body.ts";
+import type { LiveEventType, ServerMessage } from "./types.ts";
+import {
+  isBoolean,
+  isKnownType,
+  isListOf,
+  isNumber,
+  isObject,
+  isOptional,
+  isString,
+  isTrue,
+  parseJson,
+  type Fields,
+  type FieldsCheck,
+} from "./value-checks.ts";
 
 const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
   init: ({ version, profiles, chats, agents, defaultWorkingFolder, serverStartedAt, folderPicker }) =>
@@ -16,7 +26,6 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
     isOptional(defaultWorkingFolder, isString),
   "folder-picked": ({ requestId, folder, unavailable }) =>
     isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue),
-  chats: ({ chats }) => isListOf(chats, isChat),
   agents: ({ agents }) => isListOf(agents, isNamedAgent),
   "agent-saved": ({ requestId }) => isString(requestId),
   limits: ({ profileId, limits }) => isString(profileId) && isLimits(limits),
@@ -39,39 +48,13 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
     isString(message) && isOptional(chatId, isString) && isOptional(requestId, isString),
 };
 
-const storedEventChecks: Record<StoredEvent["type"], FieldsCheck> = {
-  session: ({ sessionId }) => isString(sessionId),
-  text: ({ text, messageId }) => isString(text) && isOptional(messageId, isString),
-  "text-replaced": ({ messageIds }) => isListOf(messageIds, isString),
-  "tool-call": ({ callId, name, delegation }) =>
-    isString(callId) && isString(name) && isOptional(delegation, isTrue),
-  "tool-result": ({ callId, output, isError, interrupted }) =>
-    isString(callId) && isString(output) && typeof isError === "boolean" && isOptional(interrupted, isTrue),
-  error: ({ message }) => isString(message),
-  "task-started": ({ taskId, agentName, subChatId, task }) =>
-    [taskId, agentName, subChatId, task].every(isString),
-  "task-ended": ({ taskId, reason, errorText }) =>
-    isString(taskId) &&
-    (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
-  user: ({ prompt, requestId, model, effort, origin }) =>
-    isString(prompt) &&
-    isOptional(requestId, isString) &&
-    isOptional(model, isString) &&
-    isOptional(effort, isString) &&
-    isOptional(origin, (value) => value === "main-agent" || value === "task-results"),
-  "turn-end": ({ reason, exitCode, errorText }) =>
-    (exitCode === null || isNumber(exitCode)) &&
-    (reason === "completed" || reason === "stopped" || (reason === "failed" && isString(errorText))),
-};
-
-const eventChecks: Record<ChatEvent["type"], FieldsCheck> = {
-  ...storedEventChecks,
+const liveEventChecks: Record<LiveEventType, FieldsCheck> = {
   "text-delta": ({ text }) => isString(text),
   status: ({ message }) => isString(message),
 };
 
 export function parseServerMessage(data: unknown): ServerMessage | "incompatible" | undefined {
-  const fields = parseJson(data);
+  const fields = isString(data) ? parseJson(data) : undefined;
   if (!isObject(fields) || !isKnownType(messageChecks, fields.type)) return undefined;
   if (fields.type === "event" && isUnknownEvent(fields.event)) return undefined;
   if (fields.reload === true || !messageChecks[fields.type](fields)) return "incompatible";
@@ -80,26 +63,24 @@ export function parseServerMessage(data: unknown): ServerMessage | "incompatible
 }
 
 function isUnknownEvent(value: unknown): boolean {
-  return isObject(value) && isString(value.type) && !isKnownType(eventChecks, value.type);
+  if (!isObject(value) || !isString(value.type)) return false;
+  return !isStoredEventType(value.type) && !isKnownType(liveEventChecks, value.type);
 }
 
 function isChatEvent(value: unknown): boolean {
-  return isEvent(value, eventChecks);
+  return isStamped(value) && (isStoredEventBody(value) || isLiveEventBody(value));
 }
 
 function isStoredEvent(value: unknown): boolean {
-  return isEvent(value, storedEventChecks);
+  return isStamped(value) && isStoredEventBody(value);
 }
 
-function isEvent<Type extends string>(value: unknown, checks: Record<Type, FieldsCheck>): boolean {
-  return (
-    isObject(value) &&
-    isString(value.chatId) &&
-    isNumber(value.seq) &&
-    isNumber(value.timestamp) &&
-    isKnownType(checks, value.type) &&
-    checks[value.type](value)
-  );
+function isLiveEventBody(value: Fields): boolean {
+  return isKnownType(liveEventChecks, value.type) && liveEventChecks[value.type](value);
+}
+
+function isStamped(value: unknown): value is Fields {
+  return isObject(value) && isString(value.chatId) && isNumber(value.seq) && isNumber(value.timestamp);
 }
 
 function isChat(value: unknown): boolean {
@@ -162,7 +143,7 @@ function isModel(value: unknown): boolean {
     isOptional(value.resolvedModel, isString) &&
     isOptional(value.effortLevels, (levels) => isListOf(levels, isString)) &&
     isOptional(value.defaultEffort, isString) &&
-    isOptional(value.isDefault, (flag) => typeof flag === "boolean")
+    isOptional(value.isDefault, isBoolean)
   );
 }
 
@@ -178,7 +159,8 @@ function isLimits(value: unknown): boolean {
   return (
     isLimitWindows(value) &&
     isOptional(value.groups, (groups) => isListOf(groups, (group) => isLimitWindows(group) && isString(group.name))) &&
-    isOptional(value.reportedAt, isNumber)
+    isOptional(value.reportedAt, isNumber) &&
+    isOptional(value.refreshFailed, isBoolean)
   );
 }
 
@@ -192,41 +174,4 @@ function isLimitWindows(value: unknown): value is Fields {
 
 function isUsageWindow(value: unknown): value is Fields {
   return isObject(value) && isNumber(value.usedPercent) && isOptional(value.resetsAt, isNumber);
-}
-
-function isKnownType<Type extends string>(checks: Record<Type, FieldsCheck>, type: unknown): type is Type {
-  return isString(type) && Object.hasOwn(checks, type);
-}
-
-function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean {
-  return Array.isArray(value) && value.every(isItem);
-}
-
-function isOptional(value: unknown, isPresent: (value: unknown) => boolean): boolean {
-  return value === undefined || isPresent(value);
-}
-
-function parseJson(data: unknown): unknown {
-  if (!isString(data)) return undefined;
-  try {
-    return JSON.parse(data);
-  } catch {
-    return undefined;
-  }
-}
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-function isTrue(value: unknown): value is true {
-  return value === true;
-}
-
-function isNumber(value: unknown): value is number {
-  return typeof value === "number";
 }

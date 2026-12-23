@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { Bot, LoaderCircle, MessagesSquare } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import type { AppState } from "./chat-state.ts";
+import { profileOf, type AppState } from "./chat-state.ts";
 import { ErrorBoundary, UnshownPart } from "./error-boundary.tsx";
 import { AgentText, EventItem, ToolList } from "./event-item.tsx";
 import { selectionLabel } from "./model-selection.ts";
@@ -20,7 +20,7 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
   const liveText = state.liveTexts[chat.id];
   const status = state.statuses[chat.id];
   const running = chat.status === "running";
-  const profile = state.profiles.find(({ id }) => id === chat.profileId);
+  const profile = profileOf(state, chat);
   const label = profile?.label ?? chat.profileId;
   const turns = useMemo(() => transcript(events ?? []), [events]);
   const history = useRef<HTMLDivElement>(null);

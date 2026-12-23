@@ -1,9 +1,10 @@
+import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appName, loadConfig, paths } from "@urakle/config";
 import { availableProfiles, type ProfileList } from "@urakle/detect";
 import type { Profile } from "@urakle/protocol";
 import { onWatchdogMessage, stopAll } from "@urakle/runner";
-import { accessWarnings, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
+import { accessWarnings, DatabaseDamagedError, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
 import { installFolder, webAppFolder } from "./app-folders.ts";
 import { defaultPort, serverName, startServer, type RunningServer } from "./index.ts";
 import { supportedProfiles } from "./supported-profiles.ts";
@@ -126,11 +127,27 @@ function openStore(dbPath: string, appDataFolder: string): Store {
   try {
     return openSqliteStore(dbPath);
   } catch (error) {
+    if (error instanceof DatabaseDamagedError) throw new Error(recoverySteps(dbPath, error.copyPath));
     if (!(error instanceof DatabaseInUseError)) throw error;
     throw new Error(
       `${appName} is already running with the data folder ${appDataFolder} (or another program has its database open). Use that ${appName}, or stop it before starting another.`,
     );
   }
+}
+
+function recoverySteps(dbPath: string, copyPath: string | undefined): string {
+  const name = basename(dbPath);
+  const journal = `${name}-journal`;
+  const steps = [
+    `The database ${dbPath}, which holds the chat history, is damaged and cannot be opened. Nothing was changed.`,
+    `To start with an empty chat history, move ${name} (and ${journal}, if it is there) to another folder, then start ${appName} again.`,
+  ];
+  if (copyPath !== undefined) {
+    steps.push(
+      `To go back to the copy from before the last upgrade, move the same files away, rename ${basename(copyPath)} to ${name}, then start ${appName} again. Newer chats are not in it.`,
+    );
+  }
+  return steps.join("\n");
 }
 
 function printStopProblems(problems: string[] = []): void {

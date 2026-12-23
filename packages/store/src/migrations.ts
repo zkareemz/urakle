@@ -57,6 +57,11 @@ export function schemaVersion(db: DatabaseSync): number {
   return Number(row?.["user_version"] ?? 0);
 }
 
+export function needsUpgrade(db: DatabaseSync): boolean {
+  const version = schemaVersion(db);
+  return version > 0 && version < migrations.length;
+}
+
 export function migrate(db: DatabaseSync, steps: readonly string[] = migrations): void {
   const version = schemaVersion(db);
   if (version > steps.length) {

@@ -1,10 +1,12 @@
+export const helperErrorPrefix = "urakle-agent error: ";
+export const chatStoppedMessage = "The user stopped this chat.";
+
 const maxLength = 200_000;
 const action = / +(?:list|run|wait)(?=[ \n]|$)/y;
 const argument = / +(?:[\w.,:/@-]+|'[^']*'|"[^"$`\\!]*")(?=[ \n]|$)/y;
 const hereDocument = / +<<'([A-Za-z_]\w*)'\n/y;
 const lineBreak = /\n+/y;
 const unsupportedCharacter = /[\0\r]/;
-const refusal = /urakle-agent error: (?!The user stopped this chat\.)/;
 
 export function runsOnlyTaskCommands(
   script: string,
@@ -36,5 +38,6 @@ export function runsOnlyTaskCommands(
 }
 
 export function reportsRefusal(output: string): boolean {
-  return refusal.test(output);
+  const reasons = output.split(helperErrorPrefix).slice(1);
+  return reasons.some((reason) => !reason.startsWith(chatStoppedMessage));
 }

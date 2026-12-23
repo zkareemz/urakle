@@ -44,6 +44,7 @@ As long as this is open:
 - On Windows, a detached process that an agent started keeps running if urakle is force-killed.
 
 ## Storage and files
+- The database is copied only before a new version changes its structure, not regularly. Damage in a part that is not read at startup is noticed only when a chat needs it.
 - A file check that is stuck on a drive that does not respond cannot be cancelled. With four stuck, the page does not load.
 - The check that only one urakle uses a database may not work on network drives.
 - On Windows, the access rights of the app-data folder are not checked.
@@ -52,4 +53,5 @@ As long as this is open:
 ## Not tried yet
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey, lost connections and render errors. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, the message box, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- What Codex does with a message that starts with `/`. urakle sends it as ordinary text; no run has been recorded.

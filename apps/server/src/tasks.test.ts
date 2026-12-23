@@ -3,10 +3,10 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { AgentSkill, Chat, ClientMessage, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { AgentSkill, Chat, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type Store } from "@urakle/store";
-import { createChatService, type ChatService } from "./chat-service.ts";
+import { createChatService, type ChatMessage, type ChatService } from "./chat-service.ts";
 import { createLimitsMonitor } from "./limits.ts";
 
 const onWindows = process.platform === "win32";
@@ -31,6 +31,7 @@ let store: Store;
 let service: ChatService;
 let runs: FakeRun[];
 let broadcasts: ServerMessage[];
+let steps: string[];
 let skills: AgentSkill[] | undefined;
 let stopsSlowly: boolean;
 let main: Chat;
@@ -40,6 +41,7 @@ beforeEach(() => {
   store = openSqliteStore(join(folder, "urakle.sqlite"));
   runs = [];
   broadcasts = [];
+  steps = [];
   skills = [];
   stopsSlowly = false;
   startService();
@@ -49,13 +51,19 @@ beforeEach(() => {
 });
 
 function startService(): void {
-  const broadcast = (message: ServerMessage) => void broadcasts.push(message);
-  const profile = (id: string) => ({ id, label: id, agent: "claude", binaryPath: join(folder, "agent") });
+  const broadcast = (message: ServerMessage) => {
+    broadcasts.push(message);
+    steps.push(stepOf(message));
+  };
+  const profile = (id: string, agent = "claude") => ({ id, label: id, agent, binaryPath: join(folder, "agent") });
   service = createChatService({
     store,
-    profiles: [profile("agent"), profile("other")],
+    profiles: [profile("agent"), profile("other"), profile("no-commands", "codex")],
     models: new Map([["agent", { models: [{ id: "big", label: "Big", effortLevels: ["high"] }] }]]),
-    limits: createLimitsMonitor([], broadcast, async () => undefined),
+    limits: {
+      ...createLimitsMonitor([], broadcast, async () => undefined),
+      refresh: async ({ id }) => void steps.push(`limits of ${id} checked`),
+    },
     skills: { cached: () => skills, refresh: async () => skills },
     protectedFolders: [],
     broadcast,
@@ -88,15 +96,16 @@ function fakeRun(args: string[]): RunHandle {
     end: (exit) => onExit({ code: 0, signal: null, stoppedByUser: false, spawnError: null, stderrTail: "", ...exit }),
   };
   runs.push(fake);
+  steps.push(`agent started: ${fake.prompt.split("\n", 1)[0]}`);
   return {
     writeInput() {},
     endInput() {},
     onLine: (handler) => void (onLine = handler),
     onSkippedLine() {},
-    onStderr() {},
     onExit: (handler) => void (onExit = handler),
     async stop() {
       fake.stops++;
+      steps.push(`agent stopped: ${fake.prompt.split("\n", 1)[0]}`);
       if (stopsSlowly) return null;
       fake.end({ code: null, stoppedByUser: true });
       return null;
@@ -105,7 +114,33 @@ function fakeRun(args: string[]): RunHandle {
   };
 }
 
-function handle(message: ClientMessage): ServerMessage[] {
+function stepOf(message: ServerMessage): string {
+  if (message.type === "chat") {
+    const { id, status, queue = [] } = message.chat;
+    const waiting = queue.map(({ prompt, held }) => (held ? `${prompt} (held)` : prompt));
+    return `${nameOf(id)} is ${status}${waiting.length > 0 ? `, waiting: ${waiting.join(", ")}` : ""}`;
+  }
+  if (message.type !== "event") return message.type;
+  const { event } = message;
+  const detail = event.type === "turn-end" || event.type === "task-ended" ? ` ${event.reason}` : "";
+  return `${nameOf(event.chatId)}: ${event.type}${detail}`;
+}
+
+function nameOf(chatId: string): string {
+  return chatId === main.id ? "main" : `#${store.getChat(chatId)?.parent?.agentName}`;
+}
+
+function stepsDuring(work: () => void): string[] {
+  steps = [];
+  work();
+  return steps;
+}
+
+function queue(prompt: string): void {
+  assert.deepEqual(handle({ type: "send", chatId: main.id, prompt, requestId: prompt }), []);
+}
+
+function handle(message: ChatMessage): ServerMessage[] {
   const replies: ServerMessage[] = [];
   service.handle(message, { reply: (reply) => void replies.push(reply), drained: async () => true });
   return replies;
@@ -511,6 +546,31 @@ test("a sub-agent is told how to ask, and changed instructions reach its next ta
   assert.equal(next(), "Again");
 });
 
+test("a task starts with its command if the agent has commands, and with the instructions otherwise", () => {
+  const instructions = "Never edit files.";
+  store.saveAgent({ name: "plain", profileId: "no-commands", instructions });
+  send("Use both");
+  const startOf = (agent: string, task: string) => {
+    const { run } = give(agent, task, true);
+    run.end();
+    return run.prompt.split("\n\n")[0];
+  };
+  assert.equal(startOf("review", "/ship it"), "/ship it");
+  assert.equal(startOf("review", "/tmp/log is full"), instructions);
+  assert.equal(startOf("plain", "/ship it"), instructions);
+});
+
+test("a message that starts with a slash is plain text for an agent without commands", () => {
+  main = store.createChat({ profileId: "no-commands", workingFolder: folder });
+  const first = send("Use #review");
+  const { run } = give("review");
+  run.answer("Two bugs.");
+  first.end({ code: 1 });
+  run.end();
+  const { prompt } = send("/ship it");
+  assert.match(prompt, /^\/ship it\n\n<urakle-task-results>[^]*Two bugs\.[^]*<urakle-agents>/);
+});
+
 test("nothing continues by itself after Stop, also not with a command or while an agent is still ending", () => {
   const mainRun = send("Use #review");
   const { run } = give("review");
@@ -647,4 +707,67 @@ test("a command that may be a skill, or that mentions an agent, gets the note", 
   assert.match(mentioning.prompt, /<urakle-agents>/);
   mentioning.end();
   assert.equal(send("/compact").prompt, "/compact");
+});
+
+test("a completed turn is saved before its queued message starts, and before an automatic turn", () => {
+  const first = send("Use #review");
+  const { run } = give("review");
+  run.answer("Two bugs.");
+  run.end();
+  queue("Next");
+  assert.deepEqual(stepsDuring(() => first.end()), [
+    "main: turn-end completed",
+    "main is idle, waiting: Next",
+    "limits of agent checked",
+    "main: user",
+    "main is running",
+    "agent started: Next",
+  ]);
+
+  const second = runs.at(-1)!;
+  const { run: late } = give("fix");
+  assert.deepEqual(stepsDuring(() => second.end()), [
+    "main: turn-end completed",
+    "main is idle",
+    "limits of agent checked",
+  ]);
+  assert.deepEqual(stepsDuring(() => late.end()), [
+    "#fix: turn-end completed",
+    "#fix is idle",
+    "limits of other checked",
+    "main: task-ended completed",
+    "main: user",
+    "main is running",
+    "agent started: The agents you gave tasks to have finished after your last reply. These are their results:",
+  ]);
+});
+
+test("a stopped or failed turn holds its queue, and nothing starts after it", () => {
+  const stopped = send("Use #review");
+  give("review");
+  queue("Next");
+  assert.deepEqual(stepsDuring(() => handle({ type: "stop", chatId: main.id })), [
+    "main is running, waiting: Next (held)",
+    "agent stopped: Never edit files.",
+    "#review: turn-end stopped",
+    "#review is idle",
+    "limits of agent checked",
+    "main: task-ended stopped",
+    "agent stopped: Use #review",
+    "main: turn-end stopped",
+    "main is idle, waiting: Next (held)",
+    "limits of agent checked",
+  ]);
+  assert.equal(stopped.stops, 1);
+
+  const failing = send("Use #fix");
+  const { run } = give("fix");
+  run.end();
+  queue("Later");
+  assert.deepEqual(stepsDuring(() => failing.end({ code: 1 })), [
+    "main: turn-end failed",
+    "main is idle, waiting: Next (held), Later",
+    "limits of agent checked",
+    "main is idle, waiting: Next (held), Later (held)",
+  ]);
 });

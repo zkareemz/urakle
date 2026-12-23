@@ -1,5 +1,4 @@
 import type {
-  AgentCapabilities,
   AgentEventBody,
   AgentKind,
   AgentLimits,
@@ -45,13 +44,13 @@ export type AgentParser = {
 
 export type AgentAdapter = {
   kind: AgentKind;
-  capabilities: AgentCapabilities;
   irrelevantStderrLines?: readonly RegExp[];
   buildCommand(request: TurnRequest): AgentCommand;
   createLimitsQuery?(profile: Profile): LimitsQuery;
   createModelsQuery?(profile: Profile): ModelsQuery;
   createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;
   createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
+  leadingCommand?(prompt: string): string | undefined;
   shellCommand?(call: ToolCall): string | undefined;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;
 };

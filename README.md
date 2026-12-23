@@ -47,7 +47,7 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
-This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
+This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
 
 ### Models and effort levels
 
@@ -202,7 +202,12 @@ urakle keeps its data (config and chat history) in the OS app-data folder:
 
 Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder exits with code 1 and says urakle is already running; use the one that is running, or stop it first. Other programs cannot read the database while urakle runs.
 
-On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create) and its database readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+When a new version of urakle changes the structure of the database (`urakle.sqlite`), it first saves a copy next to it, `urakle.sqlite.backup`. Only the latest copy is kept, and it needs as much free disk space as the database. If the copy cannot be made, urakle does not start and changes nothing.
+
+- **Go back to an older version:** an older urakle refuses an upgraded database. Stop urakle, move `urakle.sqlite` to another folder, rename `urakle.sqlite.backup` to `urakle.sqlite`, then start the older version. Chats from after the upgrade are not in the copy.
+- **Damaged database:** urakle does not start and prints the steps to recover. It leaves the file as it is.
+
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database and the copy of it readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
 An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
 
@@ -245,7 +250,7 @@ apps/
   server/      HTTP + WebSocket server; wires the packages together
   web/         browser UI (Vite + React)
 packages/
-  protocol/    shared types
+  protocol/    shared types, constants and message checks
   config/      app-data paths, config file, profiles
   runner/      starts and stops processes
   detect/      finds installed agents

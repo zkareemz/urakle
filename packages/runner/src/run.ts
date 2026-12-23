@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
-import { StringDecoder } from "node:string_decoder";
 import { setImmediate as nextLoopTurn } from "node:timers/promises";
 import { childEnv } from "./child-env.ts";
 import { describeCleanup } from "./describe-cleanup.ts";
@@ -41,7 +40,6 @@ export type RunHandle = {
   endInput(): void;
   onLine(handler: (line: string) => void): void;
   onSkippedLine(handler: () => void): void;
-  onStderr(handler: (text: string) => void): void;
   onExit(handler: (exit: RunExit) => void): void;
   stop(): Promise<string | null>;
   survivedStop(): boolean;
@@ -71,13 +69,11 @@ export function run(
   const { stopTimeoutMs = defaultStopTimeoutMs, outputDrainMs = defaultOutputDrainMs } = options;
   const lineHandlers: ((line: string) => void)[] = [];
   const skippedLineHandlers: (() => void)[] = [];
-  const stderrHandlers: ((text: string) => void)[] = [];
   const exitHandlers: ((exit: RunExit) => void)[] = [];
   const stdoutLines = createLineSplitter(options.maxLineLength ?? defaultMaxLineLength, {
     onLine: (line) => emit(lineHandlers, line),
     onSkippedLine: () => emit(skippedLineHandlers, undefined),
   });
-  const stderrDecoder = new StringDecoder("utf8");
   const stderrTail = createOutputTail(options.stderrTailBytes ?? defaultStderrTailBytes);
   const stopRequest = createSignal();
   const exitReport = createSignal();
@@ -93,7 +89,6 @@ export function run(
     endInput: () => void running?.child.stdin?.end(),
     onLine: (handler) => void lineHandlers.push(handler),
     onSkippedLine: (handler) => void skippedLineHandlers.push(handler),
-    onStderr: (handler) => void stderrHandlers.push(handler),
     onExit(handler) {
       if (exit) queueMicrotask(handler.bind(undefined, exit));
       else exitHandlers.push(handler);
@@ -161,9 +156,7 @@ export function run(
       if (!exit) stdoutLines.push(chunk);
     });
     child.stderr?.on("error", ignorePipeError).on("data", (chunk: Buffer) => {
-      if (exit) return;
-      stderrTail.push(chunk);
-      emitStderr(stderrDecoder.write(chunk));
+      if (!exit) stderrTail.push(chunk);
     });
 
     const drained = exited.then(() => settledWithin(outputClosed, outputDrainMs));
@@ -174,7 +167,6 @@ export function run(
     }
 
     stdoutLines.flush();
-    emitStderr(stderrDecoder.end());
     const stoppedByUser = termination !== undefined && failure === null;
     const problems = [failure, stopProblem].filter((problem) => problem !== null);
     report({ code, signal, stoppedByUser, spawnError: problems.join(". ") || null });
@@ -190,10 +182,6 @@ export function run(
     exit = { ...result, stderrTail: stderrTail.text() };
     emit(exitHandlers, exit);
     exitReport.fire();
-  }
-
-  function emitStderr(text: string) {
-    if (text) emit(stderrHandlers, text);
   }
 
   function forgetOnceGone(tree: ProcessTree) {

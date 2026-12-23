@@ -5,9 +5,14 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ChatEvent, ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
-import { protocolVersion } from "./client-message.ts";
-import { webSocketPath } from "./index.ts";
+import {
+  protocolVersion,
+  webSocketPath,
+  type ChatEvent,
+  type ClientMessage,
+  type ServerMessage,
+  type StoredEvent,
+} from "@urakle/protocol";
 
 const waitLimitMs = 20_000;
 const onWindows = process.platform === "win32";

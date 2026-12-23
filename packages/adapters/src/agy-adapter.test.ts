@@ -8,10 +8,6 @@ const sessionId = "00000000-0000-4000-8000-000000000001";
 const fixedArgs = ["--output-format", "stream-json", "--dangerously-skip-permissions"];
 const followUpArgs = [...fixedArgs, "--conversation", sessionId];
 
-test("declares resume, live tokens and skip-permissions", () => {
-  assert.deepEqual(agyAdapter.capabilities, { resume: true, liveTokens: true, skipPermissions: true });
-});
-
 test("a first turn runs the profile's binary with the prompt as the value of -p", () => {
   assert.deepEqual(agyAdapter.buildCommand({ profile, prompt: "hello there" }), {
     command: "/bin/agy",

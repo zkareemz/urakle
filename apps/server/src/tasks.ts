@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Chat, ChatEvent, NamedAgent, TaskEndBody, TaskEventBody, TaskStartBody } from "@urakle/protocol";
 import type { Store } from "@urakle/store";
 import { RequestError } from "./request-error.ts";
+import { chatStoppedMessage } from "./task-command.ts";
 import { taskPrompt } from "./task-prompt.ts";
 import { createResultReader, fitAnswers, type Answer, type TaskResult } from "./task-result.ts";
 import type { TurnEndBody } from "./turn.ts";
@@ -18,6 +19,7 @@ export type TaskOptions = {
   command(chatId: string): string;
   isRunning(chatId: string): boolean;
   isStopping(chatId: string): boolean;
+  leadingCommand(chat: Chat, prompt: string): string | undefined;
   startSubTurn(subChat: Chat, turn: SubTurn): void;
   stopTurn(chatId: string): void;
   record(chatId: string, body: TaskEventBody): void;
@@ -46,6 +48,8 @@ export type Tasks = {
   forget(chatId: string): void;
 };
 
+export const defaultWaitLimitMs = 90_000;
+
 type Task = {
   id: string;
   chatId: string;
@@ -56,7 +60,6 @@ type Task = {
   mayContinueChat: boolean;
 };
 
-const defaultWaitLimitMs = 90_000;
 const maxRunningTasks = 8;
 const maxTitleLength = 80;
 const maxListedTasks = 30;
@@ -66,6 +69,7 @@ export function createTasks({
   command,
   isRunning,
   isStopping,
+  leadingCommand,
   startSubTurn,
   stopTurn,
   record,
@@ -119,7 +123,7 @@ export function createTasks({
 
   function run({ chatId, agent: name, task, fresh, continues }: TaskRequest): string {
     const mainChat = requireMainTurn(chatId);
-    if (isStopping(chatId)) throw new RequestError("The user stopped this chat.", chatId);
+    if (isStopping(chatId)) throw new RequestError(chatStoppedMessage, chatId);
     if (task.trim() === "") throw new RequestError("The task is empty.", chatId);
     if (fresh && continues !== undefined) throw new RequestError("Use either --new or --continue, not both.", chatId);
     const agent = store.listAgents().find((candidate) => candidate.name === name);
@@ -141,7 +145,8 @@ export function createTasks({
     if (subChat === undefined) throw unknownTask(chatId, continues ?? "");
     const id = newTaskId(chatId);
     const reader = createResultReader();
-    const { text, briefing } = taskPrompt(agent, task, subChat.sessionId && store.getNoteHash(subChat.id));
+    const lastBriefing = subChat.sessionId && store.getNoteHash(subChat.id);
+    const { text, briefing } = taskPrompt(agent, task, lastBriefing, leadingCommand(subChat, task) !== undefined);
     try {
       startSubTurn(subChat, {
         prompt: task,

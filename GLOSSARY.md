@@ -14,15 +14,15 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Agent model** — A model option reported by a profile's CLI. It has an ID and label and can include a resolved model name, available effort levels and reported defaults.
 
-**Agent note**: The text urakle adds to the end of a prompt so that the main agent knows the named agents and the command that gives them tasks. Sent with the first turn of a session, when its text changed and when a message mentions a named agent; the chat keeps a hash of the last one a completed turn received. Never stored or shown in the chat, not sent in sub-chats or when no named agents exist, and left off a `/command` known not to be a skill, unless it mentions a named agent. While the skills are unknown the note is added, but not counted as received.
+**Agent note**: The text urakle adds to the end of a prompt so that the main agent knows the named agents and the command that gives them tasks. Sent with the first turn of a session, when its text changed and when a message mentions a named agent; the chat keeps a hash of the last one a completed turn received. Never stored or shown in the chat, not sent in sub-chats or when no named agents exist, and left off a `/command` known not to be a skill, unless it mentions a named agent. The adapter says which prompts start with a command; for Codex none do. While the skills are unknown the note is added, but not counted as received.
 
 **App-data folder**: Where urakle keeps its config and database, in the OS-standard location. Overridable with `URAKLE_HOME`. Created readable only by the user, like the database; an existing one that others can read or change is reported at startup, not changed.
 
 **Auto-approve**: Running an agent with its "skip permissions" option, so it acts without asking. Current default; to be replaced by approval in the browser.
 
-**Capabilities**: What an agent supports, declared by its adapter: resume, live tokens, skip-permissions.
-
 **Chat**: A conversation in the sidebar, titled with the first line of its first message. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
+
+**Database copy**: The file `urakle.sqlite.backup`, saved next to the database before an upgrade changes its schema. Only the latest one is kept. urakle never reads it; the user can put it back by hand.
 
 **Detector**: Code that checks whether one agent CLI is installed, by looking for its binary on `PATH`. It never runs the agent. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
 
@@ -56,7 +56,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits and its **model listing**: the models its CLI reported, that they are still being checked, or why the check failed. A listing that changes later is sent as a `models` message. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
 
-**Protocol**: The shared types and WebSocket messages between server and web app. Lives in `@urakle/protocol`.
+**Protocol**: The shared types and WebSocket messages between server and web app, and the only checks of whether a message or a stored event is valid. Lives in `@urakle/protocol`.
 
 **Protocol version**: The number that `hello` and `init` carry, so that a page and a server of different versions notice it. If the numbers differ, or one is missing, the server answers `hello` with an `error` marked `reload` instead of `init`, and the page asks for a reload. Raise it when a required field or message is added, removed or changes meaning. New optional fields, message types and event types need no new number, because an older page skips what it does not know. The `reload` error must keep its shape in every version.
 
@@ -92,7 +92,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Task helper**: The command `urakle-agent.js`, which a main agent runs in its shell to list the named agents and earlier tasks, give a task, continue an earlier one and wait for results. It gets the server's address and the chat id as arguments and talks to the server over HTTP on `127.0.0.1`. The server answers it only while the main chat's turn runs, and refuses requests from web pages.
 
-**Text delta**: A small piece of text streamed live while the agent writes. Only agents with the live tokens capability send them; Codex does not, so each of its texts appears once complete. Shown in the browser, never stored; the full text is stored when it completes. Sent with the `seq` of the chat's latest stored event, so several deltas share one `seq`: it does not order or identify deltas, only arrival order does. The web app joins them as they arrive and replaces them with the full `text` event. A page streams text only after it has received one of the chat's stored events live; a page loaded or reconnected during a turn shows the text in progress only once it is complete, and streams from the next stored event on.
+**Text delta**: A small piece of text streamed live while the agent writes. Codex does not send them, so each of its texts appears once complete. Shown in the browser, never stored; the full text is stored when it completes. Sent with the `seq` of the chat's latest stored event, so several deltas share one `seq`: it does not order or identify deltas, only arrival order does. The web app joins them as they arrive and replaces them with the full `text` event. A page streams text only after it has received one of the chat's stored events live; a page loaded or reconnected during a turn shows the text in progress only once it is complete, and streams from the next stored event on.
 
 **Turn**: One message from you and the agent's full response to it. Each turn runs one agent process.
 

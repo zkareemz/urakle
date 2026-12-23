@@ -38,6 +38,7 @@ if (prompt === "wait") {
 `;
 
 export type AppUnderTest = {
+  workingFolder: string;
   openPage(): Promise<Page>;
   close(): Promise<void>;
 };
@@ -70,6 +71,7 @@ export async function startApp(): Promise<AppUnderTest> {
     browser = await chromium.launch();
     const launched = browser;
     return {
+      workingFolder,
       async openPage() {
         const context = await launched.newContext({ viewport: { width: 1280, height: 800 } });
         contexts.push(context);
