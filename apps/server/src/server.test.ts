@@ -31,6 +31,7 @@ import {
 import { openSqliteStore, type Store } from "@urakle/store";
 import { installFolder } from "./app-folders.ts";
 import { createImages } from "./images.ts";
+import { maxConnections, serverHeader } from "./server.ts";
 import { startServer, type RunningServer, type ServerOptions } from "./index.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
@@ -304,7 +305,7 @@ async function connect(): Promise<TestClient> {
 }
 
 async function createChat(client: TestClient, profileId = fakeAgent.id): Promise<string> {
-  client.send({ type: "create-chat", requestId: "request", profileId, workingFolder: workFolder });
+  client.send({ type: "create-chat", requestId: randomUUID(), profileId, workingFolder: workFolder });
   const message = await client.next((message) => message.type === "chat" || message.type === "error");
   assert.equal(message.type, "chat", JSON.stringify(message));
   return message.chat.id;
@@ -323,6 +324,14 @@ async function history(client: TestClient, chatId: string): Promise<ChatEvent[]>
     assert.equal(message.chatId, chatId);
     events.push(...message.events);
     if (!message.more) return events;
+  }
+}
+
+async function eventually(isReached: () => boolean | Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + waitLimitMs;
+  while (!(await isReached())) {
+    assert.ok(Date.now() < deadline, "The expected state was not reached in time");
+    await delay(20);
   }
 }
 
@@ -1568,4 +1577,51 @@ test("requests for other names or with other methods get no file", async () => {
   }
   assert.equal((await httpGet("/images")).statusCode, 405);
   assert.equal((await fetch(`${server.url}/images/nothing.png`, { method: "DELETE" })).status, 405);
+});
+
+test("a repeated request to create a chat gets the same chat while it is unused, also on another connection", async () => {
+  const wanted = { type: "create-chat", requestId: "mine", profileId: fakeAgent.id, workingFolder: workFolder } as const;
+  const ask = async (change: { model?: string } = {}) => {
+    const client = await connect();
+    client.send({ ...wanted, ...change });
+    const answer = await client.next(({ type }) => type === "chat-created");
+    return { client, chatId: answer.type === "chat-created" ? answer.chatId : "" };
+  };
+  const first = await ask();
+  const again = await ask();
+  assert.equal(again.chatId, first.chatId);
+  assert.equal(store.listChats().length, 1);
+  sendPrompt(again.client, again.chatId, "hello");
+  await again.client.nextEvent(({ type }) => type === "turn-end");
+  assert.notEqual((await ask()).chatId, first.chatId);
+});
+
+test("while a folder dialog is open, another tab is told so and can use it afterwards", async () => {
+  const dialogs: ((folder: string) => void)[] = [];
+  await restart({ chooseFolder: () => new Promise((resolve) => dialogs.push(resolve)) });
+  const [first, second] = [await connect(), await connect()];
+  first.send({ type: "pick-folder", requestId: "one" });
+  await eventually(() => dialogs.length === 1);
+  second.send({ type: "pick-folder", requestId: "two" });
+  assert.deepEqual(await second.next(() => true), { type: "folder-picked", requestId: "two", busy: true });
+  dialogs[0]?.(workFolder);
+  assert.deepEqual(await first.next(() => true), { type: "folder-picked", requestId: "one", folder: workFolder });
+  second.send({ type: "pick-folder", requestId: "three" });
+  await eventually(() => dialogs.length === 2);
+  dialogs[1]?.(workFolder);
+  assert.deepEqual(await second.next(() => true), { type: "folder-picked", requestId: "three", folder: workFolder });
+});
+
+test("refuses more connections than the limit and takes new ones when some are closed", async () => {
+  const headers = { Origin: `http://127.0.0.1:${server.port}` };
+  await Promise.all(Array.from({ length: maxConnections }, connect));
+  assert.equal(await upgradeStatus(headers), 503);
+  clients.pop()?.close();
+  await eventually(async () => (await upgradeStatus(headers)) === 101);
+});
+
+test("every answer says that it is from urakle", async () => {
+  for (const path of ["/", "/missing.js", "/images/none.png"]) {
+    assert.equal((await httpGet(path)).headers[serverHeader.name], serverHeader.value, path);
+  }
 });

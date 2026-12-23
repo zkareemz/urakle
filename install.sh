@@ -5,9 +5,12 @@ URAKLE_REPO="${URAKLE_REPO:-zkareemz/urakle}"
 URAKLE_VERSION="${URAKLE_VERSION:-latest}"
 URAKLE_INSTALL_DIR="${URAKLE_INSTALL_DIR:-$HOME/.local/lib/urakle}"
 URAKLE_BIN_DIR="${URAKLE_BIN_DIR:-$HOME/.local/bin}"
-URAKLE_NODE_VERSION="${URAKLE_NODE_VERSION:-v22.20.0}"
 URAKLE_TARBALL="${URAKLE_TARBALL:-}"
 URAKLE_FORCE_PORTABLE_NODE="${URAKLE_FORCE_PORTABLE_NODE:-0}"
+
+NODE_VERSION="v22.20.0"
+WORK_FOLDER=""
+IS_INSTALLED=0
 
 fail() {
   printf 'urakle installer: %s\n' "$1" >&2
@@ -24,6 +27,54 @@ download_file() {
   else
     fail "curl or wget is required to download urakle"
   fi
+}
+
+latest_version() {
+  local latest_url="https://github.com/$URAKLE_REPO/releases/latest"
+  local release_url
+  if command -v curl >/dev/null 2>&1; then
+    release_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url")"
+  elif command -v wget >/dev/null 2>&1; then
+    release_url="$(wget -S --spider "$latest_url" 2>&1 | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1)" || true
+  else
+    fail "curl or wget is required to download urakle"
+  fi
+  case "$release_url" in
+    */tag/v*) printf '%s' "${release_url##*/tag/v}" ;;
+    *) fail "could not find the latest release on GitHub. Try again, or set URAKLE_VERSION" ;;
+  esac
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$1" | cut -d ' ' -f 1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 < "$1" | cut -d ' ' -f 1
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 -r < "$1" | cut -d ' ' -f 1
+  else
+    fail "sha256sum, shasum or openssl is required to check the downloads"
+  fi
+}
+
+require_checksum() {
+  local file="$1"
+  local expected="$2"
+  local name="$3"
+  local actual
+  actual="$(sha256_of "$file")"
+  [ "$actual" = "$expected" ] || fail "the download of $name is damaged: its checksum does not match. Nothing was changed. Try again."
+}
+
+node_checksum() {
+  case "$1" in
+    darwin-arm64) printf 'cc04a76a09f79290194c0646f48fec40354d88969bec467789a5d55dd097f949' ;;
+    darwin-x64) printf '00df9c5df3e4ec6848c26b70fb47bf96492f342f4bed6b17f12d99b3a45eeecc' ;;
+    linux-arm64) printf '4181609e03dcb9880e7e5bf956061ecc0503c77a480c6631d868cb1f65a2c7dd' ;;
+    linux-x64) printf 'eeaccb0378b79406f2208e8b37a62479c70595e20be6b659125eb77dd1ab2a29' ;;
+    linux-x64-musl) printf '461aafed5eb607357479c6de5df978515d74daf7e0169e972e61c8390c035f1a' ;;
+    *) fail "there is no Node.js $NODE_VERSION download for $1. Install Node.js 22.18 or newer, then run the installer again" ;;
+  esac
 }
 
 detect_platform() {
@@ -66,31 +117,74 @@ is_musl_linux() {
   return 1
 }
 
-install_portable_node() {
-  local platform="$1"
-  local arch="$2"
-  local tmp_dir="$3"
-  local node_archive="$tmp_dir/node.tar.gz"
-  local node_url="https://nodejs.org/dist/${URAKLE_NODE_VERSION}/node-${URAKLE_NODE_VERSION}-${platform}-${arch}.tar.gz"
-
+download_node() {
+  local build="$1"
+  local folder="$2"
+  local base_url="https://nodejs.org/dist"
   if is_musl_linux; then
-    node_url="https://unofficial-builds.nodejs.org/download/release/${URAKLE_NODE_VERSION}/node-${URAKLE_NODE_VERSION}-linux-${arch}-musl.tar.gz"
+    build="$build-musl"
+    base_url="https://unofficial-builds.nodejs.org/download/release"
   fi
+  local checksum
+  checksum="$(node_checksum "$build")"
+  local archive="$WORK_FOLDER/node.tar.gz"
 
-  printf 'Downloading Node.js %s runtime (%s-%s)...\n' "$URAKLE_NODE_VERSION" "$platform" "$arch"
-  download_file "$node_url" "$node_archive"
-  rm -rf "$URAKLE_INSTALL_DIR/runtime"
-  mkdir -p "$URAKLE_INSTALL_DIR/runtime"
-  tar -xzf "$node_archive" -C "$URAKLE_INSTALL_DIR/runtime" --strip-components=1
+  printf 'Downloading Node.js %s runtime (%s)...\n' "$NODE_VERSION" "$build"
+  download_file "$base_url/$NODE_VERSION/node-$NODE_VERSION-$build.tar.gz" "$archive"
+  require_checksum "$archive" "$checksum" "Node.js"
+  mkdir "$folder"
+  tar -xzf "$archive" -C "$folder" --strip-components=1
 }
 
-release_tarball_url() {
-  if [ "$URAKLE_VERSION" = "latest" ]; then
-    printf 'https://github.com/%s/releases/latest/download/urakle.tgz' "$URAKLE_REPO"
-    return
+download_urakle() {
+  local archive="$1"
+  local version="${URAKLE_VERSION#v}"
+  if [ "$version" = "latest" ]; then
+    version="$(latest_version)"
   fi
-  local clean_version="${URAKLE_VERSION#v}"
-  printf 'https://github.com/%s/releases/download/v%s/urakle-%s.tgz' "$URAKLE_REPO" "$clean_version" "$clean_version"
+  local url="https://github.com/$URAKLE_REPO/releases/download/v$version/urakle-$version.tgz"
+  printf 'Downloading urakle %s...\n' "$version"
+  download_file "$url" "$archive"
+  download_file "$url.sha256" "$archive.sha256"
+  require_checksum "$archive" "$(cut -d ' ' -f 1 < "$archive.sha256")" "urakle"
+}
+
+put_in_place() {
+  local name="$1"
+  local current="$URAKLE_INSTALL_DIR/$name"
+  [ -d "$WORK_FOLDER/$name" ] || return 0
+  if [ -e "$current" ]; then
+    mv "$current" "$WORK_FOLDER/previous-$name"
+  fi
+  mv "$WORK_FOLDER/$name" "$current"
+}
+
+put_back() {
+  local name="$1"
+  local current="$URAKLE_INSTALL_DIR/$name"
+  local previous="$WORK_FOLDER/previous-$name"
+  [ -e "$previous" ] || return 0
+  if [ -e "$current" ] && ! mv "$current" "$WORK_FOLDER/failed-$name"; then
+    return 1
+  fi
+  mv "$previous" "$current"
+}
+
+clean_up() {
+  [ -n "$WORK_FOLDER" ] || return 0
+  local name
+  local is_put_back=1
+  if [ "$IS_INSTALLED" = "0" ]; then
+    for name in runtime app; do
+      if ! put_back "$name"; then
+        is_put_back=0
+        printf 'urakle installer: the old copy is safe. To put it back, move %s to %s\n' "$WORK_FOLDER/previous-$name" "$URAKLE_INSTALL_DIR/$name" >&2
+      fi
+    done
+  fi
+  if [ "$is_put_back" = "1" ]; then
+    rm -rf "$WORK_FOLDER"
+  fi
 }
 
 main() {
@@ -99,34 +193,38 @@ main() {
   platform="$(detect_platform)"
   arch="$(detect_arch)"
 
-  local tmp_dir
-  tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "${tmp_dir:-}"' EXIT
-
   mkdir -p "$URAKLE_INSTALL_DIR" "$URAKLE_BIN_DIR"
+  trap clean_up EXIT
+  WORK_FOLDER="$(mktemp -d "$URAKLE_INSTALL_DIR/.urakle-update-XXXXXX")"
 
+  local node="node"
   if ! has_compatible_system_node; then
-    install_portable_node "$platform" "$arch" "$tmp_dir"
+    download_node "$platform-$arch" "$WORK_FOLDER/runtime"
+    node="$WORK_FOLDER/runtime/bin/node"
+  elif [ -x "$URAKLE_INSTALL_DIR/runtime/bin/node" ]; then
+    node="$URAKLE_INSTALL_DIR/runtime/bin/node"
   fi
 
-  local archive_path="$tmp_dir/urakle.tgz"
+  local archive="$WORK_FOLDER/urakle.tgz"
   if [ -n "$URAKLE_TARBALL" ]; then
     [ -f "$URAKLE_TARBALL" ] || fail "tarball not found: $URAKLE_TARBALL"
-    cp "$URAKLE_TARBALL" "$archive_path"
+    cp "$URAKLE_TARBALL" "$archive"
   else
-    local url
-    url="$(release_tarball_url)"
-    printf 'Downloading urakle (%s)...\n' "$URAKLE_VERSION"
-    download_file "$url" "$archive_path"
+    download_urakle "$archive"
   fi
 
-  mkdir -p "$tmp_dir/unpacked"
-  tar -xzf "$archive_path" -C "$tmp_dir/unpacked"
-  [ -d "$tmp_dir/unpacked/package" ] || fail "invalid release archive layout"
+  mkdir "$WORK_FOLDER/unpacked"
+  tar -xzf "$archive" -C "$WORK_FOLDER/unpacked"
+  [ -d "$WORK_FOLDER/unpacked/package" ] || fail "invalid release archive layout"
+  mv "$WORK_FOLDER/unpacked/package" "$WORK_FOLDER/app"
+  local entry="apps/server/bin/urakle.js"
+  chmod +x "$WORK_FOLDER/app/$entry"
+  local version
+  version="$("$node" --disable-warning=ExperimentalWarning "$WORK_FOLDER/app/$entry" --version)" ||
+    fail "the downloaded version does not start. Nothing was changed."
 
-  rm -rf "$URAKLE_INSTALL_DIR/app"
-  mv "$tmp_dir/unpacked/package" "$URAKLE_INSTALL_DIR/app"
-  chmod +x "$URAKLE_INSTALL_DIR/app/apps/server/bin/urakle.js"
+  put_in_place runtime
+  put_in_place app
 
   local resolved_install_dir
   resolved_install_dir="$(cd "$URAKLE_INSTALL_DIR" && pwd)"
@@ -143,9 +241,9 @@ exec node --disable-warning=ExperimentalWarning "\$INSTALL_DIR/app/apps/server/b
 EOF
   chmod +x "$launcher_path"
 
-  local installed_version
-  installed_version="$("$launcher_path" --version)"
-  printf 'Installed urakle %s to %s\n' "$installed_version" "$launcher_path"
+  "$launcher_path" --version >/dev/null || fail "the installed version does not start"
+  IS_INSTALLED=1
+  printf 'Installed urakle %s to %s\n' "$version" "$launcher_path"
 
   case ":${PATH:-}:" in
     *":$URAKLE_BIN_DIR:"*)

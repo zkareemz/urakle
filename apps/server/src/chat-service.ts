@@ -7,6 +7,7 @@ import {
   type ListedCustomProfile,
   type ModelListing,
   type ModelSelection,
+  type NamedAgentInput,
   type Profile,
   type ProfileSummary,
   type ServerMessage,
@@ -62,6 +63,11 @@ export type ChatService = {
   refuseNewTurns(): void;
 };
 
+export const maxAutomaticTurns = 10;
+export const pausedMessage =
+  `Paused after ${maxAutomaticTurns} turns in a row without a message from you, so that the agents do not use up your limits unattended. ` +
+  "Send a message to go on. The latest results go with it.";
+
 const defaultHistoryPage: PageLimits = { maxEvents: 1000, maxBytes: 1024 * 1024 };
 
 type SendMessage = Extract<ClientMessage, { type: "send" }>;
@@ -86,6 +92,8 @@ export function createChatService({
   taskWaitLimitMs,
 }: ChatServiceOptions): ChatService {
   const serverStartedAt = Date.now();
+  const createdChats = new Map<string, string>();
+  const automaticTurns = new Map<string, number>();
   const historyLoads = new WeakMap<Client, Map<string, symbol>>();
   const turns = createRunningTurns({
     store,
@@ -138,7 +146,8 @@ export function createChatService({
       case "hello":
         return reply(initMessage());
       case "create-chat": {
-        const chat = createChat(message);
+        const chat = unusedChatOf(message) ?? createChat(message);
+        createdChats.set(message.requestId, chat.id);
         broadcast({ type: "chat", chat });
         return reply({ type: "chat-created", requestId: message.requestId, chatId: chat.id });
       }
@@ -162,6 +171,7 @@ export function createChatService({
         return stop(message.chatId);
       case "save-agent": {
         const { agent, requestId } = message;
+        if (isSavedAlready(agent)) return reply({ type: "agent-saved", requestId });
         const saved = store.listAgents().find(({ id }) => id === agent.id);
         requireSelection(agent.profileId, agent, saved?.profileId === agent.profileId ? saved : undefined);
         store.saveAgent(agent);
@@ -199,6 +209,17 @@ export function createChatService({
     return defaultWorkingFolder === undefined ? init : { ...init, defaultWorkingFolder };
   }
 
+  function unusedChatOf({ requestId, ...wanted }: Extract<ClientMessage, { type: "create-chat" }>): Chat | undefined {
+    const chat = store.getChat(createdChats.get(requestId) ?? "");
+    const isSame =
+      chat?.title === "" &&
+      chat.profileId === wanted.profileId &&
+      chat.workingFolder === wanted.workingFolder &&
+      chat.model === wanted.model &&
+      chat.effort === wanted.effort;
+    return isSame ? chat : undefined;
+  }
+
   function createChat({ profileId, workingFolder, model, effort }: Extract<ClientMessage, { type: "create-chat" }>): Chat {
     requireSelection(profileId, { model, effort });
     if (logins?.isSignedOut(profileId)) {
@@ -222,6 +243,19 @@ export function createChatService({
     }
   }
 
+  function isSavedAlready(agent: NamedAgentInput): boolean {
+    if (agent.id !== undefined) return false;
+    return store.listAgents().some(
+      (saved) =>
+        saved.name === agent.name &&
+        saved.profileId === agent.profileId &&
+        saved.model === agent.model &&
+        saved.effort === agent.effort &&
+        (saved.description ?? "") === (agent.description?.trim() ?? "") &&
+        (saved.instructions ?? "") === (agent.instructions?.trim() ?? ""),
+    );
+  }
+
   function deleteChat(chatId: string) {
     const { parent } = requireChat(chatId);
     if (parent !== undefined) throw new RequestError("Delete the main chat to delete this one.", parent.chatId);
@@ -234,6 +268,7 @@ export function createChatService({
     store.deleteChat(chatId);
     images.remove(imageNames);
     tasks.forget(chatId);
+    automaticTurns.delete(chatId);
     for (const id of chatIds) broadcast({ type: "chat-deleted", chatId: id });
   }
 
@@ -337,7 +372,14 @@ export function createChatService({
     if (turns.isRefusingNew()) return;
     const chat = requireChat(chatId);
     const prompt = prompts.forResults(chat);
-    if (prompt !== undefined) beginMainTurn(chat, prompt);
+    if (prompt === undefined) return;
+    if (automaticTurnsOf(chatId) < maxAutomaticTurns) return beginMainTurn(chat, prompt);
+    tasks.keepFromContinuing(chatId);
+    turns.record(chatId, { type: "error", message: pausedMessage });
+  }
+
+  function automaticTurnsOf(chatId: string): number {
+    return automaticTurns.get(chatId) ?? 0;
   }
 
   function beginMainTurn(chat: Chat, { markReceived, ...prompt }: MainPrompt) {
@@ -352,6 +394,7 @@ export function createChatService({
         else if (!sendNextQueued(chatId)) tasks.continueIfReady(chatId);
       },
     });
+    automaticTurns.set(chatId, prompt.origin === "task-results" ? automaticTurnsOf(chatId) + 1 : 0);
   }
 
   function reportProblem(chatId: string, error: unknown) {

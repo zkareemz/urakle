@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { CircleAlert, Gauge, PanelLeftOpen, WifiOff, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CircleAlert, Gauge, PanelLeftOpen, WifiOff } from "lucide-react";
 import type { Chat, ClientMessage } from "@urakle/protocol";
 import { AgentLimitsPanel, LimitsDrawer } from "./agent-limits.tsx";
 import {
@@ -7,8 +7,9 @@ import {
   isConnected,
   openSubChat,
   selectedChat,
+  sidebarData,
   subChatsOf,
-  visibleNotice,
+  visibleNotices,
   type Action,
   type AppState,
 } from "./chat-state.ts";
@@ -21,7 +22,7 @@ import { newChatDraft } from "./saved-drafts.ts";
 import { SettingsView } from "./settings-view.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SubChatModal } from "./sub-chat-modal.tsx";
-import { ActionButton, panelSpace, RunStatus } from "./ui.tsx";
+import { ActionButton, Notice, panelSpace, RunStatus } from "./ui.tsx";
 import { withTransition } from "./view-transition.ts";
 
 type AppViewProps = {
@@ -56,7 +57,6 @@ export function AppView({
   const sidebar = useRef<HTMLDivElement>(null);
   const chat = selectedChat(state);
   const subChat = openSubChat(state);
-  const notice = visibleNotice(state);
   const connected = isConnected(state);
   const composing = formOpen || state.selectedChatId === undefined;
   const showsChat = !settingsOpen && !composing;
@@ -116,6 +116,12 @@ export function AppView({
     }, composing && !settingsOpen, () => newChat.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus());
   }
 
+  const onSettings = useStableCallback(() => goTo(() => setSettingsOpen(true), settingsOpen));
+  const onSelect = useStableCallback(selectChat);
+  const onSelectSubChat = useStableCallback(selectSubChat);
+  const onNew = useStableCallback(startChat);
+  const onCloseSidebar = useStableCallback(hideSidebar);
+
   return (
     <div className="app flex h-dvh overflow-hidden">
       <div
@@ -127,14 +133,14 @@ export function AppView({
         className={`w-full shrink-0 outline-none [view-transition-name:sidebar] md:w-panel ${sidebarOpen ? "flex" : "hidden"}`}
       >
         <Sidebar
-          state={state}
+          {...sidebarData(state)}
           creating={composing && !settingsOpen}
           settingsOpen={settingsOpen}
-          onSettings={() => goTo(() => setSettingsOpen(true), settingsOpen)}
-          onSelect={selectChat}
-          onSelectSubChat={selectSubChat}
-          onNew={startChat}
-          onClose={hideSidebar}
+          onSettings={onSettings}
+          onSelect={onSelect}
+          onSelectSubChat={onSelectSubChat}
+          onNew={onNew}
+          onClose={onCloseSidebar}
         />
       </div>
       <main
@@ -199,15 +205,9 @@ export function AppView({
                 <ActionButton variant="quiet" className="h-8! text-danger!" onPress={() => location.reload()}>Reload</ActionButton>
               </div>
             )}
-            {notice && (
-              <div className="enter flex max-h-[30dvh] items-center gap-3 overflow-y-auto rounded-xl bg-danger-soft py-2 pr-2 pl-4 text-sm text-danger" role="alert">
-                <CircleAlert size={16} />
-                <span className="flex-1 wrap-anywhere">{notice.message}</span>
-                <ActionButton variant="icon" className="text-danger!" aria-label="Dismiss" onPress={() => dispatch({ type: "dismiss-notice" })}>
-                  <X size={16} />
-                </ActionButton>
-              </div>
-            )}
+            {visibleNotices(state).map(({ message, chatId }) => (
+              <Notice key={chatId ?? "general"} message={message} onDismiss={() => dispatch({ type: "dismiss-notice", chatId })} />
+            ))}
           </div>
         </div>
         {settingsOpen && (
@@ -247,7 +247,7 @@ export function AppView({
               onPick={state.folderPicker ? (requestId) => send({ type: "pick-folder", requestId }) : undefined}
               onDiscardMessage={() => dispatch({ type: "discard-first-message" })}
               onCreate={(profileId, workingFolder, selection, message) => {
-                const requestId = crypto.randomUUID();
+                const requestId = state.createRequestId ?? crypto.randomUUID();
                 const sent = send({ type: "create-chat", requestId, profileId, workingFolder, ...selection });
                 if (sent) dispatch({ type: "create-chat-sent", requestId, ...message });
                 return sent;
@@ -259,22 +259,15 @@ export function AppView({
           <div className={`min-h-0 flex-1 flex-col ${showsChat ? "flex" : "hidden"}`}>
             <ChatView
               key={chat.id}
-              initialDraft={initialDraft ?? drafts?.load(chat.id)}
-              onDraftChange={(message) => drafts?.save(chat.id, message)}
               chat={chat}
               state={state}
-              onSend={(message) => {
-                const requestId = state.submissions[chat.id]?.requestId ?? crypto.randomUUID();
-                const sent = send({ type: "send", requestId, chatId: chat.id, ...message });
-                if (sent) dispatch({ type: "prompt-sent", chatId: chat.id, requestId, ...message });
-                return sent;
+              dispatch={dispatch}
+              send={send}
+              draft={{
+                initial: initialDraft ?? drafts?.load(chat.id),
+                onChange: (message) => drafts?.save(chat.id, message),
               }}
-              onDiscardSubmission={() => dispatch({ type: "discard-submission", chatId: chat.id })}
-              onListFiles={(folder) => send({ type: "list-files", chatId: chat.id, folder })}
-              onSendQueued={(requestId) => send({ type: "send-queued", chatId: chat.id, requestId })}
-              onRemoveQueued={(requestId) => send({ type: "remove-queued", chatId: chat.id, requestId })}
               onOpenSubChat={(chatId) => selectSubChat(chat.id, chatId)}
-              onStop={() => send({ type: "stop", chatId: chat.id })}
             />
           </div>
         )}
@@ -285,6 +278,7 @@ export function AppView({
           chat={subChat}
           state={state}
           onStop={() => send({ type: "stop", chatId: subChat.id })}
+          onDismissNotice={() => dispatch({ type: "dismiss-notice", chatId: subChat.id })}
           onClose={() => dispatch({ type: "open-sub-chat", chatId: undefined })}
         />
       )}
@@ -299,6 +293,15 @@ export function AppView({
       )}
     </div>
   );
+}
+
+function useStableCallback<Args extends unknown[]>(callback: (...args: Args) => void): (...args: Args) => void {
+  const latest = useRef(callback);
+  useLayoutEffect(() => {
+    latest.current = callback;
+  });
+  const [stable] = useState(() => (...args: Args) => latest.current(...args));
+  return stable;
 }
 
 function ChatTitle({ chat }: { chat: Chat }) {

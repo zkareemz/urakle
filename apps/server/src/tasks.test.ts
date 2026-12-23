@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { AgentSkill, Chat, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type Store } from "@urakle/store";
-import { createChatService, type ChatMessage, type ChatService } from "./chat-service.ts";
+import { createChatService, maxAutomaticTurns, pausedMessage, type ChatMessage, type ChatService } from "./chat-service.ts";
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createProfiles } from "./profiles.ts";
@@ -964,4 +964,50 @@ test("only images that were sent in the chat are given, and a refused task leave
   assert.throws(() => give("review", "Look", false, undefined, [photo]), /no longer available/);
   assert.deepEqual(subChats(), []);
   assert.ok(!eventsOf(main.id).some(({ type }) => type === "task-started"));
+});
+
+test("an agent that hands out a task in every automatic turn is paused at the limit, and your next message starts the count again", () => {
+  const delegateUntilPaused = (mainRun: FakeRun): FakeRun => {
+    for (let round = 0; round <= 2 * maxAutomaticTurns; round++) {
+      const { run } = give("review", `Round ${runs.length}`);
+      mainRun.end();
+      const before = runs.length;
+      run.answer(`Result ${before}`);
+      run.end();
+      if (runs.length === before) return run;
+      mainRun = runs.at(-1)!;
+      mainRun.line(JSON.parse(sessionLine));
+    }
+    return assert.fail("The automatic turns were not paused");
+  };
+  const automatic = () => promptsOf(main.id).filter(({ origin }) => origin === "task-results").length;
+  const pauses = () => eventsOf(main.id).filter((event) => event.type === "error" && event.message === pausedMessage).length;
+
+  delegateUntilPaused(send("Use #review"));
+  assert.deepEqual([automatic(), pauses()], [maxAutomaticTurns, 1]);
+  assert.equal(store.getChat(main.id)?.status, "idle");
+  assert.ok(broadcasts.some((message) => message.type === "event" && message.event.type === "error"));
+  const lastResult = `Result ${runs.length}`;
+
+  const next = send("Go on");
+  assert.ok(next.prompt.includes(lastResult));
+  delegateUntilPaused(next);
+  assert.deepEqual([automatic(), pauses()], [2 * maxAutomaticTurns, 2]);
+
+  const kept = `Result ${runs.length}`;
+  const command = send("/compact");
+  assert.equal(command.prompt, "/compact");
+  command.end();
+  assert.deepEqual([automatic(), pauses()], [2 * maxAutomaticTurns, 2]);
+  assert.ok(send("Go on").prompt.includes(kept));
+});
+
+test("saving a new agent again exactly as it was saved counts as saved, and any difference is refused", () => {
+  const agent = { name: "docs", profileId: "agent", model: "big", effort: "high", description: " Writes docs " };
+  const save = (change: object = {}) => handle({ type: "save-agent", requestId: "one", agent: { ...agent, ...change } })[0]?.type;
+  assert.deepEqual([save(), save()], ["agent-saved", "agent-saved"]);
+  assert.equal(store.listAgents().filter(({ name }) => name === "docs").length, 1);
+  for (const change of [{ description: "Other" }, { model: undefined, effort: undefined }, { instructions: "More" }]) {
+    assert.equal(save(change), "error", JSON.stringify(change));
+  }
 });

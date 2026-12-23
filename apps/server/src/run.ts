@@ -11,11 +11,13 @@ import { checkCustomProfiles } from "./custom-profiles.ts";
 import { defaultPort, serverName, startServer, type RunningServer } from "./index.ts";
 import { installation } from "./installation.ts";
 import type { CheckedCustomProfile } from "./profiles.ts";
+import { findRunning, removeAddress, saveAddress } from "./running-address.ts";
 import { startupMessages } from "./startup-messages.ts";
 import { supportedProfiles } from "./supported-profiles.ts";
 import { watchForUpdates } from "./update-watch.ts";
 
 export type Companion = { close(): Promise<void> };
+export type RunOptions = { openRunning?(serverUrl: string): void };
 export type AfterStart = (serverUrl: string, stopping: AbortSignal) => Promise<Companion | undefined>;
 
 const shutdownSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -24,7 +26,7 @@ const exitGraceMs = 1000;
 const companionStartLimitMs = 15_000;
 const slowLookupNoticeMs = 3000;
 
-export async function run(afterStart: AfterStart): Promise<void> {
+export async function run(afterStart: AfterStart, options: RunOptions = {}): Promise<void> {
   const shutdown = new AbortController();
   let crashing = false;
   const stopAgentsAndExit = (error: unknown) => {
@@ -38,17 +40,20 @@ export async function run(afterStart: AfterStart): Promise<void> {
   process.on("unhandledRejection", stopAgentsAndExit);
   onWatchdogMessage((message) => console.error(`${serverName}: ${message}`));
   try {
-    await start(afterStart, shutdown);
+    await start(afterStart, options, shutdown);
   } catch (error) {
     console.error(`${serverName}: ${describe(error)}`);
     process.exitCode = 1;
   }
 }
 
-async function start(afterStart: AfterStart, shutdown: AbortController): Promise<void> {
-  const { appDataFolder, dbPath, imagesFolder } = paths();
+async function start(afterStart: AfterStart, { openRunning }: RunOptions, shutdown: AbortController): Promise<void> {
+  const { appDataFolder, dbPath, imagesFolder, addressPath } = paths();
   const config = loadConfig();
-  const store = openStore(dbPath, appDataFolder);
+  const store = openStore(dbPath);
+  if (store === undefined) return leadToRunning(appDataFolder, addressPath, openRunning);
+  const forgetAddress = () => changeAddress(() => removeAddress(addressPath));
+  forgetAddress();
   const messages = startupMessages();
   messages.openToOthers(accessWarnings(dbPath));
   let server: RunningServer | undefined;
@@ -57,6 +62,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   let lastMessageAt = 0;
   const stop = () => {
     messages.stopped();
+    if (stopping === undefined) forgetAddress();
     return (stopping ??= Promise.allSettled([server?.close(), closeCompanion(companionStart)])
       .then(([closed]) => {
         if (closed.status === "fulfilled") printStopProblems(closed.value);
@@ -103,6 +109,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   }
   if (shutdown.signal.aborted) return stop();
   const { url, announceUpdate } = server;
+  changeAddress(() => saveAddress(addressPath, url));
   messages.started(installation.version, url);
   if (!process.env.URAKLE_NO_UPDATE_CHECK && looksForUpdates(installation.folder)) {
     watchForUpdates(shutdown.signal, (update) => {
@@ -152,15 +159,38 @@ async function closeCompanion(companionStart: Promise<Companion | undefined> | u
   }
 }
 
-function openStore(dbPath: string, appDataFolder: string): Store {
+async function leadToRunning(
+  appDataFolder: string,
+  addressPath: string,
+  openRunning: RunOptions["openRunning"],
+): Promise<void> {
+  const inUse = `${appName} is already running with the data folder ${appDataFolder} (or another program has its database open)`;
+  if (openRunning === undefined) throw new Error(`${inUse}. Use that ${appName}, or stop it before starting another.`);
+  const runningUrl = await findRunning(addressPath);
+  if (runningUrl === undefined) {
+    throw new Error(
+      `${inUse}, but it does not answer. If it is just starting or stopping, try again in a few seconds. Otherwise stop it before starting another.`,
+    );
+  }
+  console.log(`${appName} is already running on ${runningUrl}`);
+  openRunning(runningUrl);
+}
+
+function changeAddress(change: () => void): void {
+  try {
+    change();
+  } catch (error) {
+    console.error(`${serverName}: Could not update the file with the address of ${appName}: ${describe(error)}`);
+  }
+}
+
+function openStore(dbPath: string): Store | undefined {
   try {
     return openSqliteStore(dbPath);
   } catch (error) {
     if (error instanceof DatabaseDamagedError) throw new Error(recoverySteps(dbPath, error.copyPath));
-    if (!(error instanceof DatabaseInUseError)) throw error;
-    throw new Error(
-      `${appName} is already running with the data folder ${appDataFolder} (or another program has its database open). Use that ${appName}, or stop it before starting another.`,
-    );
+    if (error instanceof DatabaseInUseError) return undefined;
+    throw error;
   }
 }
 

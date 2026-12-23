@@ -34,6 +34,8 @@ export function createClaudeParser({ onLimits }: ParserOptions = {}): AgentParse
   let hasTurnStarted = false;
   let hasShownSomething = false;
   let hasUnrecognizedReply = false;
+  let unfinishedText = "";
+  let isNewMessage = false;
 
   const lineParser = createLineParser("Claude Code", (line) => {
     const message = parseJsonObject(line);
@@ -41,7 +43,7 @@ export function createClaudeParser({ onLimits }: ParserOptions = {}): AgentParse
       case "system":
         return readSystemMessage(message);
       case "stream_event":
-        return readTextDelta(message);
+        return isFromSubAgent(message) ? [] : readStreamEvent(message);
       case "assistant":
         return isFromSubAgent(message) ? readToolCalls(message) : readAssistant(message);
       case "user":
@@ -63,13 +65,27 @@ export function createClaudeParser({ onLimits }: ParserOptions = {}): AgentParse
     push(line) {
       const events = lineParser.push(line);
       if (events.some(isVisible)) hasShownSomething = true;
-      return events;
+      return events.some(({ type }) => type === "error") ? [...finishText(), ...events] : events;
     },
     flush(outcome) {
-      const events = lineParser.flush?.(outcome) ?? [];
+      const events = [...finishText(), ...(lineParser.flush?.(outcome) ?? [])];
       return outcome?.stoppedByUser ? events : [...events, ...readMissingReply()];
     },
   };
+
+  function readStreamEvent({ event }: JsonObject): AgentEventBody[] {
+    if (!isJsonObject(event)) return [];
+    if (event.type === "message_start") isNewMessage = true;
+    const text = event.type === "content_block_delta" ? textDeltaOf(event.delta) : undefined;
+    if (text === undefined) return [];
+    unfinishedText = isNewMessage ? text : unfinishedText + text;
+    isNewMessage = false;
+    return [{ type: "text-delta", text }];
+  }
+
+  function finishText(): AgentEventBody[] {
+    return unfinishedText.trim() === "" ? [] : sendText(unfinishedText);
+  }
 
   function readMissingReply(): AgentEventBody[] {
     if (hasShownSomething || !hasUnrecognizedReply) return [];
@@ -126,6 +142,7 @@ export function createClaudeParser({ onLimits }: ParserOptions = {}): AgentParse
   }
 
   function sendText(text: string, messageId?: string): AgentEventBody[] {
+    unfinishedText = "";
     sentTexts.set(text, messageId);
     return [messageId === undefined ? { type: "text", text } : { type: "text", text, messageId }];
   }
@@ -172,12 +189,9 @@ function readToolCalls(message: JsonObject): AgentEventBody[] {
   return readBlocks(message, () => []);
 }
 
-function readTextDelta(message: JsonObject): AgentEventBody[] {
-  const { event } = message;
-  if (isFromSubAgent(message) || !isJsonObject(event) || event.type !== "content_block_delta") return [];
-  const { delta } = event;
-  if (!isJsonObject(delta) || delta.type !== "text_delta" || !isNonEmptyString(delta.text)) return [];
-  return [{ type: "text-delta", text: delta.text }];
+function textDeltaOf(delta: unknown): string | undefined {
+  if (!isJsonObject(delta) || delta.type !== "text_delta" || !isNonEmptyString(delta.text)) return undefined;
+  return delta.text;
 }
 
 function readToolCall({ id: callId, name, input }: JsonObject): AgentEventBody[] {

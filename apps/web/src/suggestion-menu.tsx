@@ -22,7 +22,7 @@ type Menu = {
   insert(index: number): Insertion;
 };
 
-type MenuSources = {
+export type MenuSources = {
   skills?: ChatSkills;
   files?: ChatFolders;
   agents?: readonly NamedAgent[];

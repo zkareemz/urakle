@@ -27,8 +27,8 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
     isOptional(optional.folderPicker, isTrue) &&
     isOptional(optional.serverStartedAt, isNumber) &&
     isOptional(optional.defaultWorkingFolder, isString),
-  "folder-picked": ({ requestId, folder, unavailable }) =>
-    isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue),
+  "folder-picked": ({ requestId, folder, unavailable, busy }) =>
+    isString(requestId) && isOptional(folder, isString) && isOptional(unavailable, isTrue) && isOptional(busy, isTrue),
   "update-available": ({ update }) =>
     isObject(update) && isString(update.version) && isString(update.currentVersion) && isString(update.command),
   agents: ({ agents }) => isListOf(agents, isNamedAgent),

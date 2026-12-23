@@ -51,6 +51,7 @@ export type Tasks = {
   mainEvent(event: ChatEvent): void;
   mainTurnEnded(chatId: string, reason: TurnEndBody["reason"]): void;
   continueIfReady(chatId: string): void;
+  keepFromContinuing(chatId: string): void;
   isWorking(chatId: string): boolean;
   stopAll(chatId: string): void;
   forget(chatId: string): void;
@@ -126,6 +127,7 @@ export function createTasks({
       notify();
     },
     continueIfReady,
+    keepFromContinuing,
     isWorking: (chatId) => runningTasks(chatId).length > 0,
     stopAll,
     forget(chatId) {

@@ -11,6 +11,7 @@ import { createChatService, type ChatMessage, type ChatService, type Client } fr
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createProfiles } from "./profiles.ts";
+import { maxRunningTurns } from "./running-turns.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
   return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
@@ -829,4 +830,22 @@ test("deleting a chat deletes the images of its sent and queued messages, and no
   runs[0]!.exit({});
   assert.deepEqual(handle({ type: "delete-chat", chatId }), []);
   assert.deepEqual(names.map((name) => images.find(name) !== undefined), [false, false, true]);
+});
+
+test("no more turns than the limit run at the same time, and a chat can start once one has ended", () => {
+  const chats = Array.from({ length: maxRunningTurns + 1 }, () => store.createChat({ profileId: "agent", workingFolder: folder }).id);
+  const last = chats.at(-1)!;
+  const start = (id: string) => {
+    const replies: ServerMessage[] = [];
+    service.handle({ type: "send", requestId: `to-${id}`, chatId: id, prompt: "hello" }, { reply: (message) => replies.push(message), drained: async () => true });
+    return replies;
+  };
+  for (const id of chats.slice(0, -1)) assert.deepEqual(start(id), []);
+  const [refusal] = start(last);
+  assert.ok(refusal?.type === "error" && refusal.chatId === last && refusal.requestId === `to-${last}`);
+  assert.match(refusal.message, /50 agents are already working/);
+  runs[0]?.line(sessionLine);
+  runs[0]?.exit({});
+  assert.deepEqual(start(last), []);
+  assert.equal(runs.length, maxRunningTurns + 1);
 });

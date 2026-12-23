@@ -1,4 +1,4 @@
-import { ShieldOff } from "lucide-react";
+import { CircleAlert, ShieldOff, X } from "lucide-react";
 import { Button, type ButtonProps } from "react-aria-components";
 
 export function Mark({ size = 26 }: { size?: number }) {
@@ -36,6 +36,23 @@ export function ActionButton({ variant = "primary", className = "", ...props }: 
       {...props}
       className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-xl text-sm font-medium transition data-pressed:scale-[.98] data-disabled:opacity-45 ${variants[variant]} ${className}`}
     />
+  );
+}
+
+type NoticeProps = { message: string; className?: string; onDismiss(): void };
+
+export function Notice({ message, className = "", onDismiss }: NoticeProps) {
+  return (
+    <div
+      role="alert"
+      className={`enter flex max-h-[30dvh] items-center gap-3 overflow-y-auto rounded-xl bg-danger-soft py-2 pr-2 pl-4 text-sm text-danger ${className}`}
+    >
+      <CircleAlert size={16} />
+      <span className="flex-1 wrap-anywhere">{message}</span>
+      <ActionButton variant="icon" className="text-danger!" aria-label="Dismiss" onPress={onDismiss}>
+        <X size={16} />
+      </ActionButton>
+    </div>
   );
 }
 

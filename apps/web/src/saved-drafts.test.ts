@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ServerMessage, StoredEventBody } from "@urakle/protocol";
-import { initialState, reduce, visibleNotice, type AppState } from "./chat-state.ts";
-import { loadDraft, loadSubmissions, saveDraft, saveSubmissions, type DraftStorage } from "./saved-drafts.ts";
+import { initialState, reduce, visibleNotices, type AppState } from "./chat-state.ts";
+import { loadDraft, loadSubmissions, newChatDraft, removeOtherDrafts, saveDraft, saveSubmissions, type DraftStorage } from "./saved-drafts.ts";
 
 function memoryStorage(): DraftStorage & { items: Map<string, string> } {
   const items = new Map<string, string>();
@@ -11,6 +11,10 @@ function memoryStorage(): DraftStorage & { items: Map<string, string> } {
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => void items.set(key, value),
     removeItem: (key) => void items.delete(key),
+    key: (index) => [...items.keys()][index] ?? null,
+    get length() {
+      return items.size;
+    },
   };
 }
 
@@ -18,6 +22,8 @@ const failingStorage: DraftStorage = {
   getItem: () => { throw new Error("blocked"); },
   setItem: () => { throw new Error("full"); },
   removeItem: () => { throw new Error("blocked"); },
+  key: () => { throw new Error("blocked"); },
+  get length(): number { throw new Error("blocked"); },
 };
 
 test("a draft is kept per chat and an empty one is removed", () => {
@@ -70,6 +76,7 @@ test("storage that is missing or refuses access loses drafts without failing", (
   for (const storage of [undefined, failingStorage]) {
     saveDraft(storage, "a", { prompt: "text", images: ["one.png"] });
     saveSubmissions(storage, { a: { requestId: "one", prompt: "hello", status: "sending" } });
+    removeOtherDrafts(storage, new Set());
     assert.equal(loadDraft(storage, "a"), undefined);
     assert.deepEqual(loadSubmissions(storage), {});
   }
@@ -90,9 +97,21 @@ test("after a reload, a prompt the server saved is cleared and one it never save
 
   const saved = afterReload(storage, [{ type: "user", prompt: "hello", requestId: "mine" }]);
   assert.deepEqual(saved.submissions, {});
-  assert.equal(saved.notice, undefined);
+  assert.deepEqual(visibleNotices(saved), []);
 
   const lost = afterReload(storage, []);
   assert.deepEqual(lost.submissions.a, { requestId: "mine", prompt: "hello", status: "not-sent" });
-  assert.match(visibleNotice(lost)?.message ?? "", /connection was lost/);
+  assert.match(visibleNotices(lost)[0]?.message ?? "", /connection was lost/);
+});
+
+test("drafts of chats that no longer exist are removed; those of New chat and existing chats stay", () => {
+  const storage = memoryStorage();
+  const draft = { prompt: "text", images: ["one.png"] };
+  for (const chatId of ["kept", "deleted", newChatDraft]) saveDraft(storage, chatId, draft);
+  saveSubmissions(storage, { kept: { requestId: "one", prompt: "hello", status: "sending" } });
+  storage.setItem("other", "value");
+  removeOtherDrafts(storage, new Set(["kept"]));
+  assert.deepEqual([loadDraft(storage, "kept"), loadDraft(storage, newChatDraft)], [draft, draft]);
+  assert.equal(loadDraft(storage, "deleted"), undefined);
+  assert.equal(storage.items.size, 6);
 });

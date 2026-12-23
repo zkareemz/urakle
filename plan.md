@@ -20,7 +20,7 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 ## Scope decisions
 - Agents: Claude Code, Codex and agy, chosen per chat.
 - Each chat stores the agent's session id; follow-ups resume it.
-- Everything an agent does is streamed to the browser. The database stores completed events, not live text.
+- Everything an agent does is streamed to the browser. The database stores completed events, not live text. A text that a stopped or failed turn cut off is stored as far as it got.
 - Agents run auto-approved, with each CLI's skip-permissions option. Approving actions in the browser is planned.
 - The working folder is chosen per chat. The server refuses its own folder and the app-data folder.
 - Stop ends the chat's whole process tree. All agents are stopped when the server stops.
@@ -38,7 +38,7 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 - The helper gets the address and the chat id as arguments, not env vars: agy can run through a shared server, so its shell may not see them.
 - One level only: named agents cannot hand out tasks. At most 8 tasks run at once per main chat.
 - Sub-chats are read-only and use the main chat's working folder.
-- If the main agent ends first, urakle starts its next turn with the results. Never after Stop or a failed turn.
+- If the main agent ends first, urakle starts its next turn with the results. Never after Stop or a failed turn. After 10 such turns in a row without a message from the user, it pauses.
 
 ## Modularity
 - One capability per package, with a small interface and a registry of implementations.

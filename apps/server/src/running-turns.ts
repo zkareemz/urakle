@@ -1,5 +1,5 @@
 import { getAdapter } from "@urakle/adapters";
-import type { Chat, ChatEvent, Profile, PromptOrigin, ServerMessage, TaskEventBody } from "@urakle/protocol";
+import type { Chat, ChatEvent, Profile, PromptOrigin, ServerMessage, StoredEventBody } from "@urakle/protocol";
 import type { run } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import type { AgentHelper } from "./agent-note.ts";
@@ -41,10 +41,12 @@ export type RunningTurns = {
   stop(chatId: string): void;
   markStopping(chatId: string): void;
   isStopping(chatId: string): boolean;
-  record(chatId: string, body: TaskEventBody): void;
+  record(chatId: string, body: StoredEventBody): void;
   refuseNew(): void;
   isRefusingNew(): boolean;
 };
+
+export const maxRunningTurns = 50;
 
 const survivorMessage =
   "Your message was not sent: the agent from the last turn could not be stopped and is still running. " +
@@ -96,6 +98,9 @@ export function createRunningTurns({
       throw new RequestError(survivorMessage, chatId);
     }
     if (prompt.trim() === "") throw emptyMessage(chatId);
+    if (turns.size >= maxRunningTurns) {
+      throw new RequestError(`${maxRunningTurns} agents are already working at the same time. Wait until one is done or stop one, then try again.`, chatId);
+    }
     const profile = requireProfile(chat.profileId, chatId);
     const adapter = getAdapter(profile.agent);
     if (adapter === undefined) throw new RequestError(`No adapter for agent "${profile.agent}".`, chatId);

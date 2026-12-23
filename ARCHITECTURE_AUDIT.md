@@ -249,7 +249,7 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent. On macOS the first turn, the follow-up and the long prompt were tried through the adapters and the runner, not in the app.
 - [x] The restrictions from section 2 are in the release notes. Every release gets them from `.github/release-notes.md`.
 
-**During the beta, in this order:** AUDIT-013 (limit automatic turns, since they cost users money), AUDIT-009 (keep Claude's half-written reply), AUDIT-012 (a second start opens the running urakle), AUDIT-018 to 020 (installers and release), then AUDIT-021 to 029.
+**During the beta:** AUDIT-013, 009, 012 and 018 to 029 are done, see section 7. Only the recorded real run for AUDIT-009 is open.
 
 ### Phase 3: structural refactoring
 
@@ -274,7 +274,7 @@ Start once T4 and T5 have been stable and the beta's first fixes are out.
 
 - **3.1** ships no migration. The schema version stays 4.
 - **3.5** changes behaviour in two cases, both named in D10. A Codex message that starts with `/word` now carries task results and the agent note. A task that starts with a path, such as `/tmp/log`, now gets the agent's instructions first.
-- **3.6** made the smallest fix of D8. Still open from D8: `ChatView` and `MessageInput` take many props, and every streamed piece of text re-renders the sidebar.
+- **3.6** made the smallest fix of D8. Row 8 of section 7 did the rest: `ChatView` takes 6 props and `MessageInput` 13, and streamed text no longer re-renders the sidebar.
 - **3.7** changed `plan.md`: prompts now go over stdin with all three CLIs. The length limit now belongs to the agent (900,000 bytes, agy 180,000), because agy cuts longer messages without an error. Results attached to a message can now be as long on Windows as elsewhere. The task helper's command still shows the chat id in the process list. Real CLIs were tried over stdin on macOS only; Linux and Windows belong to 2.9.
 
 ---
@@ -319,7 +319,7 @@ urakle sends no usage data, so these signals can only come from beta reports. Th
 
 ## 7. What Is Left (Start Here)
 
-**State on 2026-12-23:** every push to `main` is released on GitHub, npm and Homebrew, starting with 0.5.1. Phases 0 to 3 are done, except for step 2.9. The public beta stays **No-Go** until rows 1 and 2 below are done.
+**State on 2026-12-23:** every push to `main` is released on GitHub, npm and Homebrew, starting with 0.5.1. Phases 0 to 3 are done, except for step 2.9. Rows 3 to 8 below are done too, except for the recorded real run in row 4. The public beta stays **No-Go** until rows 1 and 2 are done.
 
 ### Missing, in this order
 
@@ -327,12 +327,21 @@ urakle sends no usage data, so these signals can only come from beta reports. Th
 | --- | --- | --- | --- | --- |
 | 1 | Try each real agent CLI in the app on macOS, Linux and Windows, as listed in step 2.9 | AUDIT-031 | Owner: needs the systems and accounts | The runs and CLI versions are recorded here |
 | 2 | Install from npm and Homebrew, and upgrade from 0.4.0 on Linux and Windows | AUDIT-032 | Owner | Old chats are still there |
-| 3 | Pause after a number of automatic turns in a row (T11) | AUDIT-013 | Agent | T11 passes |
-| 4 | Keep Claude's half-written reply after Stop (T8). Needs one recorded real run that is stopped | AUDIT-009 | Agent, with the owner's approval for the run | T8 passes |
-| 5 | A second start opens the running urakle | AUDIT-012 | Agent | |
-| 6 | Installers check checksums and swap folders safely; the actions in the workflows are pinned to commits. The release jobs already have only the rights they need, and the version no longer comes from a tag pushed by hand | AUDIT-018 to 020 | Agent | |
-| 7 | The remaining small findings | AUDIT-021 to 029 | Agent | |
-| 8 | Fewer props for `ChatView` and `MessageInput`; the sidebar does not re-render on every streamed text | Rest of D8 | Agent, only if it gets in the way | |
+| `[x]` 3 | Pause after a number of automatic turns in a row (T11) | AUDIT-013 | Agent | T11 passes |
+| `[x]` 4 | Keep Claude's half-written reply after Stop (T8). Done, except for the recorded real run that is stopped | AUDIT-009 | Owner: the real run | T8 passes |
+| `[x]` 5 | A second start opens the running urakle | AUDIT-012 | Agent | |
+| `[x]` 6 | Installers check checksums and swap folders safely; the actions in the workflows are pinned to commits. The release jobs already have only the rights they need, and the version no longer comes from a tag pushed by hand | AUDIT-018 to 020 | Agent | |
+| `[x]` 7 | The remaining small findings | AUDIT-021 to 029 | Agent | |
+| `[x]` 8 | Fewer props for `ChatView` and `MessageInput`; the sidebar does not re-render on every streamed text | Rest of D8 | Agent, only if it gets in the way | |
+
+**Status of rows 3 to 8, 2026-12-23:** done, tested with stand-in agents on macOS. Notes:
+
+- **3:** the limit is 10 automatic turns (`maxAutomaticTurns`). How long a turn has been running is not shown; the acceptance criteria do not ask for it.
+- **4:** T8 passes with made-up output for each way Claude could end after Stop. What it really prints is still to be recorded.
+- **5:** an urakle from before this change saves no address, so a second start next to it only says that it does not answer.
+- **6:** the install scripts are served from `main`, so a change to them reaches users at the merge, before the release. Node.js is pinned to v22.20.0 with its checksums, and `URAKLE_NODE_VERSION` is gone. Pinned actions: checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, configure-pages v5.0.0, upload-pages-artifact v4.0.0, deploy-pages v4.0.5. They get no fixes by themselves. The new Windows CI step for `install.ps1` passes, with stand-in downloads; a real download on Windows is still untried.
+- **7:** AUDIT-026 stays a known limit, because agy documents no option for it. AUDIT-023 also needed another journal mode: `secure_delete` alone leaves the deleted text in the journal file while urakle runs.
+- **`plan.md`** got two additions, approved by the owner on 2026-12-23: the pause of row 3 (Named agents, last point) and the cut-off text of row 4 (Scope decisions, third point).
 
 Before leaving beta: access control for the local server (AUDIT-001) and approving agent actions in the browser. See section 6. Rows 3 to 7 are described in `AUDIT_PART2_SECURITY_RELIABILITY.md`; its line numbers are from 0.4.0.
 

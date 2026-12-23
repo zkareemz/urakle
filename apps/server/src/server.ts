@@ -36,6 +36,9 @@ import {
 
 export const defaultPort = 4317;
 
+export const maxConnections = 100;
+export const serverHeader = { name: "server", value: "urakle" } as const;
+
 const host = "127.0.0.1";
 const reloadRequest: ServerMessage = {
   type: "error",
@@ -151,6 +154,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const serveTasks = serveTaskRequests(chats.tasks);
   const serveImageRequest = serveImages(images);
   const server = createServer((request, response) => {
+    response.setHeader(serverHeader.name, serverHeader.value);
     const path = pathOf(request);
     const isForImages = isImageRequest(path);
     if (path !== taskRequestPath && !isForImages) return serveFiles(request, response);
@@ -168,6 +172,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       return rejectUpgrade(socket, 400, "Bad Request");
     }
     if (!isSameLocalOrigin(request)) return rejectUpgrade(socket, 403, "Forbidden");
+    if (clients.size >= maxConnections) return rejectUpgrade(socket, 503, "Service Unavailable");
     const client = acceptWebSocket(request, socket, head);
     const connection = new AbortController();
     const stopUpdates = () => {
@@ -194,7 +199,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       if (message === undefined) return reply({ type: "error", message: "Unrecognized message." });
       if (message.type === "pick-folder") {
         const { requestId } = message;
-        if (closing || activePicker) return reply({ type: "folder-picked", requestId, unavailable: true });
+        if (closing) return reply({ type: "folder-picked", requestId, unavailable: true });
+        if (activePicker) return reply({ type: "folder-picked", requestId, busy: true });
         activePicker = connection;
         void chooseFolder(connection.signal).then(
           (folder) => reply({ type: "folder-picked", requestId, folder }),

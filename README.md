@@ -23,9 +23,9 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Choose a color theme at the end of **Settings**: Slate, Stone, Olive or Mist. The browser remembers it. Light and dark mode follow your system.
 - To change the agent, model or effort in **New chat**, select them in the message box. A picker opens over the page. Pick an agent on the left, then a dot on a model's line to set the model and effort together, which also closes the picker, or the model's name for its default effort. The arrow keys work too, and Escape closes the picker. The ring around each agent shows how much of its short-term limit is used. Your choices apply to the entire chat, including follow-ups.
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Raw HTML appears as text. Images on the web are not loaded; the text shows their descriptions. Image files on your computer appear below the text, see [Images from agents](#images-from-agents).
-- Each sidebar row shows the agent logo beside the chat title, with the working folder and model below it. A dot marks a chat that is running, or that has a running sub-chat. Hover over the logo for the profile name, or over the second line for the full path and effort.
+- Each sidebar row shows the agent logo beside the chat title, with the working folder and model below it. A dot marks a chat that is running, or that has a running sub-chat. An alert icon marks a chat that has a message for you, such as an error. Hover over the logo for the profile name, or over the second line for the full path and effort.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header. In a window at least 1024 pixels wide, hiding the sidebar or the limits panel leaves the chat where it is.
-- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn; the text you already see stays in the chat. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
 - Paste an image from the clipboard, such as a screenshot, to send it with your message. It appears above the text, and the × removes it. See [Images](#images).
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
@@ -47,7 +47,7 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - A named agent that needs an answer ends its task with a question. The chat's agent answers it in the same sub-chat, or asks you.
 - Up to 8 tasks run at the same time in a chat, all in the chat's working folder. Named agents cannot hand out tasks themselves.
 - **Stop** in the main chat stops its agent and every task. **Stop** in a sub-chat stops only that task, and the chat's agent is told.
-- If the chat's agent ends its reply while tasks are still running, urakle starts its next turn with the results once all have ended. A message you queued goes first and takes the results along. After Stop or a failed reply nothing continues by itself: the results go with your next message. Very long results are cut to fit, and say so.
+- If the chat's agent ends its reply while tasks are still running, urakle starts its next turn with the results once all have ended. A message you queued goes first and takes the results along. After 10 turns started this way in a row, without a message from you, urakle pauses and says so in the chat. After that pause, Stop or a failed reply, nothing continues by itself: the results go with your next message. Very long results are cut to fit, and say so.
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
@@ -159,6 +159,7 @@ If a CLI gives no clear answer, the profile stays usable. A `config.json` profil
 - macOS, Linux or Windows
 - At least one supported agent CLI installed and signed in
 - Node.js 22.18 or newer (`install.sh` and `install.ps1` download an isolated Node.js 22 runtime automatically if needed; `pnpm` is only required when building from source)
+- A recent browser: Chrome or Edge 111, Safari 16.4, Firefox 136, or newer. Tested in Chromium only.
 
 ## Install
 
@@ -198,7 +199,7 @@ urakle --version  # prints the installed version
 
 In a color terminal, urakle starts with its logo, version and address. Everywhere else it prints plain lines.
 
-`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`. On Windows, a separate `URAKLE_BIN_DIR` works only if the path of the install folder is plain ASCII.
+`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`. On Windows, a separate `URAKLE_BIN_DIR` works only if the path of the install folder is plain ASCII. Both scripts check each download against its checksum and keep the installed version if the new one does not start.
 
 ### Updates
 
@@ -272,7 +273,7 @@ urakle keeps its data (config, chat history and images) in the OS app-data folde
 - Windows: `%APPDATA%\urakle`
 - Override with `URAKLE_HOME` (the folder itself, not its parent).
 
-Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder exits with code 1 and says urakle is already running; use the one that is running, or stop it first. Other programs cannot read the database while urakle runs.
+Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder opens the running one in your browser and ends; with `--no-open` it only prints the address. If the running one does not answer, the second start says so and exits with code 1. `pnpm dev` opens nothing and always exits with code 1 then. Other programs cannot read the database while urakle runs.
 
 When a new version of urakle changes the structure of the database (`urakle.sqlite`), it first saves a copy next to it, `urakle.sqlite.backup`. Only the latest copy is kept, and it needs as much free disk space as the database. If the copy cannot be made, urakle does not start and changes nothing.
 
@@ -314,6 +315,8 @@ For now agents run with **all permissions auto-approved**: they can edit files a
 - Do not forward its port, for example over SSH, through an editor's remote session or from a container.
 
 The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin. For Codex, the file paths of pasted images are visible, but not the images.
+
+Chats are stored as they are, including secrets that an agent prints or reads from a file. Only the error output of failed turns is masked.
 
 ## Releasing
 
