@@ -7,7 +7,6 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 
 ## Read first
 - `plan.md`: goals, product rules, scope. The source of truth; if a task disagrees with it, stop and ask.
-- `ARCHITECTURE_AUDIT.md`, section 5: the ordered roadmap and its status. Work on one step at a time, in order, unless told otherwise.
 - `known-limits.md`: accepted risks and known gaps.
 - `GLOSSARY.md`: use these terms in code, docs and messages.
 
@@ -17,12 +16,11 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 - Don't assume or guess: find evidence (code, docs, running the tool) or ask.
 
 ## Workflow for a task
-1. Read the roadmap step and the findings it names; check that the steps before it are marked done.
-2. Mark it `[~]` in the roadmap.
-3. Implement only what the step and its findings ask for; note anything extra as a suggestion instead.
-4. Meet the acceptance criteria of its phase; build, typecheck and tests pass.
-5. Update `README.md`, `GLOSSARY.md` and `known-limits.md` if the step changed what they describe.
-6. Mark it `[x]` and summarize what changed and anything left open.
+1. Read what `plan.md` and `known-limits.md` say about it.
+2. Implement only what the task asks for; note anything extra as a suggestion instead.
+3. Build, typecheck and tests pass.
+4. Update `README.md`, `GLOSSARY.md` and `known-limits.md` if the task changed what they describe.
+5. Summarize what changed and anything left open.
 
 ## Product rules (never break)
 - Nothing specific to one user or machine in code: no personal paths, account names, usernames or fixed agent lists.
@@ -41,7 +39,7 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 - Erasable syntax only: no enums, namespaces or parameter properties.
 - No code comments; make the code clear through naming and structure.
 - Tests with `node:test`, next to the package they test.
-- Tests never call real agent CLIs; adapters are tested against fixtures in `packages/adapters/fixtures/`.
+- Tests never call real agent CLIs. Ask the owner before each manual run with one, because it uses their accounts. Adapters are tested against fixtures in `packages/adapters/fixtures/`.
 
 ## Safety
 - Never point an agent at this repo or the app-data folder as its working folder; use a throwaway folder for manual runs.

@@ -1,10 +1,10 @@
 # Known limits
 
-Accepted risks, known gaps and things nobody has tried yet. Add new ones when a step closes; remove one when it is fixed. Defects with a planned fix are in [`ARCHITECTURE_AUDIT.md`](ARCHITECTURE_AUDIT.md).
+Accepted risks, known gaps and things nobody has tried yet. Add new ones when a task ends; remove one when it is fixed.
 
 ## Owner decisions
 
-### The local server has no access control (AUDIT-001)
+### The local server has no access control
 **Accepted for the beta on 2026-12-23.** Any program on the computer that can reach local ports can read the chats and start agents, which run commands without asking. That includes programs of other OS accounts and sandboxed programs with network access. Websites cannot: their requests are refused.
 
 As long as this is open:
@@ -12,10 +12,16 @@ As long as this is open:
 - Its port must not be forwarded, for example over SSH, by an editor's remote session or from a container.
 - The README and the release notes say so. The text for the notes is in `.github/release-notes.md`.
 
-**Revisit** before leaving beta, or as soon as someone wants to use urakle on a shared or remote computer.
+**Revisit** before leaving beta, or as soon as someone wants to use urakle on a shared or remote computer. When it is built:
+- Give the task helper its secret in a private file in the app-data folder and pass only the path. Environment variables may not reach agy's shell.
+- Keep the secret out of the address that urakle opens: it is passed to another program as an argument, which other accounts can see.
+- Put the port in the cookie's name. Browsers share cookies between all ports of `127.0.0.1`.
 
 ### Windows stays in the beta
-**Decided on 2026-12-23.** The beta covers macOS, Linux and Windows. It therefore waits until the Windows items in section 4 of the audit are closed.
+**Decided on 2026-12-23.** The beta covers macOS, Linux and Windows.
+
+### The manual checks before the beta are done
+**Confirmed by the owner on 2026-12-24:** the runs with each real agent CLI on macOS, Linux and Windows, the installs from npm and Homebrew, and the upgrade from 0.4.0. The CLI versions and results were not written down.
 
 ## Agents and turns
 - The commands an agent runs are in the process list, which other programs and accounts can usually read. That includes the chat id in the task helper's command and usually the text of the task.
@@ -90,9 +96,7 @@ As long as this is open:
 - What Claude Code prints after Stop was never recorded. The half-written reply is tested with made-up output only.
 - The logo at startup in Windows terminals. Older Windows consoles get plain lines, because their fonts may lack the characters.
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
-- No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
-- The task helper's quoting with the shells that agents use on Windows.
 - The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, messages of chats, the reply after Stop, the folder choice in New chat, unsent drafts, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
-- Prompts over stdin and pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
+- Pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
 - Pasting images in browsers other than Chromium.
 - Images from real agents on Linux and Windows, and the paths of image files that agents name on Windows.

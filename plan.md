@@ -1,11 +1,12 @@
 # Plan: urakle
 
-The source of truth for goals, product rules and scope. The ordered work is in [`ARCHITECTURE_AUDIT.md`](ARCHITECTURE_AUDIT.md), section 5. Accepted risks and known gaps are in [`known-limits.md`](known-limits.md).
+The source of truth for goals, product rules and scope. Accepted risks and known gaps are in [`known-limits.md`](known-limits.md).
 
 ## Goal
 - Run one command: the server starts, a browser opens, you type a message and see the agent's reply stream in.
 - This is the core of a product for many users: nothing specific to one person or machine is hard-coded.
 - Next: a public beta on macOS, Linux and Windows, for computers with one OS account.
+- Before leaving beta: access control for the local server, and approving agent actions in the browser.
 
 ## Product rules
 - Name: urakle. Packages `@urakle/*`, env vars `URAKLE_*`, app-data folder `urakle`, command `urakle`.

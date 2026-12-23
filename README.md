@@ -326,6 +326,8 @@ Every push to `main` runs CI and then releases urakle on GitHub, npm and Homebre
 - **For a minor or major version,** set `version` in the root `package.json` to it in the same push. It is used when it is higher than the latest release.
 - **For no release,** put `[skip ci]` in the message of the pushed commit, or of the merge commit. That also skips CI and the website update for that push.
 
+The actions in the workflows are pinned to commits, so they get no fixes until someone updates them.
+
 If a step fails, use "Re-run failed jobs" on GitHub. The version stays the same, and what is already published is left alone.
 
 ## Repository layout
@@ -352,6 +354,5 @@ install.ps1    Windows PowerShell standalone installer
 
 - [`plan.md`](plan.md): goals, product rules, scope
 - [`known-limits.md`](known-limits.md): accepted risks and known gaps
-- [`ARCHITECTURE_AUDIT.md`](ARCHITECTURE_AUDIT.md): pre-beta findings and the roadmap in order
 - [`GLOSSARY.md`](GLOSSARY.md): terms used in code and docs
 - [`AGENTS.md`](AGENTS.md): instructions for AI coding agents working on this repo
