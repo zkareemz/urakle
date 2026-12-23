@@ -1049,7 +1049,7 @@ test("reports unknown profiles, chats and messages", async () => {
 test("carries messages larger than 64 KiB both ways", async () => {
   const client = await connect();
   const chatId = await createChat(client);
-  const prompt = "x".repeat(70_000);
+  const prompt = "€".repeat(25_000);
   sendPrompt(client, chatId, prompt);
   const user = await client.nextEvent(({ type }) => type === "user");
   assert.equal(user.type === "user" && user.prompt, prompt);
