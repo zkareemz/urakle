@@ -192,18 +192,19 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 | `[x]` 1.1 Browser tests T4 (create, send, stream, Stop, reload) and T5 (connection cut while sending) | Core journey, all of Phase 3 | `apps/web`, CI | M |
 | `[x]` 1.2 T2 (CLI that never answers) and T3 (render error), written to fail for now | AUDIT-003, 004 | `apps/server`, `apps/web` | S |
 | `[x]` 1.3 Run the core flow on Windows CI with a stand-in agent, then move the skipped tests over | AUDIT-006 | CI, `apps/server`, `packages/runner` | M |
-| `[~]` 1.4 Pin the pnpm version; require typecheck, build and tests on all three systems before merging | Every later step | `package.json`, CI | S |
+| `[x]` 1.4 Pin the pnpm version; require typecheck, build and tests on all three systems before merging | Every later step | `package.json`, CI | S |
 
 - **Decision needed first:** 1.1 adds a browser test tool as a development dependency. It is justified, because the message box is the least protected part of the main journey.
 - **Do 1.3 early.** It is the step most likely to uncover new defects, and Windows now decides the date of the whole beta.
 - **Acceptance:** T4 and T5 pass on today's behaviour; T2 and T3 fail for the expected reason. Merge those two together with their fixes, so that `main` stays green.
 - **Rollback:** tests and CI only. Remove a flaky test instead of retrying it.
 
-**Status, 2026-12-23:** 1.1 to 1.3 are done and pass on CI. Step 1.4 stays open until GitHub requires the checks. Notes for later steps:
+**Status, 2026-12-23:** done. Notes for later steps:
 
 - **T2 and T3 are on `main` as `todo` tests,** so they run and fail without turning CI red. They were tried against throwaway fixes and passed. Nothing reports a `todo` test that starts to pass: 2.1 and 2.5 must remove the mark (`failsUntilInitIsImmediate`, `failsUntilFixed`).
 - **1.1:** the browser tool is `playwright-core`, run by `node:test` in `apps/web/browser`, on Linux CI only. T4 does not check chat titles or the half-written reply after Stop, because AUDIT-010 and AUDIT-009 change them.
 - **1.3:** the Windows job runs all tests. Those that cannot work on Windows are skipped with the reason.
+- **1.4:** a GitHub ruleset on `main` requires the four CI jobs. Admins can bypass it, because GitHub often has no macOS runner free. A renamed CI job must be renamed in the ruleset too.
 - **2.4:** the Windows tests found two gaps, kept as `todo` tests on Windows (`failsOnWindows` in `run.test.ts`):
   - When urakle is force-killed or exits without stopping its agents, the agent ends, but a helper that it started detached keeps running.
   - Arguments that are too long give "Could not start the command (ENAMETOOLONG)" instead of saying what is too long. Step 2.6 covers the message box, not this text.
