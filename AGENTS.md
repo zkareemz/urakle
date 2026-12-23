@@ -52,5 +52,6 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 - `pnpm install`
 - `pnpm -r typecheck` (or `pnpm typecheck`)
 - `pnpm test`; one file: `node --conditions=development --test <file>`
+- `pnpm test:browser` (builds the app, then runs `apps/web/browser/` in Chromium with a stand-in agent; run `pnpm test:browser:install` once before)
 - `pnpm build`
 - `pnpm dev` (server from TypeScript sources + Vite dev server with hot reload) / `pnpm start` (build, then server, opens the browser; `--no-open` skips it)

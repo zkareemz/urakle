@@ -5,6 +5,7 @@
   "description": "Local browser UI for running and chatting with AI coding agent CLIs (Claude Code, Codex, agy).",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@10.34.9",
   "bin": {
     "urakle": "./apps/server/bin/urakle.js"
   },
@@ -31,6 +32,8 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck && tsc -p scripts/tsconfig.json",
     "test": "node --conditions=development --test \"packages/*/src/**/*.test.ts\" \"apps/*/src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
+    "test:browser": "pnpm build && node --test \"apps/web/browser/**/*.test.ts\"",
+    "test:browser:install": "pnpm --filter @urakle/web exec playwright-core install --only-shell chromium",
     "dev": "node --conditions=development apps/server/src/dev.ts",
     "dev:ui": "pnpm --filter @urakle/web dev:ui",
     "start": "pnpm build && node apps/server/bin/urakle.js",

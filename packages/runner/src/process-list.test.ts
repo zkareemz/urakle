@@ -14,7 +14,9 @@ import {
   type ProcessSource,
 } from "./process-list.ts";
 
-test("lists the current process", async () => {
+const readsProcesses = { skip: process.platform === "win32" && "urakle lists no processes on Windows" };
+
+test("lists the current process", readsProcesses, async () => {
   const current = (await listProcesses()).find(({ pid }) => pid === process.pid);
   assert.equal(current?.parentPid, process.ppid);
   assert.equal(current?.isZombie, false);
@@ -23,7 +25,7 @@ test("lists the current process", async () => {
   assert.equal(again?.startedAt, current?.startedAt);
 });
 
-test("recognizes an ended process that its parent did not collect", { skip: process.platform === "win32" }, async () => {
+test("recognizes an ended process that its parent did not collect", readsProcesses, async () => {
   const parent = spawn("/bin/sh", ["-c", "sleep 0.3 & exec sleep 30"], { stdio: "ignore" });
   try {
     const deadline = Date.now() + 15_000;

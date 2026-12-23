@@ -51,4 +51,4 @@ As long as this is open:
 ## Not tried yet
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app has no component or browser tests.
+- The web app is tested in Chromium only, and only its main journey and lost connections. Its components have no tests of their own.

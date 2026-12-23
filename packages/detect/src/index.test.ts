@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { Profile } from "@urakle/protocol";
 import { availableProfiles, registerDetector } from "./index.ts";
 
+const onWindows = process.platform === "win32";
 const previousPath = process.env.PATH;
 let folder: string;
 
@@ -20,14 +21,19 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+function writeProgram(name: string, commands: string[] = []): string {
+  const binaryPath = join(folder, onWindows ? `${name}.cmd` : name);
+  writeFileSync(binaryPath, [onWindows ? "@echo off" : "#!/bin/sh", ...commands, ""].join("\n"));
+  chmodSync(binaryPath, 0o755);
+  return binaryPath;
+}
+
 async function claudeProfiles(userProfiles: Profile[]) {
   return (await availableProfiles(userProfiles)).profiles.filter(({ agent }) => agent === "claude");
 }
 
 test("finds Claude and offers it next to the user's profiles", async () => {
-  const binaryPath = join(folder, "claude");
-  writeFileSync(binaryPath, '#!/bin/sh\necho "2.1.352 (Claude Code)"\n');
-  chmodSync(binaryPath, 0o755);
+  const binaryPath = writeProgram("claude");
   const work = { id: "claude-work", label: "Claude (work)", agent: "claude", env: { CLAUDE_CONFIG_DIR: "/work" } };
 
   assert.deepEqual(await claudeProfiles([work]), [
@@ -41,18 +47,14 @@ test("offers nothing when Claude is not installed", async () => {
 });
 
 test("finds Codex and offers it", async () => {
-  const binaryPath = join(folder, "codex");
   assert.deepEqual((await availableProfiles([])).profiles, []);
-  writeFileSync(binaryPath, '#!/bin/sh\necho "codex-cli 0.179.0"\n');
-  chmodSync(binaryPath, 0o755);
+  const binaryPath = writeProgram("codex");
   assert.deepEqual((await availableProfiles([])).profiles, [{ id: "codex", label: "Codex", agent: "codex", binaryPath }]);
 });
 
 test("finds agy and offers it", async () => {
-  const binaryPath = join(folder, "agy");
   assert.deepEqual((await availableProfiles([])).profiles, []);
-  writeFileSync(binaryPath, "#!/bin/sh\necho 1.6.1\n");
-  chmodSync(binaryPath, 0o755);
+  const binaryPath = writeProgram("agy");
   assert.deepEqual((await availableProfiles([])).profiles, [{ id: "agy", label: "agy", agent: "agy", binaryPath }]);
 });
 
@@ -68,10 +70,8 @@ test("Claude already has a detector", () => {
 });
 
 function writeRecordingAgent(name: string): { binaryPath: string; wasLaunched(): boolean } {
-  const binaryPath = join(folder, name);
-  const recordPath = `${binaryPath}.launched`;
-  writeFileSync(binaryPath, `#!/bin/sh\necho ran > "${recordPath}"\necho 1.0.0\n`);
-  chmodSync(binaryPath, 0o755);
+  const recordPath = join(folder, `${name}.launched`);
+  const binaryPath = writeProgram(name, [`echo ran > "${recordPath}"`]);
   return { binaryPath, wasLaunched: () => existsSync(recordPath) };
 }
 

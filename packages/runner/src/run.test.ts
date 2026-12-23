@@ -16,6 +16,12 @@ const waitLimitMs = 15_000;
 const neverReachedMs = 60_000;
 const selfDestruct = `setTimeout(() => process.exit(99), 30_000);`;
 const ignoreSigterm = `process.on("SIGTERM", () => {});`;
+const onWindows = process.platform === "win32";
+const skipOnWindows = (reason: string | false) => ({ skip: onWindows && reason });
+const readsPs = skipOnWindows("reads the process list with ps");
+const usesProcessGroups = skipOnWindows("Windows has no process groups");
+const followsParentIds = skipOnWindows("the parent id of a process does not change on Windows when the parent ends");
+const stopsHelperLeftBehind = skipOnWindows("Windows does not notice a helper that outlives its command, see known-limits.md");
 
 let folder: string;
 let startedPids: number[];
@@ -28,7 +34,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const pid of startedPids) if (isAlive(pid)) process.kill(pid, "SIGKILL");
   await stopAll();
-  rmSync(folder, { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 type Recording = {
@@ -90,6 +96,10 @@ async function waitUntil(condition: () => boolean, description: string): Promise
     if (Date.now() > deadline) assert.fail(`timed out waiting for ${description}`);
     await delay(10);
   }
+}
+
+function killedBy(signal: NodeJS.Signals): { code: number | null; signal: NodeJS.Signals | null } {
+  return onWindows ? { code: 1, signal: null } : { code: null, signal };
 }
 
 function isAlive(pid: number): boolean {
@@ -177,7 +187,7 @@ test("streams stderr and reports its last bytes with a failing exit code", async
   assert.equal(stderr.join(""), "x".repeat(100_000) + "the end é");
 });
 
-test("reports the signal of a command that was not stopped by the user", async () => {
+test("reports the signal of a command that was not stopped by the user", skipOnWindows("Windows has no signals"), async () => {
   const { exited } = runScript(`process.kill(process.pid, "SIGKILL");`);
   const { code, signal, stoppedByUser } = await exited;
   assert.deepEqual({ code, signal, stoppedByUser }, { code: null, signal: "SIGKILL", stoppedByUser: false });
@@ -232,7 +242,7 @@ test("runs in the given folder with env added to the current environment", async
 });
 
 const secret = "secret-value";
-const spawnFailures: { name: string; options: () => Partial<RunOptions>; message: RegExp }[] = [
+const spawnFailures: { name: string; skip?: string; options: () => Partial<RunOptions>; message: RegExp }[] = [
   {
     name: "a missing binary",
     options: () => ({ command: join(folder, "missing-binary"), args: [secret] }),
@@ -240,6 +250,7 @@ const spawnFailures: { name: string; options: () => Partial<RunOptions>; message
   },
   {
     name: "a file that is not executable",
+    skip: "Windows has no permission to run a file",
     options: () => {
       writeFileSync(join(folder, "not-executable"), "");
       return { command: join(folder, "not-executable"), args: [secret] };
@@ -281,8 +292,8 @@ const spawnFailures: { name: string; options: () => Partial<RunOptions>; message
   },
 ];
 
-for (const { name, options, message } of spawnFailures) {
-  test(`${name} is reported once through onExit`, async () => {
+for (const { name, skip = false, options, message } of spawnFailures) {
+  test(`${name} is reported once through onExit`, skipOnWindows(skip), async () => {
     const { handle, lines, exits, exited } = record(options());
     assert.equal(exits.length, 0);
     const { spawnError, ...rest } = await exited;
@@ -326,7 +337,7 @@ test("stop also kills a grandchild", async () => {
   assert.ok(!isAlive(leader));
   assert.ok(!isAlive(helper));
   assert.equal(recording.exits.length, 1);
-  assert.equal(recording.exits[0]?.signal, "SIGTERM");
+  assert.equal(recording.exits[0]?.signal, killedBy("SIGTERM").signal);
   assert.equal(recording.exits[0]?.stoppedByUser, true);
 });
 
@@ -334,7 +345,7 @@ test("stop kills a command that ignores SIGTERM", async () => {
   const recording = runScript(ignoreSigterm + printsPidWhenReady("leader"));
   await announcedPid(recording, "leader");
   await recording.handle.stop();
-  assert.equal(recording.exits[0]?.signal, "SIGKILL");
+  assert.equal(recording.exits[0]?.signal, killedBy("SIGKILL").signal);
 });
 
 for (const stdio of ["inherit", "ignore"]) {
@@ -351,7 +362,7 @@ for (const stdio of ["inherit", "ignore"]) {
     recording.handle.onExit(() => (helperAliveAtExit = isAlive(helper)));
     await recording.handle.stop();
     assert.equal(helperAliveAtExit, false);
-    assert.equal(recording.exits[0]?.signal, "SIGTERM");
+    assert.equal(recording.exits[0]?.signal, killedBy("SIGTERM").signal);
   });
 }
 
@@ -373,7 +384,7 @@ test("stop can be called twice, and sends no signal after the exit", async (t) =
   assert.equal(finished.exits[0]?.stoppedByUser, false);
 });
 
-test("the exit is reported while something the command started keeps stdout open", async () => {
+test("the exit is reported while something the command started keeps stdout open", stopsHelperLeftBehind, async () => {
   const beatFile = join(folder, "beats");
   const helperScript = `
     ${printsPidWhenReady("helper")}
@@ -406,7 +417,7 @@ test("the exit is reported while something the command started keeps stdout open
   assert.equal(recording.exits[0]?.stoppedByUser, false);
 });
 
-test("output written after the command exits still arrives before the exit", async () => {
+test("output written after the command exits still arrives before the exit", followsParentIds, async () => {
   const helperScript = `
     const waiting = setInterval(() => {
       if (process.ppid === Number(process.env.LEADER_PID)) return;
@@ -445,7 +456,7 @@ test("stop also kills a helper in a process group of its own, and what that help
   const nested = await announcedPid(recording, "nested");
   await recording.handle.stop();
   assert.deepEqual([leader, helper, nested].map(isAlive), [false, false, false]);
-  assert.equal(recording.exits[0]?.signal, "SIGTERM");
+  assert.equal(recording.exits[0]?.signal, killedBy("SIGTERM").signal);
 });
 
 test("stop kills a helper in a process group of its own when both ignore SIGTERM", async () => {
@@ -456,7 +467,7 @@ test("stop kills a helper in a process group of its own when both ignore SIGTERM
   const helper = await announcedPid(recording, "helper");
   await recording.handle.stop();
   assert.deepEqual([leader, helper].map(isAlive), [false, false]);
-  assert.equal(recording.exits[0]?.signal, "SIGKILL");
+  assert.equal(recording.exits[0]?.signal, killedBy("SIGKILL").signal);
 });
 
 const startsDetachedHelper = startsHelper(printsPidWhenReady("helper"), detached) + printsPidWhenReady("leader");
@@ -469,7 +480,7 @@ function runWithScans(stopTimeoutMs: number, scan: (attempt: number) => Promise<
   return record({ args, stopTimeoutMs, outputDrainMs: 50 }, undefined, createTree);
 }
 
-test("stop finds a helper in a process group of its own when the process list fails at first and then recovers", async () => {
+test("stop finds a helper in a process group of its own when the process list fails at first and then recovers", usesProcessGroups, async () => {
   const recording = runWithScans(2000, async (attempt) => {
     if (attempt === 1) throw Object.assign(new Error("timed out"), { killed: true });
     return attempt === 2 ? [] : listProcesses();
@@ -480,7 +491,7 @@ test("stop finds a helper in a process group of its own when the process list fa
   assert.deepEqual([leader, helper].map(isAlive), [false, false]);
 });
 
-test("a stop without a readable process list says so in the exit and at shutdown, and does not count as survived", async () => {
+test("a stop without a readable process list says so in the exit and at shutdown, and does not count as survived", usesProcessGroups, async () => {
   const recording = runWithScans(400, async () => {
     throw Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" });
   });
@@ -497,7 +508,7 @@ test("a stop without a readable process list says so in the exit and at shutdown
   assert.deepEqual(await stopAll(), []);
 });
 
-test("stop finishes when a helper it cannot trace back to the command keeps stdout open", async () => {
+test("stop finishes when a helper it cannot trace back to the command keeps stdout open", followsParentIds, async () => {
   const helperScript = `
     const waiting = setInterval(() => {
       if (process.ppid === Number(process.env.STARTER_PID)) return;
@@ -554,7 +565,7 @@ test("stopAll leaves nothing that keeps Node alive", async () => {
     });
   `);
   assert.equal(code, 0);
-  assert.deepEqual(lines, ["exit SIGTERM", "stopped"]);
+  assert.deepEqual(lines, [`exit ${killedBy("SIGTERM").signal}`, "stopped"]);
 });
 
 test("something left running does not keep Node alive", async () => {
@@ -595,14 +606,14 @@ for (const { ending, killsHost } of [
         process.stdout.write(lines.join("\\n") + "\\n", () => ${killsHost ? 'process.kill(process.pid, "SIGKILL")' : "process.exit(0)"});
       });
     `);
-    assert.equal(host.code, killsHost ? null : 0);
+    assert.equal(host.code, killsHost ? killedBy("SIGKILL").code : 0);
     const leader = await announcedPid(host, "leader");
     const helper = await announcedPid(host, "helper");
     await waitUntil(() => !isAlive(leader) && !isAlive(helper), "the command and its helper to be stopped");
   });
 }
 
-test("the watchdog ends with Node", async () => {
+test("the watchdog ends with Node", readsPs, async () => {
   const { code, lines } = await runHost(`
     import { spawnSync } from "node:child_process";
     const handle = run({ command: process.execPath, args: ["-e", ""], cwd: ${JSON.stringify(folder)} });
@@ -733,8 +744,7 @@ for (const { name, reason, startProcess } of watchdogFailures) {
     await waitUntil(() => watchdog.processes.every(({ pid }) => !pid || !isAlive(pid)), "the broken watchdog to end");
     assert.equal(exits.length, 1);
     assert.deepEqual(exits[0], {
-      code: null,
-      signal: "SIGTERM",
+      ...killedBy("SIGTERM"),
       stoppedByUser: false,
       spawnError: watchdogFailure(reason),
       stderrTail: "",
@@ -742,7 +752,7 @@ for (const { name, reason, startProcess } of watchdogFailures) {
   });
 }
 
-test("a command that ended unseen before the watchdog failed is reported once", async () => {
+test("a command that ended unseen before the watchdog failed is reported once", readsPs, async () => {
   const watchdog = observedWatchdog(() => {
     blockUntil(() => hasEndedUnseen(watchdog.leaderPids[0] ?? NaN), "the command to end");
     throw new Error("broken");
@@ -897,7 +907,7 @@ function stillRunning(pid: number): string {
   return `Could not stop everything started by ${process.execPath}. Still running: process ${pid}`;
 }
 
-test("a stop that could not end the command says so and keeps watching it until a later stop succeeds", async () => {
+test("a stop that could not end the command says so and keeps watching it until a later stop succeeds", usesProcessGroups, async () => {
   const { handle, pid, exits, unwatched, allowSignals } = await runWithDeniedSignals(printsPidWhenReady("leader"));
   assert.equal(await handle.stop(), stillRunning(pid));
   assert.equal(exits.length, 1);
@@ -915,7 +925,7 @@ test("a stop that could not end the command says so and keeps watching it until 
   assert.equal(exits.length, 1);
 });
 
-test("stopAll settles with a message for each command it could not end, and forgets one that ends later", async () => {
+test("stopAll settles with a message for each command it could not end, and forgets one that ends later", usesProcessGroups, async () => {
   const { handle, pid, unwatched } = await runWithDeniedSignals(printsPidWhenReady("leader"));
   const stoppable = runScript(printsPidWhenReady("leader"));
   const stoppablePid = await announcedPid(stoppable, "leader");
@@ -929,7 +939,7 @@ test("stopAll settles with a message for each command it could not end, and forg
   assert.deepEqual(await stopAll(), []);
 });
 
-test("a command that ended by itself has not survived a stop, even if it left a helper", async () => {
+test("a command that ended by itself has not survived a stop, even if it left a helper", stopsHelperLeftBehind, async () => {
   const recording = runScript(
     startsHelper(printsPidWhenReady("helper"), { stdio: "inherit" }) +
       `process.stdin.resume(); process.stdin.on("end", () => process.exit(0));`,
@@ -944,7 +954,7 @@ test("a command that ended by itself has not survived a stop, even if it left a 
   assert.ok(!isAlive(helper));
 });
 
-test("a command that could not be stopped does not keep Node alive", async () => {
+test("a command that could not be stopped does not keep Node alive", usesProcessGroups, async () => {
   const treeUrl = new URL("./process-tree.ts", import.meta.url).href;
   const { code, lines } = await runHost(`
     import { createProcessTree } from ${JSON.stringify(treeUrl)};
@@ -1169,7 +1179,7 @@ test("a pending restart does not keep Node alive", async () => {
   assert.equal(lines.at(-1), "watchdog lost");
 });
 
-test("a real watchdog that is killed is replaced, and the replacement stops the command when Node is force-killed", async () => {
+test("a real watchdog that is killed is replaced, and the replacement stops the command when Node is force-killed", readsPs, async () => {
   const script = `${selfDestruct}
     ${startsHelper(printsPidWhenReady("helper"), detached)}
     ${printsPidWhenReady("leader")}`;

@@ -29,6 +29,7 @@ function listEvents(store: Store, chatId: string): StoredEvent[] {
 }
 
 const waitLimitMs = 15_000;
+const onWindows = process.platform === "win32";
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
 const fixtureSession = "00000000-0000-4000-8000-000000000001";
 const webPage = "<!doctype html><title>test page</title>";
@@ -121,7 +122,7 @@ afterEach(async () => {
   for (const client of clients) client.close();
   await server.close();
   store.close();
-  rmSync(folder, { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function start(options: Partial<ServerOptions> = {}): Promise<RunningServer> {
@@ -160,10 +161,8 @@ async function expectFailedTurn(profileId: string, prompt: string, errorText: Re
 }
 
 function writeFakeAgent(): string {
-  const script = join(folder, "bin", "fake-agent.mjs");
-  const binary = join(folder, "bin", "fake-agent");
-  writeFileSync(
-    script,
+  return installAgent(
+    "fake-agent",
     `import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + "\\n");
@@ -211,14 +210,21 @@ if (prompt === "wait") {
 }
 `,
   );
-  writeFileSync(binary, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`);
+}
+
+function installAgent(name: string, code: string): string {
+  const script = join(folder, "bin", `${name}.mjs`);
+  const binary = join(folder, "bin", onWindows ? `${name}.cmd` : name);
+  const shellScript = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`;
+  writeFileSync(script, code);
+  writeFileSync(binary, onWindows ? `@node "%~dp0\\${name}.mjs" %*\r\n` : shellScript);
   chmodSync(binary, 0o755);
   return binary;
 }
 
 type TestClient = {
   send(message: ClientMessage): void;
-  next(predicate: (message: ServerMessage) => boolean): Promise<ServerMessage>;
+  next(predicate: (message: ServerMessage) => boolean, limitMs?: number): Promise<ServerMessage>;
   nextEvent(predicate: (event: ChatEvent) => boolean): Promise<ChatEvent>;
   eventsUntilTurnEnd(chatId: string): Promise<ChatEvent[]>;
   close(): void;
@@ -238,8 +244,11 @@ async function connect(): Promise<TestClient> {
     socket.addEventListener("error", reject, { once: true });
   });
 
-  async function next(predicate: (message: ServerMessage) => boolean): Promise<ServerMessage> {
-    const deadline = Date.now() + waitLimitMs;
+  async function next(
+    predicate: (message: ServerMessage) => boolean,
+    limitMs: number = waitLimitMs,
+  ): Promise<ServerMessage> {
+    const deadline = Date.now() + limitMs;
     for (;;) {
       const index = received.findIndex((message, position) => position >= cursor && predicate(message));
       if (index !== -1) {
@@ -616,6 +625,37 @@ test("init retries only failed profiles and discards output from a failed model 
   }
   assert.equal(readFileSync(join(folder, "attempt-ready"), "utf8"), "x");
   assert.equal(readFileSync(join(folder, "attempt-retry"), "utf8"), "xx");
+});
+
+const failsUntilInitIsImmediate = { todo: "AUDIT-004, fixed in step 2.1: init waits for every agent CLI" };
+
+async function restartWithSilentAgent(): Promise<void> {
+  const binaryPath = installAgent("silent-agent", "setInterval(() => {}, 1000);");
+  await restart({ profiles: [fakeAgent, { id: "silent", label: "Silent agent", agent: "claude", binaryPath }] });
+}
+
+test("a page is ready within a second while an agent CLI never answers, and other agents work", failsUntilInitIsImmediate, async () => {
+  await restartWithSilentAgent();
+  const client = await connect();
+  client.send({ type: "hello", version: 3 });
+  await client.next((message) => message.type === "init", 1000);
+  const chatId = await createChat(client);
+  sendPrompt(client, chatId, "hello");
+  const end = (await client.eventsUntilTurnEnd(chatId)).at(-1);
+  assert.equal(end?.type === "turn-end" && end.reason, "completed");
+});
+
+test("Stop works right after a reconnect while an agent CLI never answers", failsUntilInitIsImmediate, async () => {
+  await restartWithSilentAgent();
+  const observer = await connect();
+  const chatId = await createChat(observer);
+  sendPrompt(observer, chatId, "wait");
+  await observer.nextEvent(({ type }) => type === "session");
+  const reconnected = await connect();
+  reconnected.send({ type: "hello", version: 3 });
+  reconnected.send({ type: "stop", chatId });
+  const end = await observer.next((message) => message.type === "event" && message.event.type === "turn-end", 3000);
+  assert.equal(end.type === "event" && end.event.type === "turn-end" && end.event.reason, "stopped");
 });
 
 test("limits reach other clients and reconnects only for the reporting profile", async () => {
@@ -1123,7 +1163,7 @@ test("fails the turn and stops the agent when saving an event fails", async () =
 test("refuses the install folder and symlinks into protected folders", async () => {
   const client = await connect();
   const link = join(folder, "link-to-app-data");
-  symlinkSync(appDataFolder, link);
+  symlinkSync(appDataFolder, link, "junction");
   for (const workingFolder of [installFolder, join(installFolder, "apps"), link]) {
     client.send({ type: "create-chat", requestId: "request", profileId: fakeAgent.id, workingFolder });
     const message = await errorFor(client);
@@ -1143,7 +1183,7 @@ test("refuses to send in a chat whose working folder is protected", async () => 
   assert.equal(store.getChat(chat.id)?.status, "idle");
 });
 
-test("answers 500 when a web app file cannot be read", { skip: process.getuid?.() === 0 }, async () => {
+test("answers 500 when a web app file cannot be read", { skip: onWindows ? "Windows has no POSIX file modes" : process.getuid?.() === 0 }, async () => {
   const locked = join(webFolder, "locked.js");
   writeFileSync(locked, "export {};");
   chmodSync(locked, 0o000);

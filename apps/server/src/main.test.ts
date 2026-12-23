@@ -32,6 +32,11 @@ function listEvents(store: Store, chatId: string): StoredEvent[] {
 
 const waitLimitMs = 20_000;
 const testLimitMs = 60_000;
+const onWindows = process.platform === "win32";
+const limited = { timeout: testLimitMs };
+const skipOnWindows = (reason: string) => ({ ...limited, skip: onWindows && reason });
+const sendsSignals = skipOnWindows("Windows cannot send Ctrl+C or a signal to another process");
+const blocksLookup = skipOnWindows("blocks the program check with a named pipe, which Windows does not have as a file");
 const mainPath = join(import.meta.dirname, "main.ts");
 const devPath = join(import.meta.dirname, "dev.ts");
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
@@ -53,12 +58,12 @@ afterEach(() => {
   busyPort?.close();
   const agentPid = readAgentPid();
   if (agentPid !== undefined && isAlive(agentPid)) process.kill(agentPid, "SIGKILL");
-  rmSync(folder, { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function writeStubbornAgent(): string {
   const script = join(folder, "stubborn-agent.mjs");
-  const binary = join(folder, "stubborn-agent");
+  const binary = join(folder, onWindows ? "stubborn-agent.cmd" : "stubborn-agent");
   writeFileSync(
     script,
     `import { readFileSync, writeFileSync } from "node:fs";
@@ -69,7 +74,8 @@ console.log(readFileSync(${JSON.stringify(fixturePath)}, "utf8").split("\\n")[0]
 setInterval(() => {}, 1000);
 `,
   );
-  writeFileSync(binary, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`);
+  const shellScript = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`;
+  writeFileSync(binary, onWindows ? '@node "%~dp0\\stubborn-agent.mjs" %*\r\n' : shellScript);
   chmodSync(binary, 0o755);
   return binary;
 }
@@ -194,8 +200,9 @@ process.kill = (pid, signal) => {
 }
 
 function writeHangingAgent(pathFolder: string): string {
-  const binary = join(pathFolder, "claude");
-  writeFileSync(binary, `#!/bin/sh\necho $$ > "${agentPidPath}"\nexec /bin/sleep 30\n`);
+  const binary = join(pathFolder, onWindows ? "claude.cmd" : "claude");
+  const shellScript = `#!/bin/sh\necho $$ > "${agentPidPath}"\nexec /bin/sleep 30\n`;
+  writeFileSync(binary, onWindows ? `@echo 1 > "${agentPidPath}"\r\n` : shellScript);
   chmodSync(binary, 0o755);
   return binary;
 }
@@ -283,7 +290,7 @@ async function until<T>(read: () => T | undefined): Promise<T> {
   }
 }
 
-test("a second Ctrl+C during shutdown still waits until the agents are killed", { timeout: testLimitMs }, async () => {
+test("a second Ctrl+C during shutdown still waits until the agents are killed", sendsSignals, async () => {
   const appDataFolder = join(folder, "app-data");
   const workFolder = join(folder, "work");
   const emptyPathFolder = join(folder, "empty-path");
@@ -314,7 +321,7 @@ test("a second Ctrl+C during shutdown still waits until the agents are killed", 
   assert.equal(isAlive(agentPid), false);
 });
 
-test("shutdown ends with a message and exit code 1 when an agent could not be stopped", { timeout: testLimitMs }, async () => {
+test("shutdown ends with a message and exit code 1 when an agent could not be stopped", sendsSignals, async () => {
   const appDataFolder = makeFolder("app-data");
   const workFolder = makeFolder("work");
   const profile = { id: "stubborn", label: "Stubborn agent", agent: "claude", binaryPath: writeStubbornAgent() };
@@ -341,7 +348,7 @@ test("shutdown ends with a message and exit code 1 when an agent could not be st
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  test(`${signal} while agents are being looked up ends startup before the server listens`, { timeout: testLimitMs }, async () => {
+  test(`${signal} while agents are being looked up ends startup before the server listens`, sendsSignals, async () => {
     const pathFolder = makeFolder("path");
     const lookup = writeLookupGate(writeHangingAgent(pathFolder));
     const started = startEntry(mainPath, ["--no-open"], makeFolder("app-data"), pathFolder, lookup.nodeArgs);
@@ -359,7 +366,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   for (const place of ["on PATH", "in the config"] as const) {
-    test(`${signal} ends urakle while the check of a program ${place} never completes`, { timeout: testLimitMs }, async () => {
+    test(`${signal} ends urakle while the check of a program ${place} never completes`, blocksLookup, async () => {
       const appDataFolder = makeFolder("app-data");
       const pathFolder = makeFolder("path");
       const binaryPath = writeHangingAgent(place === "on PATH" ? pathFolder : makeFolder("elsewhere"));
@@ -379,7 +386,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   }
 }
 
-test("says that it is still looking when the check of a program takes long", { timeout: testLimitMs }, async () => {
+test("says that it is still looking when the check of a program takes long", blocksLookup, async () => {
   const appDataFolder = makeFolder("app-data");
   const binaryPath = writeHangingAgent(makeFolder("elsewhere"));
   writeFileSync(join(appDataFolder, "config.json"), JSON.stringify({ profiles: [{ id: "work", label: "Work", agent: "claude", binaryPath }] }));
@@ -393,7 +400,7 @@ test("says that it is still looking when the check of a program takes long", { t
   assert.doesNotMatch(started.output(), /listening on/);
 });
 
-test("a crash ends urakle while the check of a program never completes", { timeout: testLimitMs }, async () => {
+test("a crash ends urakle while the check of a program never completes", blocksLookup, async () => {
   const pathFolder = makeFolder("path");
   const crash = 'setImmediate(() => { throw new Error("test crash"); });';
   const lookup = writeEndlessLookup(writeHangingAgent(pathFolder), crash);
@@ -406,7 +413,7 @@ test("a crash ends urakle while the check of a program never completes", { timeo
   assert.doesNotMatch(started.output(), /Looking for|not offered/);
 });
 
-test("a crash while a file access is pending exits with code 1 once that access completes", { timeout: testLimitMs }, async () => {
+test("a crash while a file access is pending exits with code 1 once that access completes", blocksLookup, async () => {
   const pathFolder = makeFolder("path");
   const crash = 'setImmediate(() => { throw new Error("test crash"); });';
   const lookup = writeEndlessLookup(writeHangingAgent(pathFolder), crash);
@@ -423,7 +430,7 @@ test("a crash while a file access is pending exits with code 1 once that access 
   assert.doesNotMatch(started.output(), /SIGKILL/);
 });
 
-test("a second start with the same data folder exits with a message while the first keeps its chat running", { timeout: testLimitMs }, async () => {
+test("a second start with the same data folder exits with a message while the first keeps its chat running", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const pathFolder = makeFolder("empty-path");
   const profile = { id: "stubborn", label: "Stubborn agent", agent: "claude", binaryPath: writeStubbornAgent() };
@@ -452,7 +459,7 @@ test("a second start with the same data folder exits with a message while the fi
   assert.deepEqual(init.chats.map(({ status }) => status), ["running"]);
 });
 
-test("starts without launching an installed agent", { timeout: testLimitMs }, async () => {
+test("starts without launching an installed agent", limited, async () => {
   const pathFolder = makeFolder("path");
   writeHangingAgent(pathFolder);
   const started = startMain(makeFolder("app-data"), pathFolder);
@@ -461,7 +468,7 @@ test("starts without launching an installed agent", { timeout: testLimitMs }, as
   assert.equal(readAgentPid(), undefined);
 });
 
-test("says at startup why a configured profile is not offered", { timeout: testLimitMs }, async () => {
+test("says at startup why a configured profile is not offered", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const binaryPath = join(folder, "missing-agent");
   const profile = { id: "work", label: "Work", agent: "claude", binaryPath };
@@ -473,7 +480,7 @@ test("says at startup why a configured profile is not offered", { timeout: testL
   assert.ok(reason.endsWith(binaryPath), reason);
 });
 
-test("a typo in the agent of a replaced default offers neither, and its chats stay readable", { timeout: testLimitMs }, async () => {
+test("a typo in the agent of a replaced default offers neither, and its chats stay readable", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const pathFolder = makeFolder("path");
   const workingFolder = makeFolder("work");
@@ -518,7 +525,7 @@ test("a typo in the agent of a replaced default offers neither, and its chats st
   assert.equal(readAgentPid(), undefined);
 });
 
-test("a config link whose target is missing stops startup before agents are detected", { timeout: testLimitMs }, async () => {
+test("a config link whose target is missing stops startup before agents are detected", skipOnWindows("observes the program check in a way that only works for POSIX programs"), async () => {
   const appDataFolder = makeFolder("app-data");
   const pathFolder = makeFolder("path");
   const lookup = writeLookupGate(writeHangingAgent(pathFolder));
@@ -548,7 +555,7 @@ test("a config link whose target is missing stops startup before agents are dete
   assert.deepEqual(readdirSync(appDataFolder), filesBefore);
 });
 
-test("warns at startup about an app-data folder and database that other users can read, and keeps them as they are", { timeout: testLimitMs }, async () => {
+test("warns at startup about an app-data folder and database that other users can read, and keeps them as they are", skipOnWindows("Windows has no POSIX file modes"), async () => {
   const appDataFolder = makeFolder("app-data");
   chmodSync(appDataFolder, 0o755);
   const dbPath = join(appDataFolder, "urakle.sqlite");
@@ -567,7 +574,7 @@ test("warns at startup about an app-data folder and database that other users ca
   assert.deepEqual([statSync(appDataFolder).mode & 0o777, statSync(dbPath).mode & 0o777], [0o755, 0o644]);
 });
 
-test("opens the browser at the port the server really uses", { timeout: testLimitMs }, async () => {
+test("opens the browser at the port the server really uses", skipOnWindows("the program that opens the browser cannot be replaced on Windows"), async () => {
   const appDataFolder = makeFolder("app-data");
   const pathFolder = makeFolder("path");
   const openedLog = join(folder, "opened.txt");
@@ -582,7 +589,7 @@ test("opens the browser at the port the server really uses", { timeout: testLimi
   assert.equal(await until(() => readOpened(openedLog)), url);
 });
 
-test("keeps running and shows the address when no browser opener exists", { timeout: testLimitMs }, async () => {
+test("keeps running and shows the address when no browser opener exists", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const emptyPathFolder = makeFolder("empty-path");
   const started = startMain(appDataFolder, emptyPathFolder, []);
@@ -594,7 +601,7 @@ test("keeps running and shows the address when no browser opener exists", { time
   assert.equal(started.child.exitCode, null);
 });
 
-test("refuses unknown options", { timeout: testLimitMs }, async () => {
+test("refuses unknown options", limited, async () => {
   const appDataFolder = makeFolder("app-data");
   const emptyPathFolder = makeFolder("empty-path");
   const started = startMain(appDataFolder, emptyPathFolder, ["--bogus"]);
@@ -604,7 +611,7 @@ test("refuses unknown options", { timeout: testLimitMs }, async () => {
   assert.match(started.output(), /--no-open/);
 });
 
-test("prints version and exits without starting the server", { timeout: testLimitMs }, async () => {
+test("prints version and exits without starting the server", limited, async () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "../../../package.json"), "utf8")) as {
     version: string;
   };
@@ -615,7 +622,7 @@ test("prints version and exits without starting the server", { timeout: testLimi
   assert.equal(started.output().trim(), manifest.version);
 });
 
-test("prints usage on --help and exits without starting the server", { timeout: testLimitMs }, async () => {
+test("prints usage on --help and exits without starting the server", limited, async () => {
   const started = startMain(makeFolder("app-data"), makeFolder("empty-path"), ["--help"]);
   server = started.child;
   const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
@@ -641,7 +648,7 @@ Server.prototype.listen = function (...args) {
   return ["--import", pathToFileURL(script).href];
 }
 
-test("dev mode closes the web dev server that is still starting on Ctrl+C before it exits", { timeout: testLimitMs }, async () => {
+test("dev mode closes the web dev server that is still starting on Ctrl+C before it exits", sendsSignals, async () => {
   const started = startEntry(devPath, [], makeFolder("app-data"), makeFolder("empty-path"), delayLaterListens(600));
   server = started.child;
   const exited = new Promise<[number | null, string | null]>((resolve) =>
@@ -653,7 +660,7 @@ test("dev mode closes the web dev server that is still starting on Ctrl+C before
   assert.doesNotMatch(started.output(), /hot reload on/);
 });
 
-test("dev mode stops the server and the web dev server on Ctrl+C", { timeout: testLimitMs }, async () => {
+test("dev mode stops the server and the web dev server on Ctrl+C", sendsSignals, async () => {
   const appDataFolder = makeFolder("app-data");
   const emptyPathFolder = makeFolder("empty-path");
   const started = startEntry(devPath, [], appDataFolder, emptyPathFolder);

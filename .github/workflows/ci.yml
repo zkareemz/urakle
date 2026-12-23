@@ -15,8 +15,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: "22.20.0"
@@ -26,13 +24,24 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
+  verify-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:browser:install --with-deps
+      - run: pnpm test:browser
+
   verify-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: "22.20.0"
@@ -40,23 +49,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm pack:release
-      - name: Run cross-platform unit tests on Windows
-        run: >-
-          node --conditions=development --test
-          "packages/config/src/**/*.test.ts"
-          "packages/adapters/src/**/*.test.ts"
-          "packages/store/src/**/*.test.ts"
-          "packages/detect/src/find-binary.test.ts"
-          "packages/detect/src/merge-profiles.test.ts"
-          "packages/detect/src/registry.test.ts"
-          "packages/runner/src/child-env.test.ts"
-          "packages/runner/src/line-splitter.test.ts"
-          "packages/runner/src/output-tail.test.ts"
-          "packages/runner/src/process-tree.test.ts"
-          "packages/runner/src/windows-command.test.ts"
-          "apps/server/src/open-browser.test.ts"
-          "apps/server/src/mask-secrets.test.ts"
-          "apps/web/src/**/*.test.ts"
+      - run: pnpm test
       - name: Test install.ps1 on Windows
         shell: pwsh
         run: |

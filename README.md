@@ -168,6 +168,9 @@ pnpm install
 pnpm typecheck  # checks every package, no build needed
 pnpm test       # runs all tests with node:test, no build needed
 pnpm build      # emits dist/ in every package
+
+pnpm test:browser:install  # once: downloads the Chromium that the browser tests use
+pnpm test:browser          # builds the app and tests it in that Chromium (macOS, Linux)
 ```
 
 Packages export two entry points: `src/index.ts` under the `development` condition (used by `dev`, `test` and the type checker) and `dist/index.js` by default (used by `start`). In development Node runs the TypeScript sources directly, so there is no extra tool.

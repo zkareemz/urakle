@@ -6,17 +6,20 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { runsOnlyTaskCommands } from "./task-command.ts";
 
-const folder = mkdtempSync(join(tmpdir(), "urakle-task-command-"));
-const marker = join(folder, "marker");
-const other = join(folder, "other");
-const helper = join(folder, "helper");
-const command = `${helper} '${folder}/my helper.js' --server http://127.0.0.1:4317 --chat c1`;
-writeFileSync(helper, "#!/bin/sh\nexit 0\n");
-writeFileSync(other, `#!/bin/sh\n: > '${marker}'\n`);
-for (const file of [helper, other]) chmodSync(file, 0o755);
-after(() => rmSync(folder, { recursive: true, force: true }));
-
 const shells = ["/bin/bash", "/bin/zsh"].filter((shell) => existsSync(shell));
+const noShells = { skip: shells.length === 0 && "there is no POSIX shell to run the commands in" };
+const folder = shells.length > 0 ? mkdtempSync(join(tmpdir(), "urakle-task-command-")) : "/tmp/urakle-task-command";
+const marker = `${folder}/marker`;
+const other = `${folder}/other`;
+const helper = `${folder}/helper`;
+const command = `${helper} '${folder}/my helper.js' --server http://127.0.0.1:4317 --chat c1`;
+if (shells.length > 0) {
+  writeFileSync(helper, "#!/bin/sh\nexit 0\n");
+  writeFileSync(other, `#!/bin/sh\n: > '${marker}'\n`);
+  for (const file of [helper, other]) chmodSync(file, 0o755);
+  after(() => rmSync(folder, { recursive: true, force: true }));
+}
+
 const isTaskOnly = (script: string) => runsOnlyTaskCommands(script, command, "linux");
 const task = "<<'TASK'\nFix `rm -rf build && git push`, it's $(broken)\n\nTASK";
 
@@ -139,7 +142,7 @@ test("any text is read quickly", () => {
   assert.ok(performance.now() - start < 5000);
 });
 
-test("whatever counts as only task commands runs nothing else in a real shell", { skip: shells.length === 0 }, () => {
+test("whatever counts as only task commands runs nothing else in a real shell", noShells, () => {
   const random = randomNumbers(11);
   const accepted = Object.values(taskOnly);
   const checked = new Set<string>();
@@ -157,7 +160,7 @@ test("whatever counts as only task commands runs nothing else in a real shell", 
   }
 });
 
-test("the hostile commands really run something else", { skip: shells.length === 0 }, () => {
+test("the hostile commands really run something else", noShells, () => {
   const harmless = Object.entries(hostile).filter(([, script]) => !shells.some((shell) => runsOther(shell, script)));
   assert.deepEqual(harmless.map(([name]) => name), []);
 });

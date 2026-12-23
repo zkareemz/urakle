@@ -15,6 +15,7 @@ import { taskRequestPath } from "./task-requests.ts";
 
 const session = "00000000-0000-4000-8000-000000000001";
 const waitLimitMs = 15_000;
+const onWindows = process.platform === "win32";
 
 let folder: string;
 let store: Store;
@@ -44,12 +45,12 @@ afterEach(async () => {
   socket.close();
   await server.close();
   store.close();
-  rmSync(folder, { recursive: true, force: true });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function writeFakeAgent(): string {
   const script = join(folder, "agent.mjs");
-  const binary = join(folder, "agent");
+  const binary = join(folder, onWindows ? "agent.cmd" : "agent");
   writeFileSync(
     script,
     `const prompt = process.argv.at(-1);
@@ -65,7 +66,8 @@ else {
 }
 `,
   );
-  writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+  const shellScript = `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`;
+  writeFileSync(binary, onWindows ? '@node "%~dp0\\agent.mjs" %*\r\n' : shellScript);
   chmodSync(binary, 0o755);
   return binary;
 }
@@ -116,9 +118,7 @@ function post(headers: Record<string, string>, body: string, method = "POST"): P
   });
 }
 
-const posix = { skip: process.platform === "win32" };
-
-test("the helper lists agents, runs a task from standard input exactly as given and prints the answer", posix, async () => {
+test("the helper lists agents, runs a task from standard input exactly as given and prints the answer", async () => {
   await startMainTurn();
   assert.equal((await runHelper(["list"])).output, "#review: Finds bugs\n");
   const task = `it's a "quoted" $HOME\nsecond line`;
@@ -132,7 +132,7 @@ test("the helper lists agents, runs a task from standard input exactly as given 
   assert.equal(prompt?.type === "user" && prompt.prompt, task);
 });
 
-test("a task started with --no-wait is collected with wait, and problems are reported on stderr", posix, async () => {
+test("a task started with --no-wait is collected with wait, and problems are reported on stderr", async () => {
   const early = await runHelper(["run", "review", "Check"]);
   assert.deepEqual([early.code, early.output], [1, ""]);
   assert.match(early.problem, /turn of this chat has ended/);
@@ -151,7 +151,7 @@ test("a task started with --no-wait is collected with wait, and problems are rep
   assert.match((await runHelper(["wait", taskId], "", "other")).problem, /does not exist/);
 });
 
-test("a task keeps running when its waiting helper goes away, until Stop", posix, async () => {
+test("a task keeps running when its waiting helper goes away, until Stop", async () => {
   await startMainTurn();
   const child = spawn(process.execPath, [agentHelperPath, "--server", server.url, "--chat", chatId, "run", "review", "hold"]);
   const subChat = () => store.listChats().find(({ parent }) => parent !== undefined);
@@ -183,7 +183,7 @@ test("the command in the note is quoted for the shell when a path needs it", () 
   assert.equal(command("C:\\My Apps\\b.js", "win32"), `"C:\\My Apps\\b.js" --server http://127.0.0.1:1 --chat a-b`);
 });
 
-test("a tool call with unusual whitespace is shown, and the server still answers", posix, async () => {
+test("a tool call with unusual whitespace is shown, and the server still answers", async () => {
   const command = "ls Screenshot\\ 2026-12-23\\ at\\ 3.14.05\u202fPM.png \u00a0\u3000\f";
   send({ type: "send", chatId, requestId: "one", prompt: `shell ${command}` });
   await until(() => eventsOf(chatId).some(({ type }) => type === "tool-call"));
