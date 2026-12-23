@@ -4,22 +4,22 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Profile } from "@urakle/protocol";
-import type { DetectedAgent } from "./detector.ts";
+import type { LocatedAgent } from "./detector.ts";
 import { mergeProfiles, needsBinaryFromPath } from "./merge-profiles.ts";
 
 const executable = process.execPath;
 const missing = join(import.meta.dirname, "missing-binary");
-const alpha: DetectedAgent = { kind: "alpha", label: "Alpha", found: true, binaryPath: "/bin/alpha", version: "1.0.0" };
-const beta: DetectedAgent = { kind: "beta", label: "Beta", found: true, binaryPath: "/bin/beta", version: undefined };
-const absent: DetectedAgent = { kind: "absent", label: "Absent", found: false };
+const alpha: LocatedAgent = { kind: "alpha", label: "Alpha", found: true, binaryPath: "/bin/alpha" };
+const beta: LocatedAgent = { kind: "beta", label: "Beta", found: true, binaryPath: "/bin/beta" };
+const absent: LocatedAgent = { kind: "absent", label: "Absent", found: false };
 const defaultAlpha = { id: "alpha", label: "Alpha", agent: "alpha", binaryPath: "/bin/alpha" };
 const defaultBeta = { id: "beta", label: "Beta", agent: "beta", binaryPath: "/bin/beta" };
 
-async function offered(agents: DetectedAgent[], userProfiles: Profile[]): Promise<Profile[]> {
+async function offered(agents: LocatedAgent[], userProfiles: Profile[]): Promise<Profile[]> {
   return (await mergeProfiles(agents, userProfiles)).profiles;
 }
 
-test("gives one default profile per detected agent, also when its version is unknown", async () => {
+test("gives one default profile per detected agent", async () => {
   assert.deepEqual(await offered([alpha, absent, beta], []), [defaultAlpha, defaultBeta]);
 });
 
@@ -70,7 +70,7 @@ test("an unavailable user profile does not bring back the default one with the s
 });
 
 test("says why each user profile is left out, and passes on problems from detection", async () => {
-  const failing: DetectedAgent = { kind: "failing", label: "Failing", found: false, problem: "Looking for Failing failed" };
+  const failing: LocatedAgent = { kind: "failing", label: "Failing", found: false, problem: "Looking for Failing failed" };
   const userProfiles = [
     { id: "works", label: "Works", agent: "alpha" },
     { id: "broken-path", label: "Broken", agent: "alpha", binaryPath: missing },
@@ -145,7 +145,7 @@ test("cancelling a stuck check of a configured binary ends the wait without call
 });
 
 test("a profile whose agent could not be looked up is not told that the agent is missing", async () => {
-  const failing: DetectedAgent = { kind: "failing", label: "Failing", found: false, problem: "Looking for Failing failed: x" };
+  const failing: LocatedAgent = { kind: "failing", label: "Failing", found: false, problem: "Looking for Failing failed: x" };
   const work = { id: "work", label: "Work", agent: "failing" };
   assert.deepEqual(await mergeProfiles([failing], [work]), {
     profiles: [],

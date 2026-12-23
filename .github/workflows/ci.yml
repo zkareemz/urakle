@@ -53,6 +53,7 @@ jobs:
           "packages/runner/src/line-splitter.test.ts"
           "packages/runner/src/output-tail.test.ts"
           "packages/runner/src/process-tree.test.ts"
+          "packages/runner/src/windows-command.test.ts"
           "apps/server/src/open-browser.test.ts"
           "apps/server/src/mask-secrets.test.ts"
           "apps/web/src/**/*.test.ts"

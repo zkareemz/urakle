@@ -1034,6 +1034,18 @@ test("serves the web app with a fallback to its index page", async () => {
   assert.equal(escaped.statusCode, 404);
 });
 
+test("no page, file or error answer can be framed by a website or load anything from one", async () => {
+  writeFileSync(join(webFolder, "app.js"), "export {};");
+  for (const [path, statusCode] of [["/", 200], ["/chats/123", 200], ["/app.js", 200], ["/missing.js", 404]] as const) {
+    const { statusCode: actualStatus, headers } = await httpGet(path);
+    assert.equal(actualStatus, statusCode, path);
+    assert.equal(headers["x-frame-options"], "DENY", path);
+    assert.equal(headers["x-content-type-options"], "nosniff", path);
+    const policy = String(headers["content-security-policy"]).split("; ");
+    assert.ok(policy.includes("default-src 'self'") && policy.includes("frame-ancestors 'none'"), path);
+  }
+});
+
 test("falls back to a free port when the configured one is busy", async () => {
   const blocker = createServer();
   await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));

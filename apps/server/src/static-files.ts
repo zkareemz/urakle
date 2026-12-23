@@ -22,6 +22,17 @@ const contentTypes: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const securityHeaders = {
+  "Content-Security-Policy": [
+    "default-src 'self'",
+    "img-src 'self' data:",
+    "style-src 'self' 'unsafe-inline'",
+    "frame-ancestors 'none'",
+  ].join("; "),
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+};
+
 export function serveStaticFiles(webFolder: string) {
   return (request: IncomingMessage, response: ServerResponse): void => {
     serveFile(webFolder, request, response).catch(() => {
@@ -45,7 +56,7 @@ async function serveFile(webFolder: string, request: IncomingMessage, response: 
   response.writeHead(200, {
     "Content-Type": contentTypes[extname(filePath).toLowerCase()] ?? "application/octet-stream",
     "Content-Length": body.length,
-    "X-Content-Type-Options": "nosniff",
+    ...securityHeaders,
   });
   response.end(request.method === "HEAD" ? undefined : body);
 }
@@ -86,6 +97,6 @@ async function isFile(path: string): Promise<boolean> {
 }
 
 function sendText(response: ServerResponse, status: number, text: string, headers: Record<string, string> = {}): void {
-  response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", ...headers });
+  response.writeHead(status, { "Content-Type": "text/plain; charset=utf-8", ...securityHeaders, ...headers });
   response.end(text);
 }

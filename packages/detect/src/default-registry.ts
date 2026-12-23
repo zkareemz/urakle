@@ -6,7 +6,7 @@ import { mergeProfiles, needsBinaryFromPath, type ProfileList } from "./merge-pr
 import { createDetectorRegistry } from "./registry.ts";
 
 const registry = createDetectorRegistry();
-export const { registerDetector, detectAll } = registry;
+export const { registerDetector } = registry;
 
 registerDetector(createClaudeDetector());
 registerDetector(createCodexDetector());

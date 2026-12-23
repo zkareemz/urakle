@@ -4,7 +4,7 @@ A local app to run and chat with AI coding agents (Claude Code, Codex, agy, …)
 
 urakle has no model of its own. It drives the agent CLIs you already have installed and signed in to, so usage counts against your own plans or API keys. Your code and prompts go from your machine straight to each agent's provider.
 
-> **Status:** early proof of concept. Works end to end with Claude Code, Codex and agy. See [`tasks/`](tasks/README.md) for progress.
+> **Status:** pre-beta. Works end to end with Claude Code, Codex and agy. Only for computers with one user account: read [Safety](#%EF%B8%8F-safety) first, then the [known limits](known-limits.md).
 
 ## How it works
 
@@ -197,7 +197,7 @@ urakle keeps its data (config and chat history) in the OS app-data folder:
 
 Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder exits with code 1 and says urakle is already running; use the one that is running, or stop it first. Other programs cannot read the database while urakle runs.
 
-On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create) and its database readable only by you. If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create) and its database readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
 An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
 
@@ -216,6 +216,8 @@ An optional `config.json` there can set the port and default working folder, and
 - `defaultWorkingFolder`: absolute path, prefilled for new chats.
 - `profiles`: each needs a unique `id`, a `label` and an `agent`; optional are `binaryPath` (absolute path), `env` (string values) and `extraArgs` (list of strings).
 
+On Windows, urakle starts the program behind a `.cmd` launcher made by npm or pnpm directly. It refuses any other `.cmd` or `.bat` file, because a prompt passed through one could be cut or run as commands. Set `binaryPath` to the agent's `.exe` instead, and use `env` and `extraArgs` for what your own batch file would add.
+
 Every detected agent also gets a default profile, with the agent kind as its `id` (e.g. `claude`). A profile of yours with the same `id` replaces it, even if yours is unavailable. Without `binaryPath`, a profile uses the program found on `PATH` for its agent. A profile is not offered if its program is missing or is not an executable file, or if urakle does not support its `agent`; the reason is printed in the terminal at startup. If a drive does not respond, urakle waits up to 15 seconds for the agents on `PATH` and up to 15 more for the programs in your profiles, then starts without the ones it could not check; after 3 seconds it says it is still looking.
 
 Every top-level field is optional. A leading `~/` (or a lone `~`) means your home folder in `defaultWorkingFolder`, `binaryPath` and `env` values; it is left as is everywhere else, including `extraArgs`. Unknown fields and wrong values are errors that name the field. On Windows, `env` names in one profile must not differ only in case (such as `Path` and `PATH`), and a profile's variable replaces an inherited one whatever its case.
@@ -223,6 +225,13 @@ Every top-level field is optional. A leading `~/` (or a lone `~`) means your hom
 ## ⚠️ Safety
 
 For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code or agy CLI briefly in its working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
+
+**Other programs on your computer can use a running urakle.** The server listens only on `127.0.0.1` and refuses requests from websites, but it does not ask for a password. Any program that can reach local ports can read your chats and start agents as you. That includes programs of other user accounts and sandboxed programs with network access. So for now:
+
+- Use urakle only on a computer with one user account, not on a shared computer or a remote desktop server.
+- Do not forward its port, for example over SSH, through an editor's remote session or from a container.
+
+While a turn runs, its prompt is also visible in the computer's process list, which other programs and accounts can usually read.
 
 ## Repository layout
 
@@ -246,6 +255,7 @@ install.ps1    Windows PowerShell standalone installer
 ## Docs
 
 - [`plan.md`](plan.md): goals, product rules, scope
-- [`tasks/`](tasks/README.md): implementation tasks in order
+- [`known-limits.md`](known-limits.md): accepted risks and known gaps
+- [`ARCHITECTURE_AUDIT.md`](ARCHITECTURE_AUDIT.md): pre-beta findings and the roadmap in order
 - [`GLOSSARY.md`](GLOSSARY.md): terms used in code and docs
 - [`AGENTS.md`](AGENTS.md): instructions for AI coding agents working on this repo

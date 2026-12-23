@@ -7,7 +7,8 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 
 ## Read first
 - `plan.md`: goals, product rules, scope. The source of truth; if a task disagrees with it, stop and ask.
-- `tasks/README.md`: ordered task list and status. Work on one task at a time, in order, unless told otherwise.
+- `ARCHITECTURE_AUDIT.md`, section 5: the ordered roadmap and its status. Work on one step at a time, in order, unless told otherwise.
+- `known-limits.md`: accepted risks and known gaps.
 - `GLOSSARY.md`: use these terms in code, docs and messages.
 
 ## Working with the user
@@ -16,11 +17,11 @@ urakle: a local app that runs AI coding agent CLIs (Claude Code, Codex, agy, …
 - Don't assume or guess: find evidence (code, docs, running the tool) or ask.
 
 ## Workflow for a task
-1. Read the task file and its dependencies; check they are marked done.
-2. Mark it `[~]` in `tasks/README.md`.
-3. Implement only what the task's "Do" list says; note anything extra as a suggestion instead.
-4. Meet every "Done when" item: build, typecheck and tests pass.
-5. Update `README.md` and `GLOSSARY.md` if the task changed what they describe.
+1. Read the roadmap step and the findings it names; check that the steps before it are marked done.
+2. Mark it `[~]` in the roadmap.
+3. Implement only what the step and its findings ask for; note anything extra as a suggestion instead.
+4. Meet the acceptance criteria of its phase; build, typecheck and tests pass.
+5. Update `README.md`, `GLOSSARY.md` and `known-limits.md` if the step changed what they describe.
 6. Mark it `[x]` and summarize what changed and anything left open.
 
 ## Product rules (never break)

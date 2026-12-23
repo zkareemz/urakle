@@ -4,7 +4,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { GroupSignal } from "./process-group.ts";
 import type { ProcessEntry } from "./process-list.ts";
 import { createProcessTree, type ProcessTreeOptions } from "./process-tree.ts";
-import { resolveSpawnTarget } from "./windows-command.ts";
 
 test("Windows process tree terminates a running leader with taskkill and stops polling once gone", async () => {
   let alive = true;
@@ -73,18 +72,6 @@ test("Windows process tree for a leader known to have exited sends no taskkill, 
   assert.equal(tree.exists(), false);
   assert.deepEqual(await tree.terminate(1000), { survivors: [], unverified: [], scanFailed: false });
   assert.deepEqual(killedPids, []);
-});
-
-test("Windows runner wraps .bat and .cmd targets for cmd.exe and leaves .exe direct", () => {
-  const bat = resolveSpawnTarget("C:\\Agents\\run.bat", ["-p", "hello & world"], "win32", {
-    COMSPEC: "C:\\Windows\\System32\\cmd.exe",
-  });
-  assert.equal(bat.command, "C:\\Windows\\System32\\cmd.exe");
-  assert.equal(bat.windowsVerbatimArguments, true);
-
-  const exe = resolveSpawnTarget("C:\\Agents\\run.exe", ["-p", "hello"], "win32", {});
-  assert.equal(exe.command, "C:\\Agents\\run.exe");
-  assert.equal(exe.windowsVerbatimArguments, false);
 });
 
 const nothingLeft = { survivors: [], unverified: [], scanFailed: false };

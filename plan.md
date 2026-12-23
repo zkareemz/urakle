@@ -1,0 +1,50 @@
+# Plan: urakle
+
+The source of truth for goals, product rules and scope. The ordered work is in [`ARCHITECTURE_AUDIT.md`](ARCHITECTURE_AUDIT.md), section 5. Accepted risks and known gaps are in [`known-limits.md`](known-limits.md).
+
+## Goal
+- Run one command: the server starts, a browser opens, you type a message and see the agent's reply stream in.
+- This is the core of a product for many users: nothing specific to one person or machine is hard-coded.
+- Next: a public beta on macOS, Linux and Windows, for computers with one OS account.
+
+## Product rules
+- Name: urakle. Packages `@urakle/*`, env vars `URAKLE_*`, app-data folder `urakle`, command `urakle`.
+- No user paths, account names or agent lists in code; everything comes from detection, config or OS-standard locations.
+- Agents in the UI = installed agents found by `detect` + extra profiles from the user's config.
+- Profile = agent kind + optional binary path, env vars and extra args, e.g. a second account for the same agent.
+- App data (config, database) lives in the OS app-data folder; `URAKLE_HOME` overrides it.
+- The port is configurable; if it is busy, urakle uses a free one.
+- OS-specific process and path handling stays in `config`, `detect`, `runner` and `server`.
+
+## Scope decisions
+- Agents: Claude Code, Codex and agy, chosen per chat.
+- Each chat stores the agent's session id; follow-ups resume it.
+- Everything an agent does is streamed to the browser. The database stores completed events, not live text.
+- Agents run auto-approved, with each CLI's skip-permissions option. Approving actions in the browser is planned.
+- The working folder is chosen per chat. The server refuses its own folder and the app-data folder.
+- Stop ends the chat's whole process tree. All agents are stopped when the server stops.
+- The prompt is passed as an argument. On Windows it never goes through `cmd.exe`.
+- urakle never runs `git init` in a user's folder; Codex gets `--skip-git-repo-check`.
+- An adapter reports a clear error when it recognizes nothing in a turn's output. Agent versions are not checked.
+
+## Named agents
+- Defined in Settings, saved in the database, effective without a restart. `#name` mentions one.
+- Used only when a message, a skill or other text asks for it; the main agent decides, never by default.
+- One mechanism for all CLIs: the main agent runs the task helper in its shell, which talks to the server on `127.0.0.1`.
+- The helper gets the address and the chat id as arguments, not env vars: agy can run through a shared server, so its shell may not see them.
+- One level only: named agents cannot hand out tasks. At most 8 tasks run at once per main chat.
+- Sub-chats are read-only and use the main chat's working folder.
+- If the main agent ends first, urakle starts its next turn with the results. Never after Stop or a failed turn.
+
+## Modularity
+- One capability per package, with a small interface and a registry of implementations.
+- Adding a case (agent, detector, store) means one new implementation; users of the package do not change.
+- Dependencies point one way; only the apps combine packages.
+
+## Out of scope
+- Signing in to the local server: see the owner decisions in [`known-limits.md`](known-limits.md).
+- Git worktrees, the Agent Client Protocol, a hosted version.
+
+## Testing
+- Small automated tests with `node:test`. Adapters replay saved agent output; no test calls a real agent CLI.
+- Before a release: a manual run with each real agent CLI on each system.

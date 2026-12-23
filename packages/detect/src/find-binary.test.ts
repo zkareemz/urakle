@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findOnPath } from "./find-binary.ts";
-import { quoteCmdArg, resolveSpawnTarget } from "./windows-command.ts";
 
 test("POSIX PATH search adds the name to each absolute folder and changes nothing else", async () => {
   const checked: string[] = [];
@@ -71,26 +70,4 @@ test("Windows PATH search falls back to default PATHEXT and checks explicit exte
     await findOnPath("codex.cmd", system, async (candidate) => existing.has(candidate)),
     "C:\\Users\\tester\\AppData\\Roaming\\npm\\codex.cmd",
   );
-});
-
-test("Windows .cmd commands wrap safely for cmd.exe with verbatim arguments", () => {
-  const target = resolveSpawnTarget(
-    "C:\\Program Files\\Tools\\agent.cmd",
-    ["--prompt", 'say "hi" & echo %PATH%'],
-    "win32",
-    { ComSpec: "C:\\Windows\\System32\\cmd.exe" },
-  );
-  assert.equal(target.command, "C:\\Windows\\System32\\cmd.exe");
-  assert.equal(target.windowsVerbatimArguments, true);
-  assert.deepEqual(target.args.slice(0, 3), ["/d", "/s", "/c"]);
-  assert.ok(target.args[3]?.includes(quoteCmdArg('say "hi" & echo %PATH%')));
-});
-
-test("Windows .exe commands spawn directly without cmd.exe", () => {
-  const target = resolveSpawnTarget("C:\\Tools\\agy.exe", ["--version"], "win32", {});
-  assert.deepEqual(target, {
-    command: "C:\\Tools\\agy.exe",
-    args: ["--version"],
-    windowsVerbatimArguments: false,
-  });
 });

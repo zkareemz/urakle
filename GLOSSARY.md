@@ -24,7 +24,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Chat**: A conversation in the sidebar. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
-**Detector**: Code that checks whether one agent CLI is installed (binary on `PATH`) and can run it to read its version. An agent counts as installed even if its version cannot be read. Startup only looks up the binaries that profiles need and runs no agent for its version. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
+**Detector**: Code that checks whether one agent CLI is installed, by looking for its binary on `PATH`. It never runs the agent. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
 
 **Effort level** — A model-specific setting for how much reasoning to use. An absent `effortLevels` field means the CLI gave no usable information. An empty list means no levels were offered.
 
@@ -35,6 +35,8 @@ Terms used in urakle's code and docs, alphabetical.
 **Headless mode**: Running an agent CLI without its terminal UI, printing machine-readable JSON instead (e.g. `claude -p --output-format stream-json`).
 
 **History page**: Part of a chat's history as the server sends it when the browser opens the chat: oldest first, up to 1,000 stored events, ending early with the event that reaches 1 MiB, so an event larger than that ends its page. The server reads the next page only after the previous one has been written out to that connection, so a long history neither blocks other chats nor piles up in memory. The browser shows the history once the last page has arrived; events saved meanwhile are in a later page or arrive live after it. Opening the chat again starts the pages over.
+
+**Launcher**: On Windows, the `.cmd` file that npm or pnpm puts on `PATH` for an installed agent. The runner reads which `.exe` or Node script it points to and starts that directly, so a prompt never passes through `cmd.exe`. It refuses any other batch file.
 
 **Limits query** — An adapter's command and response parser for reading account limits without a prompt or model turn. It uses the profile's binary and environment. The runner pipes control messages to the CLI only when the query needs them.
 

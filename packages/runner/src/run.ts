@@ -218,7 +218,11 @@ function startChild(
     return undefined;
   }
   const mergedEnv = childEnv(process.env, env);
-  const target = resolveSpawnTarget(command, args, process.platform, mergedEnv);
+  const target = resolveSpawnTarget(command, args);
+  if (target.problem !== undefined) {
+    queueMicrotask(() => onSpawnError(target.problem));
+    return undefined;
+  }
   try {
     const child = spawn(target.command, target.args, {
       cwd,
@@ -226,7 +230,6 @@ function startChild(
       stdio: [pipeStdin ? "pipe" : "ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
-      windowsVerbatimArguments: target.windowsVerbatimArguments,
     });
     child.stdin?.on("error", ignorePipeError);
     if (child.pid !== undefined) return { child, pid: child.pid, tree: createTree(child.pid, { ownsLeader: true }) };
