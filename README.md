@@ -22,7 +22,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
-- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the system to pass to an agent (about 128 KB on Linux, 900 KB on macOS and 30,000 characters on Windows) is refused with the reason and stays in the message box.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
@@ -47,7 +47,7 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
-This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
+This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
 
 ### Models and effort levels
 
@@ -202,7 +202,12 @@ urakle keeps its data (config and chat history) in the OS app-data folder:
 
 Only one urakle can run per app-data folder: it holds its database open for itself until it ends, even if it crashes or is force-killed. Starting another one with the same folder exits with code 1 and says urakle is already running; use the one that is running, or stop it first. Other programs cannot read the database while urakle runs.
 
-On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create) and its database readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+When a new version of urakle changes the structure of the database (`urakle.sqlite`), it first saves a copy next to it, `urakle.sqlite.backup`. Only the latest copy is kept, and it needs as much free disk space as the database. If the copy cannot be made, urakle does not start and changes nothing.
+
+- **Go back to an older version:** an older urakle refuses an upgraded database. Stop urakle, move `urakle.sqlite` to another folder, rename `urakle.sqlite.backup` to `urakle.sqlite`, then start the older version. Chats from after the upgrade are not in the copy.
+- **Damaged database:** urakle does not start and prints the steps to recover. It leaves the file as it is.
+
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database and the copy of it readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
 An optional `config.json` there can set the port and default working folder, and add **profiles**, e.g. a second account for the same agent:
 
@@ -236,7 +241,7 @@ For now agents run with **all permissions auto-approved**: they can edit files a
 - Use urakle only on a computer with one user account, not on a shared computer or a remote desktop server.
 - Do not forward its port, for example over SSH, through an editor's remote session or from a container.
 
-While a turn runs, its prompt is also visible in the computer's process list, which other programs and accounts can usually read.
+The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin.
 
 ## Repository layout
 
@@ -245,7 +250,7 @@ apps/
   server/      HTTP + WebSocket server; wires the packages together
   web/         browser UI (Vite + React)
 packages/
-  protocol/    shared types
+  protocol/    shared types, constants and message checks
   config/      app-data paths, config file, profiles
   runner/      starts and stops processes
   detect/      finds installed agents

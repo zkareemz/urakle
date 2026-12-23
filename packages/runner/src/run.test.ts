@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +43,6 @@ afterEach(async () => {
 type Recording = {
   handle: RunHandle;
   lines: string[];
-  stderr: string[];
   exits: RunExit[];
   exited: Promise<RunExit>;
 };
@@ -51,20 +51,18 @@ function record(options: Partial<RunOptions>, watchdog?: Watchdog, createTree?: 
   const defaults = { command: process.execPath, args: [], cwd: folder, stopTimeoutMs: 200 };
   const handle = run({ ...defaults, ...options }, watchdog, createTree);
   const lines: string[] = [];
-  const stderr: string[] = [];
   const exits: RunExit[] = [];
   handle.onLine((line) => {
     assert.equal(exits.length, 0, "a line arrived after the exit");
     lines.push(line);
   });
-  handle.onStderr((text) => stderr.push(text));
   const exited = new Promise<RunExit>((resolve) => {
     handle.onExit((exit) => {
       exits.push(exit);
       resolve(exit);
     });
   });
-  return { handle, lines, stderr, exits, exited };
+  return { handle, lines, exits, exited };
 }
 
 function runScript(script: string, options: Partial<RunOptions> = {}, watchdog?: Watchdog): Recording {
@@ -178,15 +176,14 @@ for (const ending of ["\\nnext\\nlast", ""]) {
   });
 }
 
-test("streams stderr and reports its last bytes with a failing exit code", async () => {
-  const { stderr, exited } = runScript(
+test("reports the last bytes of stderr with a failing exit code", async () => {
+  const { exited } = runScript(
     `process.stderr.write("x".repeat(100_000) + "the end é", () => process.exit(3));`,
     { stderrTailBytes: Buffer.byteLength("the end é") },
   );
   const exit = await exited;
   assert.equal(exit.code, 3);
   assert.equal(exit.stderrTail, "the end é");
-  assert.equal(stderr.join(""), "x".repeat(100_000) + "the end é");
 });
 
 test("reports the signal of a command that was not stopped by the user", skipOnWindows("Windows has no signals"), async () => {
@@ -221,6 +218,29 @@ test("opt-in input accepts a follow-up and closes without hanging", async () => 
   handle.writeInput("first\n");
   assert.equal((await exited).code, 0);
   assert.deepEqual(lines, ["first", "second"]);
+});
+
+test("input that is longer than a pipe holds arrives whole", async () => {
+  const input = `${"é\r\n\"$HOME\" -- ".repeat(60_000)}end`;
+  const { handle, lines, exited } = runScript(`
+    const { createHash } = await import("node:crypto");
+    const hash = createHash("sha256");
+    for await (const part of process.stdin) hash.update(part);
+    console.log(hash.digest("hex"));
+    process.exit(0);
+  `, { pipeStdin: true });
+  handle.writeInput(input);
+  handle.endInput();
+  assert.equal((await exited).code, 0);
+  assert.deepEqual(lines, [createHash("sha256").update(input).digest("hex")]);
+});
+
+test("a process that ends without reading its input ends normally", async () => {
+  const { handle, lines, exited } = runScript(`console.log("done"); process.exit(3);`, { pipeStdin: true });
+  handle.writeInput("x".repeat(5_000_000));
+  handle.endInput();
+  const { code, spawnError, stoppedByUser } = await exited;
+  assert.deepEqual([code, spawnError, stoppedByUser, lines], [3, null, false, ["done"]]);
 });
 
 test("runs in the given folder with env added to the current environment", async () => {

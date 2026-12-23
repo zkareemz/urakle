@@ -6,8 +6,8 @@ import { createAdapterRegistry } from "./registry.ts";
 function adapter(kind: string): AgentAdapter {
   return {
     kind,
-    capabilities: { resume: false, liveTokens: false, skipPermissions: false },
-    buildCommand: () => ({ command: kind, args: [], env: {} }),
+    maxPromptBytes: 100,
+    buildCommand: () => ({ command: kind, args: [], env: {}, input: "" }),
     createParser: () => ({ push: () => [] }),
   };
 }

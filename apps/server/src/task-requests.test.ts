@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ClientMessage, StoredEvent } from "@urakle/protocol";
+import { webSocketPath, type ClientMessage, type StoredEvent } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { agentHelper } from "./agent-note.ts";
 import { agentHelperPath, installFolder } from "./app-folders.ts";
-import { startServer, webSocketPath, type RunningServer } from "./index.ts";
+import { startServer, type RunningServer } from "./index.ts";
+import { chatStoppedMessage, helperErrorPrefix, reportsRefusal } from "./task-command.ts";
 import { taskRequestPath } from "./task-requests.ts";
 
 const session = "00000000-0000-4000-8000-000000000001";
@@ -54,7 +56,8 @@ function writeFakeAgent(): string {
   const binary = join(folder, onWindows ? "agent.cmd" : "agent");
   writeFileSync(
     script,
-    `const prompt = process.argv.at(-1);
+    `import { text as readAll } from "node:stream/consumers";
+const prompt = await readAll(process.stdin);
 console.log(JSON.stringify({ type: "system", subtype: "init", session_id: ${JSON.stringify(session)} }));
 if (prompt.startsWith("shell ")) {
   const call = { type: "tool_use", id: "call", name: "Bash", input: { command: prompt.split("\\n\\n")[0].slice(6) } };
@@ -96,9 +99,9 @@ function eventsOf(id: string): StoredEvent[] {
 
 type Outcome = { code: number | null; output: string; problem: string };
 
-function runHelper(args: string[], input = "", chat = chatId): Promise<Outcome> {
+function runHelper(args: string[], input = "", chat = chatId, serverUrl = server.url): Promise<Outcome> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [agentHelperPath, "--server", server.url, "--chat", chat, ...args]);
+    const child = spawn(process.execPath, [agentHelperPath, "--server", serverUrl, "--chat", chat, ...args]);
     let output = "";
     let problem = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (output += text));
@@ -150,6 +153,23 @@ test("a task started with --no-wait is collected with wait, and problems are rep
   assert.match((await runHelper(["run", "nobody", "Check"])).problem, /^urakle-agent error: There is no agent named #nobody/);
   assert.match((await runHelper(["dance"])).problem, /^urakle-agent error: Usage:/);
   assert.match((await runHelper(["wait", taskId], "", "other")).problem, /does not exist/);
+});
+
+test("a refusal that the helper prints is recognized as one, except when the user stopped the chat", async () => {
+  let error = "";
+  const refusing = createServer((_request, response) => response.writeHead(400).end(JSON.stringify({ error })));
+  await new Promise<void>((resolve) => refusing.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = refusing.address() as AddressInfo;
+    for (const [reason, isRefusal] of [["There is no agent named #nobody.", true], [chatStoppedMessage, false]] as const) {
+      error = reason;
+      const { problem } = await runHelper(["list"], "", chatId, `http://127.0.0.1:${port}`);
+      assert.equal(problem, `${helperErrorPrefix}${reason}\n`);
+      assert.equal(reportsRefusal(`Exit code 1\n${problem}`), isRefusal, reason);
+    }
+  } finally {
+    await new Promise((resolve) => refusing.close(resolve));
+  }
 });
 
 test("a task keeps running when its waiting helper goes away, until Stop", async () => {

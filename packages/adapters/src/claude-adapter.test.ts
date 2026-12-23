@@ -14,29 +14,26 @@ const fixedArgs = [
   "--dangerously-skip-permissions",
 ];
 
-test("declares resume, live tokens and skip-permissions", () => {
-  assert.deepEqual(claudeAdapter.capabilities, { resume: true, liveTokens: true, skipPermissions: true });
-});
-
-test("a first turn runs the profile's binary with the prompt last", () => {
+test("a first turn runs the profile's binary with the prompt as its input", () => {
   assert.deepEqual(claudeAdapter.buildCommand({ profile, prompt: "hello there" }), {
     command: "/bin/claude",
-    args: [...fixedArgs, "--", "hello there"],
+    args: fixedArgs,
     env: {},
+    input: "hello there",
   });
 });
 
 test("a follow-up turn resumes the session", () => {
-  const { args } = claudeAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
-  assert.deepEqual(args, [...fixedArgs, "--resume", sessionId, "--", "and now?"]);
+  const { args, input } = claudeAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
+  assert.deepEqual([args, input], [[...fixedArgs, "--resume", sessionId], "and now?"]);
 });
 
-test("a prompt that looks like an option stays the prompt, on first and follow-up turns", () => {
-  for (const prompt of ["- reply with the single word ok", "--version", "--", "-"]) {
+test("every prompt is passed on unchanged and never as an argument", () => {
+  for (const prompt of ["- reply with the single word ok", "--version", "--", "-", "/help", "resume", "two\n--lines \"é\" $HOME"]) {
     const first = claudeAdapter.buildCommand({ profile, prompt });
     const followUp = claudeAdapter.buildCommand({ profile, prompt, sessionId });
-    assert.deepEqual(first.args, [...fixedArgs, "--", prompt]);
-    assert.deepEqual(followUp.args, [...fixedArgs, "--resume", sessionId, "--", prompt]);
+    assert.deepEqual([first.args, first.input], [fixedArgs, prompt]);
+    assert.deepEqual([followUp.args, followUp.input], [[...fixedArgs, "--resume", sessionId], prompt]);
   }
 });
 
@@ -53,13 +50,13 @@ test("extra args and env come from the profile, which is left unchanged", () => 
   const work: Profile = { ...profile, env: { CLAUDE_CONFIG_DIR: "/work", EMPTY: "" }, extraArgs };
   const before = structuredClone(work);
   const { args, env } = claudeAdapter.buildCommand({ profile: work, prompt: "hi", sessionId });
-  assert.deepEqual(args, [...fixedArgs, "--resume", sessionId, "--model", "some-model", "--", "hi"]);
+  assert.deepEqual(args, [...fixedArgs, "--resume", sessionId, "--model", "some-model"]);
   assert.deepEqual(env, { CLAUDE_CONFIG_DIR: "/work", EMPTY: "" });
 
   args.push("changed");
   Object.assign(env, { CHANGED: "yes" });
   assert.deepEqual(work, before);
-  assert.deepEqual(claudeAdapter.buildCommand({ profile, prompt: "hi" }).args, [...fixedArgs, "--", "hi"]);
+  assert.deepEqual(claudeAdapter.buildCommand({ profile, prompt: "hi" }).args, fixedArgs);
 });
 
 test("a profile without a binary path runs claude from PATH", () => {

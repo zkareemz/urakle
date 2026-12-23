@@ -2,7 +2,7 @@ import { Square, X } from "lucide-react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import type { AppState } from "./chat-state.ts";
+import { isConnected, profileOf, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
 import { selectionLabel } from "./model-selection.ts";
 import { ActionButton, RunStatus } from "./ui.tsx";
@@ -15,10 +15,10 @@ type SubChatModalProps = {
 };
 
 export function SubChatModal({ chat, state, onStop, onClose }: SubChatModalProps) {
-  const profile = state.profiles.find(({ id }) => id === chat.profileId);
+  const profile = profileOf(state, chat);
   const label = profile?.label ?? chat.profileId;
   const running = chat.status === "running";
-  const connected = state.connection === "open" && state.ready;
+  const connected = isConnected(state);
   const problem = state.notice?.chatId === chat.id ? state.notice.message : undefined;
   return (
     <ModalOverlay

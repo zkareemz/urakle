@@ -6,48 +6,30 @@ import { codexAdapter } from "./codex-adapter.ts";
 const profile: Profile = { id: "codex", label: "Codex", agent: "codex", binaryPath: "/bin/codex" };
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const skipChecksArgs = ["--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"];
-const firstTurnArgs = ["--json", ...skipChecksArgs];
-const followUpArgs = ["--json", "resume", ...skipChecksArgs, sessionId];
+const firstTurnArgs = ["--json", ...skipChecksArgs, "-"];
+const followUpArgs = ["--json", "resume", ...skipChecksArgs, sessionId, "-"];
 
-test("declares resume and skip-permissions, but no live tokens", () => {
-  assert.deepEqual(codexAdapter.capabilities, { resume: true, liveTokens: false, skipPermissions: true });
-});
-
-test("only the line about stdin never explains a failure", () => {
-  const stderr = [
-    "Reading additional input from stdin. Close stdin to start the turn.",
-    "Error: thread/resume: thread/resume failed: no rollout found for thread id x (code -32600)",
-    "No prompt provided via stdin.",
-  ];
-  const isIrrelevant = (line: string) => codexAdapter.irrelevantStderrLines?.some((pattern) => pattern.test(line));
-  assert.deepEqual(stderr.map(isIrrelevant), [true, false, false]);
-});
-
-test("a first turn runs the profile's binary with the prompt last", () => {
+test("a first turn runs the profile's binary, which reads the prompt from its input", () => {
   assert.deepEqual(codexAdapter.buildCommand({ profile, prompt: "hello there" }), {
     command: "/bin/codex",
-    args: ["exec", ...firstTurnArgs, "--", "hello there"],
+    args: ["exec", ...firstTurnArgs],
     env: {},
+    input: "hello there",
   });
 });
 
 test("a follow-up turn resumes the session with the same fixed options", () => {
-  const { args } = codexAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
-  assert.deepEqual(args, ["exec", ...followUpArgs, "--", "and now?"]);
+  const { args, input } = codexAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
+  assert.deepEqual([args, input], [["exec", ...followUpArgs], "and now?"]);
 });
 
-test("a prompt that looks like an option stays the prompt, on first and follow-up turns", () => {
-  for (const prompt of ["- reply with the single word ok", "--version", "--", "resume"]) {
+test("every prompt is passed on unchanged and never as an argument", () => {
+  for (const prompt of ["- reply with the single word ok", "--version", "--", "-", "/help", "resume", "two\n--lines \"é\" $HOME"]) {
     const first = codexAdapter.buildCommand({ profile, prompt });
     const followUp = codexAdapter.buildCommand({ profile, prompt, sessionId });
-    assert.deepEqual(first.args, ["exec", ...firstTurnArgs, "--", prompt]);
-    assert.deepEqual(followUp.args, ["exec", ...followUpArgs, "--", prompt]);
+    assert.deepEqual([first.args, first.input], [["exec", ...firstTurnArgs], prompt]);
+    assert.deepEqual([followUp.args, followUp.input], [["exec", ...followUpArgs], prompt]);
   }
-});
-
-test("a prompt of only a dash gets a leading space, so Codex does not read stdin instead", () => {
-  assert.equal(codexAdapter.buildCommand({ profile, prompt: "-" }).args.at(-1), " -");
-  assert.equal(codexAdapter.buildCommand({ profile, prompt: "-", sessionId }).args.at(-1), " -");
 });
 
 test("a session id that could be read as an option, or is empty, is refused", () => {
@@ -63,8 +45,8 @@ test("extra args come before resume, which accepts fewer options than exec, and 
   const work: Profile = { ...profile, extraArgs };
   const first = codexAdapter.buildCommand({ profile: work, prompt: "hi" });
   const followUp = codexAdapter.buildCommand({ profile: work, prompt: "hi", sessionId });
-  assert.deepEqual(first.args, ["exec", ...extraArgs, ...firstTurnArgs, "--", "hi"]);
-  assert.deepEqual(followUp.args, ["exec", ...extraArgs, ...followUpArgs, "--", "hi"]);
+  assert.deepEqual(first.args, ["exec", ...extraArgs, ...firstTurnArgs]);
+  assert.deepEqual(followUp.args, ["exec", ...extraArgs, ...followUpArgs]);
 });
 
 test("env comes from the profile, which is left unchanged", () => {

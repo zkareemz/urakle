@@ -1,8 +1,5 @@
-import type { ClientMessage, ServerMessage } from "@urakle/protocol";
+import { parseServerMessage, protocolVersion, webSocketPath, type ClientMessage, type ServerMessage } from "@urakle/protocol";
 import type { ConnectionStatus } from "./chat-state.ts";
-import { parseServerMessage, protocolVersion } from "./server-message.ts";
-
-export const webSocketPath = "/ws";
 
 const firstRetryDelayMs = 500;
 const maxRetryDelayMs = 5_000;

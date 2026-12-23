@@ -15,13 +15,14 @@ export const replyTo = (prompt: string) => `Answer to: ${prompt}`;
 const serverEntry = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url));
 
 const standInAgent = `
+import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
 if (args.includes("--input-format")) process.exit(0);
 const print = (message) => console.log(JSON.stringify(message));
 const stream = (text) =>
   print({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
-const prompt = args.at(-1);
+const prompt = await readAll(process.stdin);
 print({ type: "system", subtype: "init", session_id: "00000000-0000-4000-8000-000000000001" });
 if (prompt === "wait") {
   stream(${JSON.stringify(unfinishedReply)});
@@ -38,6 +39,7 @@ if (prompt === "wait") {
 `;
 
 export type AppUnderTest = {
+  workingFolder: string;
   openPage(): Promise<Page>;
   close(): Promise<void>;
 };
@@ -70,6 +72,7 @@ export async function startApp(): Promise<AppUnderTest> {
     browser = await chromium.launch();
     const launched = browser;
     return {
+      workingFolder,
       async openPage() {
         const context = await launched.newContext({ viewport: { width: 1280, height: 800 } });
         contexts.push(context);

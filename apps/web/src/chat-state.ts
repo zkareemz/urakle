@@ -155,8 +155,6 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     }
     case "folder-picked":
       return { ...state, folderResult: message };
-    case "chats":
-      return { ...state, chats: message.chats };
     case "agents":
       return { ...state, agents: message.agents };
     case "agent-saved":
@@ -342,6 +340,14 @@ export function withoutReplacedTexts(events: StoredEvent[]): StoredEvent[] {
   );
 }
 
+export function isConnected({ connection, ready }: AppState): boolean {
+  return connection === "open" && ready;
+}
+
+export function profileOf(state: AppState, { profileId }: Pick<Chat, "profileId">): ProfileSummary | undefined {
+  return state.profiles.find(({ id }) => id === profileId);
+}
+
 export function selectedChat(state: AppState): Chat | undefined {
   return state.chats.find(({ id }) => id === state.selectedChatId);
 }
@@ -355,7 +361,7 @@ export function subChatsOf(state: AppState, chatId: string): Chat[] {
 }
 
 export function profileLabel(state: AppState, profileId: string): string {
-  return state.profiles.find(({ id }) => id === profileId)?.label ?? profileId;
+  return profileOf(state, { profileId })?.label ?? profileId;
 }
 
 export function chatName(chat: Chat): string {

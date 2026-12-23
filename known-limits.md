@@ -18,8 +18,8 @@ As long as this is open:
 **Decided on 2026-12-23.** The beta covers macOS, Linux and Windows. It therefore waits until the Windows items in section 4 of the audit are closed.
 
 ## Agents and turns
-- While a turn runs, its prompt is in the process list, which other programs and accounts can usually read.
-- A message can be at most about 128 KB on Linux, 900 KB on macOS and 30,000 characters on Windows, because it is passed as an argument. A longer one is refused. With very long `extraArgs` or environment variables, a turn can fail to start below that size; the chat says why.
+- The commands an agent runs are in the process list, which other programs and accounts can usually read. That includes the chat id in the task helper's command and usually the text of the task.
+- A message can be at most 900 KB for Claude Code and Codex and 180 KB for agy, which cuts anything beyond 192,000 bytes without an error. A longer one is refused. A model can have a lower limit of its own; the chat then shows the agent's error. With very long `extraArgs` or environment variables, a turn can fail to start; the chat says why.
 - On Windows, urakle starts agents from an `.exe` or from a launcher made by npm or pnpm. Other batch files are refused. Variables that a pnpm launcher sets (`NODE_PATH`) are not passed on.
 - Config and installed agents are read once at startup; changes need a restart.
 - If an agent's output format changes, there is an error only when a turn shows nothing at all. A reply can be missing without one if its tool calls are still understood.
@@ -44,6 +44,7 @@ As long as this is open:
 - On Windows, a detached process that an agent started keeps running if urakle is force-killed.
 
 ## Storage and files
+- The database is copied only before a new version changes its structure, not regularly. Damage in a part that is not read at startup is noticed only when a chat needs it.
 - A file check that is stuck on a drive that does not respond cannot be cancelled. With four stuck, the page does not load.
 - The check that only one urakle uses a database may not work on network drives.
 - On Windows, the access rights of the app-data folder are not checked.
@@ -52,4 +53,5 @@ As long as this is open:
 ## Not tried yet
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey, lost connections and render errors. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, the message box, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- Prompts over stdin with real CLIs on Linux and Windows. They were tried on macOS only.

@@ -11,12 +11,11 @@ import { shellCommandReader } from "./shell-command.ts";
 const binaryName = "codex";
 const jsonOutputArg = "--json";
 const skipChecksArgs = ["--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"];
-const readFromStdinPrompt = "-";
+const promptFromStdin = "-";
 
 export const codexAdapter: AgentAdapter = {
   kind: "codex",
-  capabilities: { resume: true, liveTokens: false, skipPermissions: true },
-  irrelevantStderrLines: [/^Reading additional input from stdin\b/],
+  maxPromptBytes: 900_000,
   createLimitsQuery: codexLimitsQuery,
   createModelsQuery: codexModelsQuery,
   createSkillsQuery: codexSkillsQuery,
@@ -27,8 +26,9 @@ export const codexAdapter: AgentAdapter = {
     const turnArgs = sessionId === undefined ? skipChecksArgs : ["resume", ...skipChecksArgs, resumableId(sessionId)];
     return {
       command: profile.binaryPath ?? binaryName,
-      args: ["exec", ...extraArgsEndedByOwnFlag, ...turnArgs, "--", literalPrompt(prompt)],
+      args: ["exec", ...extraArgsEndedByOwnFlag, ...turnArgs, promptFromStdin],
       env: { ...profile.env },
+      input: prompt,
     };
   },
   createParser: createCodexParser,
@@ -39,8 +39,4 @@ export const codexAdapter: AgentAdapter = {
 function resumableId(sessionId: string): string {
   if (!isUsableSessionId(sessionId)) throw new Error(`Cannot resume Codex: invalid session id "${sessionId}"`);
   return sessionId;
-}
-
-function literalPrompt(prompt: string): string {
-  return prompt === readFromStdinPrompt ? ` ${prompt}` : prompt;
 }

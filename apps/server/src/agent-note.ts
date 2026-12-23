@@ -1,4 +1,5 @@
 import type { NamedAgent } from "@urakle/protocol";
+import { defaultWaitLimitMs } from "./tasks.ts";
 
 export type AgentHelper = {
   command(chatId: string): string;
@@ -6,7 +7,8 @@ export type AgentHelper = {
 
 const mention = /(?<![\w#])#([a-z][a-z0-9_-]*)/g;
 const safeArgument = /^[\w@%+=:,./-]+$/;
-const slashCommand = /^\/[^\s/]+(?=\s|$)/;
+const longestCommandSeconds = defaultWaitLimitMs / 1000 + 10;
+const shellTimeLimitSeconds = longestCommandSeconds + 10;
 
 export function agentHelper(
   path: string,
@@ -24,7 +26,7 @@ export function agentNote(agents: NamedAgent[], command: string): string {
 This note is from urakle, the app this chat runs in. The user has set up named agents that can work on tasks for you in the same working folder:
 ${agents.map(agentLine).join("\n")}
 In a message, a skill or a file, #name means one of these agents. Use one only when the user, a skill or a workflow you were told to follow asks for it. Never use one on your own initiative.
-Use them only through these shell commands. Each can take up to 100 seconds, so allow at least 110 seconds. Write each command out in full, as shown here: kept in a variable, it fails in some shells.
+Use them only through these shell commands. Each can take up to ${longestCommandSeconds} seconds, so allow at least ${shellTimeLimitSeconds} seconds. Write each command out in full, as shown here: kept in a variable, it fails in some shells.
 
 Give an agent new work and get its result:
 ${command} run <name> <<'TASK'
@@ -50,10 +52,6 @@ TASK
 export function mentionsAgent(prompt: string, agents: NamedAgent[]): boolean {
   const names = new Set(agents.map(({ name }) => name));
   return [...prompt.matchAll(mention)].some(([, name = ""]) => names.has(name));
-}
-
-export function leadingCommand(prompt: string): string | undefined {
-  return slashCommand.exec(prompt)?.[0];
 }
 
 function agentLine({ name, description }: NamedAgent): string {

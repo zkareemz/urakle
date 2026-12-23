@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { LoaderCircle, Square } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
-import { subChatsOf, type AppState } from "./chat-state.ts";
+import { isConnected, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
 import { MessageInput } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
@@ -37,8 +37,8 @@ export function ChatView({
 }: ChatViewProps) {
   const events = state.histories[chat.id];
   const running = chat.status === "running";
-  const connected = state.connection === "open" && state.ready;
-  const profile = state.profiles.find(({ id }) => id === chat.profileId);
+  const connected = isConnected(state);
+  const profile = profileOf(state, chat);
   const label = profile?.label ?? chat.profileId;
   const workingAgents = subChatsOf(state, chat.id).filter(({ status }) => status === "running");
   const previousPrompts = useMemo(

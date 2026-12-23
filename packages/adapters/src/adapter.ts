@@ -1,5 +1,4 @@
 import type {
-  AgentCapabilities,
   AgentEventBody,
   AgentKind,
   AgentLimits,
@@ -21,6 +20,8 @@ export type AgentCommand = {
   args: string[];
   env: Record<string, string>;
 };
+
+export type TurnCommand = AgentCommand & { input: string };
 
 export type ToolCall = { name: string; input?: JsonValue };
 
@@ -45,13 +46,13 @@ export type AgentParser = {
 
 export type AgentAdapter = {
   kind: AgentKind;
-  capabilities: AgentCapabilities;
-  irrelevantStderrLines?: readonly RegExp[];
-  buildCommand(request: TurnRequest): AgentCommand;
+  maxPromptBytes: number;
+  buildCommand(request: TurnRequest): TurnCommand;
   createLimitsQuery?(profile: Profile): LimitsQuery;
   createModelsQuery?(profile: Profile): ModelsQuery;
   createSkillsQuery?(profile: Profile, workingFolder: string): SkillsQuery;
   createParser(onLimits?: (limits: AgentLimits) => void): AgentParser;
+  leadingCommand?(prompt: string): string | undefined;
   shellCommand?(call: ToolCall): string | undefined;
   isSessionNotFound?(failureText: string, sessionId: string): boolean;
 };

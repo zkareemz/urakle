@@ -1,7 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Profile } from "@urakle/protocol";
 import { ConfigError } from "./config-error.ts";
 import { parseConfig, type Config } from "./parse-config.ts";
 import { paths } from "./paths.ts";
@@ -11,10 +10,6 @@ export function loadConfig(system: System = currentSystem()): Config {
   const { configPath } = paths(system);
   const bytes = readIfPresent(configPath);
   return bytes === undefined ? { profiles: [] } : parseConfig(decodeUtf8(bytes, configPath), { configPath, system });
-}
-
-export function userProfiles(system: System = currentSystem()): Profile[] {
-  return loadConfig(system).profiles;
 }
 
 function readIfPresent(configPath: string): Buffer | undefined {

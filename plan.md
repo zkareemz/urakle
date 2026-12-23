@@ -23,7 +23,7 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 - Agents run auto-approved, with each CLI's skip-permissions option. Approving actions in the browser is planned.
 - The working folder is chosen per chat. The server refuses its own folder and the app-data folder.
 - Stop ends the chat's whole process tree. All agents are stopped when the server stops.
-- The prompt is passed as an argument. On Windows it never goes through `cmd.exe`.
+- The prompt goes to the agent over stdin, never as an argument: other accounts can read arguments, and systems limit their length. On Windows, agents are never started through `cmd.exe`.
 - urakle never runs `git init` in a user's folder; Codex gets `--skip-git-repo-check`.
 - An adapter reports a clear error when it recognizes nothing in a turn's output. Agent versions are not checked.
 

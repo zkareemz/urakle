@@ -1,14 +1,13 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ProfileQuery } from "@urakle/adapters";
-import type { Profile, ServerMessage } from "@urakle/protocol";
+import { parseClientMessage, webSocketPath, type Profile, type ServerMessage } from "@urakle/protocol";
 import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import { agentHelper } from "./agent-note.ts";
 import { agentHelperPath } from "./app-folders.ts";
 import { createChatService } from "./chat-service.ts";
 import { createCheckProblems, type CheckedPart } from "./check-problems.ts";
-import { parseClientMessage } from "./client-message.ts";
 import { pickFolder } from "./folder-picker.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createModelDiscovery } from "./models.ts";
@@ -25,7 +24,6 @@ import {
 } from "./web-socket.ts";
 
 export const defaultPort = 4317;
-export const webSocketPath = "/ws";
 
 const host = "127.0.0.1";
 const reloadRequest: ServerMessage = {

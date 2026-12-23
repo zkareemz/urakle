@@ -7,7 +7,7 @@ function command(agent: string, extraArgs: string[], effort?: string, sessionId?
   const adapter = getAdapter(agent);
   assert.ok(adapter);
   const original = [...extraArgs];
-  const { args } = adapter.buildCommand({ profile, prompt: "--help", model: "selected", effort, sessionId });
+  const { args } = adapter.buildCommand({ profile, prompt: "hello", model: "selected", effort, sessionId });
   assert.deepEqual(extraArgs, original);
   return args;
 }
@@ -22,7 +22,6 @@ for (const agent of ["claude", "agy"]) {
       assert.equal(args.includes("--effort=low"), false);
       assert.deepEqual(args.slice(args.indexOf("--model"), args.indexOf("--model") + 4), ["--model", "selected", "--effort", "high"]);
       assert.deepEqual(args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2), ["--add-dir", "folder"]);
-      assert.ok(args.includes(agent === "claude" ? "--help" : " --help"));
     }
     const modelOnly = command(agent, ["--model=old", "--effort", "medium"]);
     assert.ok(modelOnly.includes("medium"));
@@ -40,7 +39,7 @@ test("Codex removes conflicting flags and config entries and applies selections 
       "exec", "--config", "another.key=true", "--add-dir", "folder",
       "--model", "selected", "-c", 'model_reasoning_effort="xhigh"', "--json",
       ...(session ? ["resume"] : []), "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
-      ...(session ? [session] : []), "--", "--help",
+      ...(session ? [session] : []), "-",
     ]);
   }
   const args = command("codex", ["-mold", "-c", "model_reasoning_effort=low"]);

@@ -1,6 +1,6 @@
+import { webSocketPath } from "@urakle/protocol";
 import { createServer } from "vite";
 import { webAppSourceFolder } from "./app-folders.ts";
-import { webSocketPath } from "./index.ts";
 
 export type WebDevServer = { url: string; close(): Promise<void> };
 

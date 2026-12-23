@@ -21,10 +21,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import type { ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
+import { protocolVersion, webSocketPath, type ClientMessage, type ServerMessage, type StoredEvent } from "@urakle/protocol";
 import { openSqliteStore, type Store } from "@urakle/store";
-import { protocolVersion } from "./client-message.ts";
-import { serverName, webSocketPath } from "./index.ts";
+import { serverName } from "./index.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
   return store.listEventPage(chatId, 0, { maxEvents: Number.MAX_SAFE_INTEGER, maxBytes: Infinity }).events;
@@ -457,6 +456,30 @@ test("a second start with the same data folder exits with a message while the fi
   send({ type: "hello", version: protocolVersion });
   const init = await until(() => messages.find((message) => message.type === "init"));
   assert.deepEqual(init.chats.map(({ status }) => status), ["running"]);
+});
+
+test("a damaged database stops startup with the steps to recover, and is left as it is", limited, async () => {
+  const appDataFolder = makeFolder("app-data");
+  const pathFolder = makeFolder("empty-path");
+  const dbPath = join(appDataFolder, "urakle.sqlite");
+  const damaged = "not a database ".repeat(1000);
+  const startAndExit = async () => {
+    const started = startMain(appDataFolder, pathFolder);
+    server = started.child;
+    const exited = new Promise<number | null>((resolve) => started.child.once("close", resolve));
+    assert.equal(await withinLimit(exited, "The server did not exit"), 1);
+    return started.output();
+  };
+  writeFileSync(dbPath, damaged);
+  const withoutCopy = await startAndExit();
+  assert.ok(withoutCopy.includes(`${serverName}: The database ${dbPath}, which holds the chat history, is damaged`), withoutCopy);
+  assert.match(withoutCopy, /move urakle\.sqlite \(and urakle\.sqlite-journal, if it is there\) to another folder/);
+  assert.doesNotMatch(withoutCopy, /urakle\.sqlite\.backup/);
+
+  writeFileSync(`${dbPath}.backup`, "earlier copy");
+  assert.match(await startAndExit(), /rename urakle\.sqlite\.backup to urakle\.sqlite/);
+  assert.equal(readFileSync(dbPath, "utf8"), damaged);
+  assert.equal(readFileSync(`${dbPath}.backup`, "utf8"), "earlier copy");
 });
 
 test("starts without launching an installed agent", limited, async () => {
