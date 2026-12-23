@@ -35,6 +35,9 @@ importers:
       '@urakle/store':
         specifier: workspace:*
         version: link:../../packages/store
+      '@urakle/update':
+        specifier: workspace:*
+        version: link:../../packages/update
     devDependencies:
       vite:
         specifier: ^8.4.5
@@ -112,6 +115,12 @@ importers:
   packages/runner: {}
 
   packages/store:
+    dependencies:
+      '@urakle/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
+  packages/update:
     dependencies:
       '@urakle/protocol':
         specifier: workspace:*

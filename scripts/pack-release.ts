@@ -95,7 +95,7 @@ export function packRelease(options: PackReleaseOptions = {}): PackedRelease {
       urakle: "./apps/server/bin/urakle.js",
     },
     engines: rootManifest.engines ?? { node: ">=22.18" },
-    repository: rootManifest.repository,
+    repository: { type: "git", url: `git+https://github.com/${repoSlug}.git` },
     homepage: rootManifest.homepage,
     bugs: rootManifest.bugs,
     keywords: rootManifest.keywords,

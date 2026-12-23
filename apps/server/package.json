@@ -17,7 +17,8 @@
     "@urakle/detect": "workspace:*",
     "@urakle/protocol": "workspace:*",
     "@urakle/runner": "workspace:*",
-    "@urakle/store": "workspace:*"
+    "@urakle/store": "workspace:*",
+    "@urakle/update": "workspace:*"
   },
   "devDependencies": {
     "vite": "^8.4.5"

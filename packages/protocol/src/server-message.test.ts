@@ -82,8 +82,17 @@ test("folder choices and server startup information are validated", () => {
   assert.equal(parse({ ...picked, requestId: undefined }), "incompatible");
 });
 
+test("an available update is validated", () => {
+  const update = { version: "1.2.0", currentVersion: "1.1.0", command: "urakle update" };
+  const message = { type: "update-available", update };
+  assert.deepEqual(parse(message), message);
+  for (const field of Object.keys(update)) {
+    assert.equal(parse({ ...message, update: { ...update, [field]: 1 } }), "incompatible", field);
+  }
+});
+
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["agents", "profiles", "profile-saved", "login", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
+  for (const type of ["update-available", "agents", "profiles", "profile-saved", "login", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");

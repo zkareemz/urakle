@@ -3,7 +3,9 @@ import { dirname } from "node:path";
 
 const groupOrOthersReadWrite = 0o066;
 
-export function accessWarnings(dbPath: string): string[] {
+export type AccessWarning = { message: string; quotedPath: string };
+
+export function accessWarnings(dbPath: string): AccessWarning[] {
   const userId = process.getuid?.();
   if (userId === undefined) return [];
   const locations = [
@@ -12,10 +14,11 @@ export function accessWarnings(dbPath: string): string[] {
   ];
   return locations
     .filter(({ path }) => isOpenToOthers(path, userId))
-    .map(
-      ({ kind, path }) =>
-        `The ${kind} ${path}, which holds the chat history, can be read or changed by other users. To make it private, run: chmod go-rwx ${shellQuoted(path)}`,
-    );
+    .map(({ kind, path }) => {
+      const quotedPath = shellQuoted(path);
+      const message = `The ${kind} ${path}, which holds the chat history, can be read or changed by other users. To make it private, run: chmod go-rwx ${quotedPath}`;
+      return { message, quotedPath };
+    });
 }
 
 function isOpenToOthers(path: string, userId: number): boolean {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
+import { ArrowUp, Check, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
 import { Button, Input, SearchField } from "react-aria-components";
-import type { Chat, ProfileSummary } from "@urakle/protocol";
+import type { AvailableUpdate, Chat, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { chatName, isConnected, profileLabel, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
 import { modelLabel, selectionLabel } from "./model-selection.ts";
@@ -84,6 +84,7 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
           />
         ))}
       </nav>
+      {state.availableUpdate && <UpdateNote update={state.availableUpdate} />}
       <div className="relative mt-3 shrink-0">
         <Button aria-current={settingsOpen ? "page" : undefined} onPress={onSettings} className={navRow}>
           <span className={navIcon}><Settings2 size={18} strokeWidth={1.75} /></span>Settings
@@ -165,6 +166,20 @@ function SubChatRow({ chat: { title, parent, profileId, status }, profile, open,
       <span className="min-w-0 flex-1 truncate" title={title}>{parent?.agentName}</span>
       {status === "running" ? <RunningDot /> : <Check size={14} className="-mr-0.75 text-faint" aria-label="Finished" />}
     </Button>
+  );
+}
+
+function UpdateNote({ update: { version, currentVersion, command } }: { update: AvailableUpdate }) {
+  return (
+    <div role="status" className="enter mt-3 flex shrink-0 gap-3 rounded-[10px] bg-soft px-3 py-2.5 text-[13px] leading-5 text-muted">
+      <span className={`${navIcon} h-5 text-accent`}><ArrowUp size={17} strokeWidth={2} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-ink" title={`This is ${currentVersion}`}>Version {version} is available</p>
+        <p>
+          To update, stop urakle and run <code className="font-mono text-[12.5px] text-ink wrap-anywhere select-all">{command}</code> in a terminal.
+        </p>
+      </div>
+    </div>
   );
 }
 

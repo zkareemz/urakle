@@ -462,6 +462,18 @@ test("answers hello with profile summaries, chats and the default working folder
   });
 });
 
+test("an available update reaches open pages and every page that opens later", async () => {
+  const update = { version: "1.3.0", currentVersion: "1.2.4", command: "urakle update" };
+  const isUpdate = (message: ServerMessage) => message.type === "update-available";
+  const open = await connect();
+  server.announceUpdate(update);
+  assert.deepEqual(await open.next(isUpdate), { type: "update-available", update });
+  const later = await connect();
+  later.send({ type: "hello", version: 4 });
+  await later.next((message) => message.type === "init");
+  assert.deepEqual(await later.next(isUpdate), { type: "update-available", update });
+});
+
 test("only the requesting tab receives the chosen folder, cancellation or manual fallback", async () => {
   let picks = 0;
   await restart({

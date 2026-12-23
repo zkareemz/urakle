@@ -41,6 +41,10 @@ test(
     assert.ok(formula.includes(`sha256 "${packed.sha256}"`));
     assert.ok(formula.includes(`urakle-${packed.version}.tgz`));
 
+    const fork = packRelease({ rootFolder: repoRoot, outFolder: join(tempFolder, "fork"), repoSlugOverride: "someone/fork" });
+    const manifest = spawnSync("tar", ["-xzOf", fork.tarballPath, "package/package.json"], { encoding: "utf8" }).stdout;
+    assert.equal(JSON.parse(manifest).repository.url, "git+https://github.com/someone/fork.git");
+
     const installDir = join(tempFolder, "install");
     const binDir = join(tempFolder, "bin");
     const appDataDir = join(tempFolder, "app-data");
@@ -76,6 +80,7 @@ test(
         HOME: tempFolder,
         URAKLE_HOME: appDataDir,
         PATH: dirnameOfNode(),
+        URAKLE_NO_UPDATE_CHECK: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

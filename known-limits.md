@@ -72,7 +72,16 @@ As long as this is open:
 - The `@` list shows the first 1,000 entries of a folder; there is no search across the project.
 - In New chat, the `/` and `@` lists are not available: the server lists skills and files only for a chat that exists, so they work from the second message.
 
+## Updates
+- `urakle update` does not stop a running urakle or notice one. Until that one is restarted, its page may not load or may not match the server, and new turns can fail. Homebrew also removes the old version's files.
+- If the computer stops at the exact moment `urakle update` swaps the old and the new version, urakle does not start. Run the install script again; chats are not affected.
+- A copy installed with pnpm, Yarn or Bun, or with the npm of another Node.js version, is told about updates, but `urakle update` refuses it and says to use the program that installed it.
+- An update does not replace the Node.js that the install script downloaded. If a new version needs a newer one, `urakle update` changes nothing and says to run the install script again.
+- The update check and the download do not use a proxy set in environment variables by default.
+
 ## Not tried yet
+- `urakle update` with a real Homebrew install, and on Linux and Windows. It was tried on macOS with the install script and npm.
+- The logo at startup in Windows terminals. Older Windows consoles get plain lines, because their fonts may lack the characters.
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.

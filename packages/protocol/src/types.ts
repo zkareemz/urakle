@@ -150,6 +150,8 @@ export type NamedAgent = ModelSelection & {
 
 export type NamedAgentInput = Omit<NamedAgent, "id"> & { id?: string };
 
+export type AvailableUpdate = { version: string; currentVersion: string; command: string };
+
 export type ProtocolVersion = 4;
 
 export type ClientMessage =
@@ -183,6 +185,7 @@ export type ServerMessage =
       folderPicker?: true;
     }
   | { type: "folder-picked"; requestId: string; folder?: string; unavailable?: true }
+  | { type: "update-available"; update: AvailableUpdate }
   | { type: "agents"; agents: NamedAgent[] }
   | { type: "agent-saved"; requestId: string }
   | { type: "profiles"; profiles: ProfileSummary[]; customProfiles: ListedCustomProfile[] }

@@ -1,5 +1,6 @@
 import type {
   AgentSkill,
+  AvailableUpdate,
   Chat,
   ChatEvent,
   FolderEntry,
@@ -36,6 +37,7 @@ export type AppState = {
   ready: boolean;
   initCount: number;
   serverStartedAt?: number;
+  availableUpdate?: AvailableUpdate;
   folderPicker?: boolean;
   folderResult?: Extract<ServerMessage, { type: "folder-picked" }>;
   profiles: ProfileSummary[];
@@ -152,6 +154,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         ready: true,
         initCount: state.initCount + 1,
         serverStartedAt: message.serverStartedAt,
+        availableUpdate: undefined,
         folderPicker: message.folderPicker,
         folderResult: undefined,
         profiles: message.profiles,
@@ -177,6 +180,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     }
     case "folder-picked":
       return { ...state, folderResult: message };
+    case "update-available":
+      return { ...state, availableUpdate: message.update };
     case "agents":
       return { ...state, agents: message.agents };
     case "profiles":

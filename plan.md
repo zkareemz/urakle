@@ -27,6 +27,7 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 - The prompt goes to the agent over stdin, never as an argument: other accounts can read arguments, and systems limit their length. On Windows, agents are never started through `cmd.exe`.
 - Images can be pasted into a message. They are files in the app-data folder until the chat is deleted, and each adapter passes them on in the way its CLI supports. The main agent can give them to named agents by name.
 - The chat shows the images that agents make and see. urakle keeps its own copies until the chat is deleted. Each adapter reports the images its CLI gives; the server finds the image files that replies name.
+- urakle looks for a newer version of itself and says so in the terminal and the app. It installs one only when the user runs `urakle update`.
 - urakle never runs `git init` in a user's folder; Codex gets `--skip-git-repo-check`.
 - An adapter reports a clear error when it recognizes nothing in a turn's output. Agent versions are not checked.
 

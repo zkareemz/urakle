@@ -390,6 +390,11 @@ export const scenarios: Scenario[] = [
       ],
     },
   },
+  {
+    id: "update",
+    label: "Update available",
+    state: { ...selected, availableUpdate: { version: "1.3.0", currentVersion: "1.2.4", command: "urakle update" } },
+  },
   { id: "draft", label: "Multiline draft", state: selected, initialDraft: "Can you check this on mobile too?\nInclude the empty state." },
   { id: "skills", label: "Skills menu", state: withSkills(selected), initialDraft: "/re" },
   { id: "files", label: "Files menu", state: withFiles(selected), initialDraft: 'Compare @"docs/release notes.md" with @src/' },

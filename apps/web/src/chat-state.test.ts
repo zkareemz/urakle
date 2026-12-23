@@ -58,6 +58,14 @@ test("reconnecting replaces the server start time and clears the previous folder
   assert.equal(restarted.folderResult, undefined);
 });
 
+test("an available update is shown until the server starts again", () => {
+  const update = { version: "1.3.0", currentVersion: "1.2.4", command: "urakle update" };
+  const state = apply(connected(), { type: "update-available", update });
+  assert.equal(state.availableUpdate, update);
+  const init: ServerMessage = { type: "init", version: 4, agents: [], customProfiles: [], supportedAgents: [], profiles, chats: [] };
+  assert.equal(apply(state, init).availableUpdate, undefined);
+});
+
 test("profile limits update independently of the selected chat and reset on init", () => {
   const before = connected("a");
   const limits = { weekly: { usedPercent: 0 } };

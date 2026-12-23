@@ -191,10 +191,29 @@ Then start urakle from any terminal:
 ```sh
 urakle            # starts the server on 127.0.0.1 and opens your browser
 urakle --no-open  # starts the server without opening a browser
+urakle update     # installs the newest version
 urakle --version  # prints the installed version
 ```
 
+In a color terminal, urakle starts with its logo, version and address. Everywhere else it prints plain lines.
+
 `install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`. On Windows, a separate `URAKLE_BIN_DIR` works only if the path of the install folder is plain ASCII.
+
+### Updates
+
+While it runs, urakle looks for a newer version, at the start and then once a day. If there is one, the terminal and the sidebar of the app say so. Nothing is installed until you run `urakle update`. Stop urakle before you do: an update replaces files that a running urakle still needs.
+
+`urakle update` updates your copy the way it was installed:
+
+| Installed with | Looks for the newest version on | `urakle update` |
+|---|---|---|
+| `install.sh`, `install.ps1` | GitHub releases | downloads the release, checks its checksum and that it starts, then replaces the app. Its Node.js stays as it is. |
+| Homebrew | the Homebrew tap | runs `brew update` and `brew upgrade urakle` |
+| `npm install -g` | the npm registry | runs `npm install --global` with that version |
+| `npx` | the npm registry | tells you to run `npx urakle@latest` |
+| Source code | does not look | tells you to run `git pull && pnpm install` |
+
+The check is a plain request for the latest version number and sends nothing about you or your chats. If it fails, urakle stays silent and tries again a day later. Set the environment variable `URAKLE_NO_UPDATE_CHECK=1` to turn it off; `urakle update` still works.
 
 ## Building from source
 
@@ -318,6 +337,7 @@ packages/
   detect/      finds installed agents
   adapters/    talks to each agent CLI
   store/       chat history (SQLite)
+  update/      finds and installs new versions of urakle
 scripts/       release version, tarball and Homebrew formula
 docs/          GitHub Pages site
 install.sh     macOS and Linux standalone installer

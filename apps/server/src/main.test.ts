@@ -634,6 +634,22 @@ test("refuses unknown options", limited, async () => {
   assert.match(started.output(), /--no-open/);
 });
 
+test("refuses unknown commands", limited, async () => {
+  const started = startMain(makeFolder("app-data"), makeFolder("empty-path"), ["upgrade"]);
+  server = started.child;
+  const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  assert.equal(code, 2);
+  assert.match(started.output(), /Unknown command: upgrade\nUsage: urakle/);
+});
+
+test("update leaves a source checkout alone and says how to update it", limited, async () => {
+  const started = startMain(makeFolder("app-data"), makeFolder("empty-path"), ["update"]);
+  server = started.child;
+  const code = await new Promise<number | null>((resolve) => started.child.once("exit", resolve));
+  assert.equal(code, 1);
+  assert.match(started.output(), /runs from its source code.+git pull/);
+});
+
 test("prints version and exits without starting the server", limited, async () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "../../../package.json"), "utf8")) as {
     version: string;

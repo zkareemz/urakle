@@ -4,6 +4,7 @@ import type { ProfileQuery } from "@urakle/adapters";
 import {
   parseClientMessage,
   webSocketPath,
+  type AvailableUpdate,
   type ClientMessage,
   type Profile,
   type ServerMessage,
@@ -61,6 +62,7 @@ type ProfileChange = Extract<ClientMessage, { type: "save-profile" | "delete-pro
 export type RunningServer = {
   port: number;
   url: string;
+  announceUpdate(update: AvailableUpdate): void;
   close(): Promise<string[]>;
 };
 
@@ -68,6 +70,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   let closing: Promise<string[]> | undefined;
   const chooseFolder = options.chooseFolder ?? pickFolder;
   let activePicker: AbortController | undefined;
+  let updateMessage: ServerMessage | undefined;
   const clients = new Set<WebSocketConnection>();
   const compatibleClients = new Set<WebSocketConnection>();
   const broadcast = (message: ServerMessage) => {
@@ -206,6 +209,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       if (isStarting) models.load();
       chats.handle(message, chatClient);
       if (!isStarting) return;
+      if (updateMessage !== undefined) reply(updateMessage);
       limits.start();
       logins.start();
     });
@@ -227,6 +231,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   return {
     port,
     url,
+    announceUpdate(update) {
+      updateMessage = { type: "update-available", update };
+      broadcast(updateMessage);
+    },
     close() {
       activePicker?.abort();
       limits.pause();

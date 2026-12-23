@@ -5,11 +5,15 @@ import { availableProfiles, type ProfileList } from "@urakle/detect";
 import type { CustomProfile, Profile } from "@urakle/protocol";
 import { onWatchdogMessage, stopAll } from "@urakle/runner";
 import { accessWarnings, DatabaseDamagedError, DatabaseInUseError, openSqliteStore, type Store } from "@urakle/store";
+import { looksForUpdates } from "@urakle/update";
 import { installFolder, webAppFolder } from "./app-folders.ts";
 import { checkCustomProfiles } from "./custom-profiles.ts";
 import { defaultPort, serverName, startServer, type RunningServer } from "./index.ts";
+import { installation } from "./installation.ts";
 import type { CheckedCustomProfile } from "./profiles.ts";
+import { startupMessages } from "./startup-messages.ts";
 import { supportedProfiles } from "./supported-profiles.ts";
+import { watchForUpdates } from "./update-watch.ts";
 
 export type Companion = { close(): Promise<void> };
 export type AfterStart = (serverUrl: string, stopping: AbortSignal) => Promise<Companion | undefined>;
@@ -45,18 +49,21 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
   const { appDataFolder, dbPath, imagesFolder } = paths();
   const config = loadConfig();
   const store = openStore(dbPath, appDataFolder);
-  for (const warning of accessWarnings(dbPath)) console.error(`${serverName}: ${warning}`);
+  const messages = startupMessages();
+  messages.openToOthers(accessWarnings(dbPath));
   let server: RunningServer | undefined;
   let companionStart: Promise<Companion | undefined> | undefined;
   let stopping: Promise<void> | undefined;
   let lastMessageAt = 0;
-  const stop = () =>
-    (stopping ??= Promise.allSettled([server?.close(), closeCompanion(companionStart)])
+  const stop = () => {
+    messages.stopped();
+    return (stopping ??= Promise.allSettled([server?.close(), closeCompanion(companionStart)])
       .then(([closed]) => {
         if (closed.status === "fulfilled") printStopProblems(closed.value);
         store.close();
       })
       .finally(endProcessIfStuck));
+  };
   for (const signal of shutdownSignals) {
     process.on(signal, () => {
       const now = performance.now();
@@ -77,7 +84,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
     const found = await lookUpProfiles(config.profiles, store.listCustomProfiles(), shutdown.signal);
     const { profiles, problems } = supportedProfiles(found);
     if (shutdown.signal.aborted) return await stop();
-    for (const problem of problems) console.error(`${serverName}: ${problem}`);
+    for (const problem of problems) messages.problem(problem);
     server = await startServer({
       store,
       profiles,
@@ -95,9 +102,16 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
     return;
   }
   if (shutdown.signal.aborted) return stop();
-  console.log(`${serverName} listening on ${server.url}`);
+  const { url, announceUpdate } = server;
+  messages.started(installation.version, url);
+  if (!process.env.URAKLE_NO_UPDATE_CHECK && looksForUpdates(installation.folder)) {
+    watchForUpdates(shutdown.signal, (update) => {
+      messages.updateAvailable(update);
+      announceUpdate(update);
+    });
+  }
 
-  companionStart = afterStart(server.url, shutdown.signal);
+  companionStart = afterStart(url, shutdown.signal);
   try {
     await companionStart;
   } catch (error) {

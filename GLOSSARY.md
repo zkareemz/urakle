@@ -40,6 +40,8 @@ Terms used in urakle's code and docs, alphabetical.
 
 **History page**: Part of a chat's history as the server sends it when the browser opens the chat: oldest first, up to 1,000 stored events, ending early with the event that reaches 1 MiB, so an event larger than that ends its page. The server reads the next page only after the previous one has been written out to that connection, so a long history neither blocks other chats nor piles up in memory. The browser shows the history once the last page has arrived; events saved meanwhile are in a later page or arrive live after it. Opening the chat again starts the pages over.
 
+**Install method**: How a copy of urakle got onto the computer: install script, Homebrew, npm, npx or source code. Recognized by the folder it runs from. Each one knows where to look for the newest version and how to update. Lives in `@urakle/update`.
+
 **Launcher**: On Windows, the `.cmd` file that npm or pnpm puts on `PATH` for an installed agent. The runner reads which `.exe` or Node script it points to and starts that directly, so a prompt never passes through `cmd.exe`. It refuses any other batch file.
 
 **Limits query** — An adapter's command and response parser for reading account limits without a prompt or model turn. It uses the profile's binary and environment. The runner pipes control messages to the CLI only when the query needs them.
