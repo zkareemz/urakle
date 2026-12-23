@@ -243,11 +243,11 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 **Left for 2.9:**
 
 - [x] CI is green on the release commit: `release.yml` releases only after CI has passed on it. `pnpm test` passed on a Mac for 0.5.0; repeat it before raising the minor or major version.
-- [ ] npm, kept for the beta: `urakle` is reserved with the placeholder `0.0.0-stage`, and `release.yml` is its trusted publisher since 2026-12-23. The first release after 0.5.0 must reach npm within 2 days of that, or npm drops the trusted publisher and it has to be added again. No token is stored; npm ends direct publishing with tokens in January 2027.
-- [ ] Homebrew, kept for the beta: the tap has 0.5.0, updated by hand. From the next release on, `release.yml` updates it with a deploy key of the tap, stored here as the secret `HOMEBREW_TAP_DEPLOY_KEY`.
-- [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there. Done for 0.5.0 with `install.sh` on macOS only.
+- [x] npm, kept for the beta: `release.yml` publishes as a trusted publisher. 0.5.1 was the first version published that way, on 2026-12-23. No token is stored; npm ends direct publishing with tokens in January 2027. A new version can take a few minutes to show up on npm.
+- [x] Homebrew, kept for the beta: `release.yml` updates the tap with a deploy key of the tap, stored here as the secret `HOMEBREW_TAP_DEPLOY_KEY`. 0.5.1 was the first version published that way.
+- [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there. Done for 0.5.0 with `install.sh` on macOS only. On macOS, `npx urakle --version` also prints 0.5.1; nothing more was tried from npm or Homebrew.
 - [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent. On macOS the first turn, the follow-up and the long prompt were tried through the adapters and the runner, not in the app.
-- [x] The restrictions from section 2 are in the release notes. Done for 0.5.0.
+- [x] The restrictions from section 2 are in the release notes. Every release gets them from `.github/release-notes.md`.
 
 **During the beta, in this order:** AUDIT-013 (limit automatic turns, since they cost users money), AUDIT-009 (keep Claude's half-written reply), AUDIT-012 (a second start opens the running urakle), AUDIT-018 to 020 (installers and release), then AUDIT-021 to 029.
 
@@ -319,23 +319,22 @@ urakle sends no usage data, so these signals can only come from beta reports. Th
 
 ## 7. What Is Left (Start Here)
 
-**State on 2026-12-23:** version 0.5.0 is released on GitHub and in the Homebrew tap, and everything is on `main`. Phases 0 to 3 are done, except for step 2.9. The public beta stays **No-Go** until rows 1 to 3 below are done.
+**State on 2026-12-23:** every push to `main` is released on GitHub, npm and Homebrew, starting with 0.5.1. Phases 0 to 3 are done, except for step 2.9. The public beta stays **No-Go** until rows 1 and 2 below are done.
 
 ### Missing, in this order
 
 | # | What | Finding | Who | Done when |
 | --- | --- | --- | --- | --- |
-| 1 | Release once through `release.yml`, by 2026-12-25 (see step 2.9). The README and the website already offer `npx urakle`, which fails until then | AUDIT-032, step 2.9 | Owner: merge to `main` | `npx urakle --version` works, and all jobs of the release pass |
-| 2 | Try each real agent CLI in the app on macOS, Linux and Windows, as listed in step 2.9 | AUDIT-031 | Owner: needs the systems and accounts | The runs and CLI versions are recorded here |
-| 3 | Install from npm and Homebrew, and upgrade from 0.4.0 on Linux and Windows | AUDIT-032 | Owner | Old chats are still there |
-| 4 | Pause after a number of automatic turns in a row (T11) | AUDIT-013 | Agent | T11 passes |
-| 5 | Keep Claude's half-written reply after Stop (T8). Needs one recorded real run that is stopped | AUDIT-009 | Agent, with the owner's approval for the run | T8 passes |
-| 6 | A second start opens the running urakle | AUDIT-012 | Agent | |
-| 7 | Installers check checksums and swap folders safely; the actions in the workflows are pinned to commits. The release jobs already have only the rights they need, and the version no longer comes from a tag pushed by hand | AUDIT-018 to 020 | Agent | |
-| 8 | The remaining small findings | AUDIT-021 to 029 | Agent | |
-| 9 | Fewer props for `ChatView` and `MessageInput`; the sidebar does not re-render on every streamed text | Rest of D8 | Agent, only if it gets in the way | |
+| 1 | Try each real agent CLI in the app on macOS, Linux and Windows, as listed in step 2.9 | AUDIT-031 | Owner: needs the systems and accounts | The runs and CLI versions are recorded here |
+| 2 | Install from npm and Homebrew, and upgrade from 0.4.0 on Linux and Windows | AUDIT-032 | Owner | Old chats are still there |
+| 3 | Pause after a number of automatic turns in a row (T11) | AUDIT-013 | Agent | T11 passes |
+| 4 | Keep Claude's half-written reply after Stop (T8). Needs one recorded real run that is stopped | AUDIT-009 | Agent, with the owner's approval for the run | T8 passes |
+| 5 | A second start opens the running urakle | AUDIT-012 | Agent | |
+| 6 | Installers check checksums and swap folders safely; the actions in the workflows are pinned to commits. The release jobs already have only the rights they need, and the version no longer comes from a tag pushed by hand | AUDIT-018 to 020 | Agent | |
+| 7 | The remaining small findings | AUDIT-021 to 029 | Agent | |
+| 8 | Fewer props for `ChatView` and `MessageInput`; the sidebar does not re-render on every streamed text | Rest of D8 | Agent, only if it gets in the way | |
 
-Before leaving beta: access control for the local server (AUDIT-001) and approving agent actions in the browser. See section 6. Rows 4 to 8 are described in `AUDIT_PART2_SECURITY_RELIABILITY.md`; its line numbers are from 0.4.0.
+Before leaving beta: access control for the local server (AUDIT-001) and approving agent actions in the browser. See section 6. Rows 3 to 7 are described in `AUDIT_PART2_SECURITY_RELIABILITY.md`; its line numbers are from 0.4.0.
 
 ### Good to know
 
