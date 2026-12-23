@@ -123,10 +123,16 @@ export const messageBox = (page: Page) => page.getByRole("textbox", { name: "Mes
 export const conversation = (page: Page) => page.getByRole("log", { name: "Conversation" });
 export const stopButton = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
 
-export async function createChat(page: Page): Promise<void> {
+export async function startNewChat(page: Page): Promise<void> {
   await page.getByRole("complementary").getByRole("button", { name: "New chat" }).click();
-  await page.getByRole("button", { name: "Create chat" }).click();
-  await messageBox(page).waitFor();
+  await page.getByRole("button", { name: "Agent, model and effort" }).waitFor();
+}
+
+export async function createChat(page: Page): Promise<void> {
+  await startNewChat(page);
+  await sendMessage(page, "hello");
+  await seeText(page, replyTo("hello"));
+  await seeTurnEnd(page);
 }
 
 export async function sendMessage(page: Page, prompt: string): Promise<void> {

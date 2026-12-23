@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, Folder, LoaderCircle, PanelLeftClose, Plus, Search, Settings, Timer, X } from "lucide-react";
+import { Check, PanelLeftClose, Plus, Search, Settings2, X } from "lucide-react";
 import { Button, Input, SearchField } from "react-aria-components";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import { chatName, isConnected, profileLabel, profileOf, subChatsOf, type AppState } from "./chat-state.ts";
-import { selectionLabel } from "./model-selection.ts";
-import { ActionButton, Mark } from "./ui.tsx";
+import { modelLabel, selectionLabel } from "./model-selection.ts";
+import { folderName } from "./recent-folders.ts";
+import { ActionButton, Mark, RunningDot } from "./ui.tsx";
 
 type SidebarProps = {
   state: AppState;
@@ -18,9 +19,12 @@ type SidebarProps = {
   onClose(): void;
 };
 
+const navRow =
+  "flex h-9.5 w-full items-center gap-3 rounded-[10px] px-3 text-left text-[14.5px] text-muted transition-colors data-hovered:bg-soft/70 data-hovered:text-ink aria-[current=page]:bg-soft aria-[current=page]:text-ink";
+const navIcon = "grid w-5 shrink-0 place-items-center";
+
 export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, onSelectSubChat, onNew, onClose }: SidebarProps) {
   const [filter, setFilter] = useState("");
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const query = filter.trim().toLowerCase();
   const chats = state.chats.filter((chat) => chat.parent === undefined &&
     [
@@ -35,91 +39,50 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
   const connected = isConnected(state);
 
   return (
-    <aside className="flex min-h-0 w-full flex-col border-r border-line bg-panel">
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-5">
-        <div className="flex items-center gap-2 text-[21px] font-semibold tracking-[-0.05em]">
-          <Mark />urakle
-        </div>
+    <aside className="flex min-h-0 w-full flex-col pt-4 pr-2 pb-3.5 pl-3">
+      <div className="flex h-8 shrink-0 items-center gap-2.75 pr-1 pl-2.75 text-[17px] font-semibold tracking-[-0.03em]">
+        <Mark size={22} />
+        <span className="flex-1">urakle</span>
         <ActionButton variant="icon" aria-label="Hide sidebar" onPress={onClose}>
-          <PanelLeftClose size={18} />
+          <PanelLeftClose size={18} strokeWidth={1.75} />
         </ActionButton>
       </div>
-      <div className="space-y-3 px-5 pt-5">
-        <ActionButton className="w-full" onPress={onNew} isDisabled={!connected || creating}>
-          <Plus size={17} /> New chat
-        </ActionButton>
+      <div className="mt-4.5">
+        <Button onPress={onNew} aria-current={creating ? "page" : undefined} className={navRow}>
+          <span className={navIcon}><Plus size={18} strokeWidth={1.75} /></span>New chat
+        </Button>
         <SearchField
           aria-label="Search chats"
           value={filter}
           onChange={setFilter}
-          className="flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted focus-within:border-accent"
+          className={`${navRow} focus-within:bg-soft hover:bg-soft/70`}
         >
-          <Search size={16} />
+          <span className={navIcon}><Search size={17} strokeWidth={1.75} /></span>
           <Input
-            placeholder="Search chats"
+            placeholder="Search"
             className="min-w-0 flex-1 text-ink outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
           />
           {filter && <Button aria-label="Clear search" className="rounded p-1"><X size={14} /></Button>}
         </SearchField>
       </div>
-      <h2 className="px-5 pt-7 pb-2 text-xs font-medium text-muted">Chats</h2>
-      <nav aria-label="Chats" className="relative min-h-0 flex-1 divide-y divide-line overflow-y-auto px-5">
+      <nav aria-label="Chats" className="relative mt-5.5 min-h-0 flex-1 space-y-px overflow-y-auto">
         {chats.length === 0 && state.ready && (
-          <p className="py-3 text-sm text-muted">{query ? "No matching chats" : "No chats yet"}</p>
+          <p className="px-3 py-2 text-sm text-faint">{query ? "No matching chats" : "No chats yet"}</p>
         )}
-        {chats.map((chat) => {
-          const selected = !creating && !settingsOpen && chat.id === state.selectedChatId;
-          const name = chatName(chat);
-          const profile = profileOf(state, chat);
-          const selection = selectionLabel(chat, profile?.models);
-          const label = profile?.label ?? chat.profileId;
-          const subChats = subChatsOf(state, chat.id);
-          const expanded = toggled[chat.id] ?? chat.id === state.selectedChatId;
-          return (
-            <div key={chat.id}>
-              <Button
-                onPress={() => onSelect(chat.id)}
-                aria-current={selected ? "page" : undefined}
-                className="group flex w-full flex-col gap-2 py-4 text-left text-xs text-muted focus-visible:-outline-offset-2"
-              >
-                <span className="flex w-full items-center gap-2.5">
-                  <span role="img" aria-label={label} title={label} className="shrink-0">
-                    <AgentLogo agent={profile?.agent} size={26} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-sm font-semibold wrap-anywhere text-ink group-data-hovered:underline underline-offset-2" title={name}>
-                      {name}
-                    </span>
-                    <span className="mt-0.5 block wrap-anywhere" title={chat.model}>{selection}</span>
-                  </span>
-                  {chat.status === "running" && <Running />}
-                  {selected && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-success" />}
-                </span>
-                <span className="flex w-full items-center gap-1.5" title={chat.workingFolder}>
-                  <Folder size={14} />
-                  <span dir="rtl" className="truncate text-left"><bdi dir="ltr">{chat.workingFolder}</bdi></span>
-                </span>
-              </Button>
-              {subChats.length > 0 && (
-                <SubChats
-                  chats={subChats}
-                  expanded={expanded}
-                  openChatId={state.openSubChatId}
-                  onToggle={() => setToggled({ ...toggled, [chat.id]: !expanded })}
-                  onSelect={(chatId) => onSelectSubChat(chat.id, chatId)}
-                />
-              )}
-            </div>
-          );
-        })}
+        {chats.map((chat) => (
+          <ChatRow
+            key={chat.id}
+            chat={chat}
+            state={state}
+            current={!creating && !settingsOpen && chat.id === state.selectedChatId}
+            onSelect={() => onSelect(chat.id)}
+            onSelectSubChat={(chatId) => onSelectSubChat(chat.id, chatId)}
+          />
+        ))}
       </nav>
-      <div className="flex h-16 shrink-0 items-center justify-between border-t border-line px-5">
-        <Button
-          aria-current={settingsOpen ? "page" : undefined}
-          onPress={onSettings}
-          className="flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-medium data-hovered:bg-hover aria-[current=page]:bg-tint"
-        >
-          <Settings size={17} />Settings
+      <div className="relative mt-3 shrink-0">
+        <Button aria-current={settingsOpen ? "page" : undefined} onPress={onSettings} className={navRow}>
+          <span className={navIcon}><Settings2 size={18} strokeWidth={1.75} /></span>Settings
         </Button>
         <Uptime startedAt={connected ? state.serverStartedAt : undefined} />
       </div>
@@ -127,52 +90,60 @@ export function Sidebar({ state, creating, settingsOpen, onSettings, onSelect, o
   );
 }
 
-type SubChatsProps = {
-  chats: Chat[];
-  expanded: boolean;
-  openChatId: string | undefined;
-  onToggle(): void;
-  onSelect(chatId: string): void;
+type ChatRowProps = {
+  chat: Chat;
+  state: AppState;
+  current: boolean;
+  onSelect(): void;
+  onSelectSubChat(chatId: string): void;
 };
 
-function SubChats({ chats, expanded, openChatId, onToggle, onSelect }: SubChatsProps) {
-  const running = chats.some(({ status }) => status === "running");
+function ChatRow({ chat, state, current, onSelect, onSelectSubChat }: ChatRowProps) {
+  const profile = profileOf(state, chat);
+  const label = profile?.label ?? chat.profileId;
+  const subChats = subChatsOf(state, chat.id);
+  const running = [chat, ...subChats].some(({ status }) => status === "running");
+  const name = chatName(chat);
   return (
-    <div className="-mt-1 pb-3 text-xs text-muted">
-      <Button aria-expanded={expanded} onPress={onToggle} className="flex w-full items-center gap-1.5 rounded py-1 text-left data-hovered:text-ink">
-        <ChevronRight size={13} className={expanded ? "rotate-90" : undefined} />
-        <span className="flex-1">{chats.length === 1 ? "1 sub-chat" : `${chats.length} sub-chats`}</span>
-        {running && !expanded && <Running />}
+    <div>
+      <Button
+        onPress={onSelect}
+        aria-current={current ? "page" : undefined}
+        className="flex w-full items-start gap-3 rounded-[10px] px-3 py-2.25 text-left -outline-offset-2 transition-colors data-hovered:bg-soft/70 aria-[current=page]:bg-soft"
+      >
+        <span role="img" aria-label={label} title={label} className="shrink-0">
+          <AgentLogo agent={profile?.agent} size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-sm leading-5 transition-colors ${current || running ? "text-ink" : "text-muted"}`} title={name}>
+            {name}
+          </span>
+          <span
+            className="block truncate text-[12.5px] leading-4.5 text-faint"
+            title={`${chat.workingFolder}\n${selectionLabel(chat, profile?.models)}`}
+          >
+            {folderName(chat.workingFolder)}, {modelLabel(chat, profile?.models)}
+          </span>
+        </span>
+        {running && <span className="flex h-5 items-center"><RunningDot /></span>}
       </Button>
-      {expanded && (
-        <ul className="border-l border-line pl-2">
-          {chats.map(({ id, title, parent, status }) => (
+      {subChats.length > 0 && chat.id === state.selectedChatId && (
+        <ul aria-label="Sub-chats" className="enter mt-0.5 mb-1.5">
+          {subChats.map(({ id, title, parent, status }) => (
             <li key={id}>
               <Button
-                onPress={() => onSelect(id)}
+                onPress={() => onSelectSubChat(id)}
                 aria-haspopup="dialog"
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left data-hovered:bg-hover ${id === openChatId ? "bg-tint" : ""}`}
+                className={`flex h-7 w-full items-center rounded-lg pr-3 pl-11 text-left text-[13px] -outline-offset-2 transition-colors data-hovered:text-ink ${id === state.openSubChatId ? "text-ink" : "text-muted"}`}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink">#{parent?.agentName}</span>
-                  {title && <span className="block truncate" title={title}>{title}</span>}
-                </span>
-                {status === "running" && <Running />}
+                <span className="min-w-0 flex-1 truncate" title={title}>#{parent?.agentName}</span>
+                {status === "running" ? <RunningDot /> : <Check size={14} className="-mr-0.75 text-faint" aria-label="Finished" />}
               </Button>
             </li>
           ))}
         </ul>
       )}
     </div>
-  );
-}
-
-function Running() {
-  return (
-    <span title="Running">
-      <LoaderCircle size={14} className="motion-safe:animate-spin" />
-      <span className="sr-only">Running</span>
-    </span>
   );
 }
 
@@ -187,11 +158,10 @@ function Uptime({ startedAt }: { startedAt?: number }) {
 
   if (startedAt === undefined) return null;
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const elapsed = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((value) => String(value).padStart(2, "0")).join(":");
+  const parts = [Math.floor(seconds / 60) % 60, seconds % 60].map((value) => String(value).padStart(2, "0"));
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted tabular-nums" title="Server uptime">
-      <Timer size={15} /><span className="sr-only">Server uptime </span>{elapsed}
+    <span className="absolute top-1/2 right-3 -translate-y-1/2 text-[12.5px] text-faint tabular-nums" title="Server uptime">
+      <span className="sr-only">Server uptime </span>{[Math.floor(seconds / 3600), ...parts].join(":")}
     </span>
   );
 }

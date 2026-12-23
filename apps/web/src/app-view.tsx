@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CircleAlert, Folder, PanelLeftOpen, PanelRightOpen, WifiOff, X } from "lucide-react";
-import type { Chat, ClientMessage, ProfileSummary } from "@urakle/protocol";
+import { CircleAlert, Gauge, PanelLeftOpen, WifiOff, X } from "lucide-react";
+import type { Chat, ClientMessage } from "@urakle/protocol";
 import { AgentLimitsPanel, LimitsDrawer } from "./agent-limits.tsx";
-import { AgentLogo } from "./agent-logo.tsx";
 import {
   chatName,
   isConnected,
   openSubChat,
-  profileOf,
   selectedChat,
   subChatsOf,
   visibleNotice,
@@ -16,12 +14,14 @@ import {
 } from "./chat-state.ts";
 import { ChatView } from "./chat-view.tsx";
 import { DeleteChat } from "./delete-chat.tsx";
-import { selectionLabel } from "./model-selection.ts";
 import { NewChatForm } from "./new-chat-form.tsx";
+import { folderName } from "./recent-folders.ts";
+import { newChatDraft } from "./saved-drafts.ts";
 import { SettingsView } from "./settings-view.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { SubChatModal } from "./sub-chat-modal.tsx";
-import { ActionButton, Mark, RunStatus } from "./ui.tsx";
+import { ActionButton, RunStatus } from "./ui.tsx";
+import { withTransition } from "./view-transition.ts";
 
 type AppViewProps = {
   state: AppState;
@@ -39,7 +39,7 @@ type SavedDrafts = {
 };
 
 const wideScreen = window.matchMedia("(min-width: 48rem)");
-const roomForLimits = window.matchMedia("(min-width: 70rem)");
+const roomForLimits = window.matchMedia("(min-width: 80rem)");
 
 export function AppView({
   state, dispatch, send, initialFormOpen = false, initialSettingsOpen = false, initialDraft, drafts,
@@ -49,12 +49,22 @@ export function AppView({
   const [sidebarOpen, setSidebarOpen] = useState(() => wideScreen.matches);
   const [dockLimits, setDockLimits] = useState(() => roomForLimits.matches);
   const [limitsOpen, setLimitsOpen] = useState(true);
+  const [shownChatId, setShownChatId] = useState(state.selectedChatId);
   const main = useRef<HTMLElement>(null);
+  const newChat = useRef<HTMLDivElement>(null);
   const sidebar = useRef<HTMLDivElement>(null);
   const chat = selectedChat(state);
   const subChat = openSubChat(state);
   const notice = visibleNotice(state);
   const connected = isConnected(state);
+  const composing = formOpen || state.selectedChatId === undefined;
+  const showsChat = !settingsOpen && !composing;
+  const limitsFit = dockLimits && showsChat;
+
+  if (shownChatId !== state.selectedChatId) {
+    setShownChatId(state.selectedChatId);
+    setFormOpen(false);
+  }
 
   useEffect(() => {
     const resize = () => setSidebarOpen(wideScreen.matches);
@@ -67,26 +77,41 @@ export function AppView({
     };
   }, []);
 
-  useEffect(() => {
-    if (state.selectedChatId !== undefined) setFormOpen(false);
-  }, [state.selectedChatId]);
+  const focusMain = () => main.current?.focus();
 
-  function showMain() {
-    if (!wideScreen.matches) setSidebarOpen(false);
-    requestAnimationFrame(() => main.current?.focus());
+  function goTo(change: () => void, isShown: boolean, focus = focusMain) {
+    void withTransition(isShown ? "layout" : "switch", () => {
+      change();
+      if (!wideScreen.matches) setSidebarOpen(false);
+    }).then(focus);
   }
 
-  function openAgentChat(mainChatId: string, chatId: string) {
-    setSettingsOpen(false);
-    setFormOpen(false);
-    if (mainChatId !== state.selectedChatId) dispatch({ type: "select-chat", chatId: mainChatId });
-    dispatch({ type: "open-sub-chat", chatId });
+  function hideSidebar() {
+    void withTransition("layout", () => setSidebarOpen(false)).then(focusMain);
+  }
+
+  function selectChat(chatId: string) {
+    goTo(() => {
+      setSettingsOpen(false);
+      setFormOpen(false);
+      dispatch({ type: "select-chat", chatId });
+    }, showsChat && chatId === state.selectedChatId);
+  }
+
+  function selectSubChat(mainChatId: string, chatId: string) {
+    goTo(() => {
+      setSettingsOpen(false);
+      setFormOpen(false);
+      if (mainChatId !== state.selectedChatId) dispatch({ type: "select-chat", chatId: mainChatId });
+      dispatch({ type: "open-sub-chat", chatId });
+    }, showsChat && mainChatId === state.selectedChatId);
   }
 
   function startChat() {
-    setSettingsOpen(false);
-    setFormOpen(true);
-    showMain();
+    goTo(() => {
+      setSettingsOpen(false);
+      setFormOpen(true);
+    }, composing && !settingsOpen, () => newChat.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus());
   }
 
   return (
@@ -95,66 +120,44 @@ export function AppView({
         ref={sidebar}
         tabIndex={-1}
         onKeyDown={(event) => {
-          if (!wideScreen.matches && event.key === "Escape" && !event.defaultPrevented) showMain();
+          if (!wideScreen.matches && event.key === "Escape" && !event.defaultPrevented) hideSidebar();
         }}
-        className={`w-full shrink-0 outline-none md:w-70 ${sidebarOpen ? "flex" : "hidden"}`}
+        className={`w-full shrink-0 outline-none [view-transition-name:sidebar] md:w-75 ${sidebarOpen ? "flex" : "hidden"}`}
       >
         <Sidebar
           state={state}
-          creating={formOpen && !settingsOpen}
+          creating={composing && !settingsOpen}
           settingsOpen={settingsOpen}
-          onSettings={() => {
-            setSettingsOpen(true);
-            showMain();
-          }}
-          onSelect={(chatId) => {
-            setSettingsOpen(false);
-            dispatch({ type: "select-chat", chatId });
-            setFormOpen(false);
-            showMain();
-          }}
-          onSelectSubChat={(mainChatId, chatId) => {
-            openAgentChat(mainChatId, chatId);
-            showMain();
-          }}
+          onSettings={() => goTo(() => setSettingsOpen(true), settingsOpen)}
+          onSelect={selectChat}
+          onSelectSubChat={selectSubChat}
           onNew={startChat}
-          onClose={() => {
-            setSidebarOpen(false);
-            showMain();
-          }}
+          onClose={hideSidebar}
         />
       </div>
       <main
         tabIndex={-1}
         ref={main}
-        className={`min-w-0 flex-1 flex-col outline-none md:flex ${sidebarOpen ? "hidden" : "flex"}`}
+        className={`min-w-0 flex-1 flex-col outline-none [view-transition-name:main] md:flex ${sidebarOpen ? "hidden" : "flex"}`}
       >
-        <header className="@container flex min-h-16 shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2 sm:gap-x-3 sm:px-6">
+        <header className="@container relative h-16 shrink-0">
           {!sidebarOpen && (
             <ActionButton
               variant="icon"
+              className="absolute! top-4 left-3 sm:left-4"
               aria-label="Show sidebar"
               onPress={() => {
-                setSidebarOpen(true);
-                requestAnimationFrame(() => sidebar.current?.focus());
+                void withTransition("layout", () => setSidebarOpen(true)).then(() => sidebar.current?.focus());
               }}
             >
-              <PanelLeftOpen size={19} />
+              <PanelLeftOpen size={18} strokeWidth={1.75} />
             </ActionButton>
           )}
-          {settingsOpen ? (
-            <>
-              <ActionButton variant="icon" aria-label="Back" onPress={() => {
-                setSettingsOpen(false);
-                showMain();
-              }}>
-                <ArrowLeft size={18} />
-              </ActionButton>
-              <h1 className="flex-1 font-semibold">Settings</h1>
-            </>
-          ) : chat && !formOpen ? (
-            <>
-              <ChatHeader chat={chat} profile={profileOf(state, chat)} />
+          {showsChat && chat && (
+            <div
+              className={`mx-auto flex h-full max-w-3xl items-center gap-3 px-4 sm:px-6 ${sidebarOpen ? "" : "pl-13! @min-[56rem]:pl-6!"} ${limitsFit && limitsOpen ? "" : "pr-15! @min-[56rem]:pr-6!"}`}
+            >
+              <ChatTitle chat={chat} />
               <DeleteChat
                 key={chat.id}
                 chat={chat}
@@ -162,42 +165,47 @@ export function AppView({
                 connected={connected}
                 onDelete={() => send({ type: "delete-chat", chatId: chat.id })}
               />
-            </>
-          ) : (
-            <span className="flex-1 font-semibold">{formOpen ? "New chat" : "Chats"}</span>
+            </div>
           )}
-          <ConnectionStatus state={state} />
-          {!dockLimits && <LimitsDrawer profiles={state.profiles} ready={state.ready} />}
-          {dockLimits && !limitsOpen && (
-            <ActionButton variant="icon" aria-label="Show agent limits" onPress={() => setLimitsOpen(true)}>
-              <PanelRightOpen size={18} />
-            </ActionButton>
-          )}
+          <div className="absolute top-4 right-3 sm:right-4">
+            {!limitsFit && <LimitsDrawer profiles={state.profiles} ready={state.ready} />}
+            {limitsFit && !limitsOpen && (
+              <ActionButton
+                variant="icon"
+                aria-label="Show agent limits"
+                onPress={() => void withTransition("layout", () => setLimitsOpen(true))}
+              >
+                <Gauge size={18} strokeWidth={1.75} />
+              </ActionButton>
+            )}
+          </div>
         </header>
-        {state.connection !== "open" && (
-          <div className="flex items-center gap-2 bg-panel px-5 py-3 text-sm text-muted" role="status">
-            <WifiOff size={16} />
-            {state.connection === "connecting" ? "Connecting to the server…" : "Lost the connection. Reconnecting…"}
-          </div>
-        )}
-        {state.incompatible && (
-          <div className="flex shrink-0 items-center gap-3 bg-danger-soft px-5 py-2 text-sm text-danger" role="alert">
-            <CircleAlert size={16} />
-            <span className="flex-1">
-              This page does not match the running urakle server. Reload the page; messages you have not sent are kept.
-            </span>
-            <ActionButton variant="secondary" onPress={() => location.reload()}>Reload</ActionButton>
-          </div>
-        )}
-        {notice && (
-          <div className="flex max-h-[30dvh] shrink-0 items-center gap-3 overflow-y-auto bg-danger-soft px-5 py-2 text-sm text-danger" role="alert">
-            <CircleAlert size={16} />
-            <span className="flex-1 wrap-anywhere">{notice.message}</span>
-            <ActionButton variant="icon" aria-label="Dismiss" onPress={() => dispatch({ type: "dismiss-notice" })}>
-              <X size={16} />
-            </ActionButton>
-          </div>
-        )}
+        <div className="mx-auto w-full max-w-3xl shrink-0 space-y-2 px-4 empty:hidden sm:px-6">
+          {state.connection !== "open" && (
+            <p className="appear-late flex items-center gap-2.5 pb-2 text-sm text-muted" role="status">
+              <WifiOff size={16} />
+              {state.connection === "connecting" ? "Connecting to the server…" : "Lost the connection. Reconnecting…"}
+            </p>
+          )}
+          {state.incompatible && (
+            <div className="enter flex items-center gap-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger" role="alert">
+              <CircleAlert size={16} />
+              <span className="flex-1">
+                This page does not match the running urakle server. Reload the page; messages you have not sent are kept.
+              </span>
+              <ActionButton variant="quiet" className="h-8! text-danger!" onPress={() => location.reload()}>Reload</ActionButton>
+            </div>
+          )}
+          {notice && (
+            <div className="enter flex max-h-[30dvh] items-center gap-3 overflow-y-auto rounded-xl bg-danger-soft py-2 pr-2 pl-4 text-sm text-danger" role="alert">
+              <CircleAlert size={16} />
+              <span className="flex-1 wrap-anywhere">{notice.message}</span>
+              <ActionButton variant="icon" className="text-danger!" aria-label="Dismiss" onPress={() => dispatch({ type: "dismiss-notice" })}>
+                <X size={16} />
+              </ActionButton>
+            </div>
+          )}
+        </div>
         {settingsOpen && (
           <SettingsView
             agents={state.agents}
@@ -211,38 +219,33 @@ export function AppView({
             onDelete={(agentId) => send({ type: "delete-agent", requestId: crypto.randomUUID(), agentId })}
           />
         )}
-        {formOpen && (
-          <div className={settingsOpen ? "hidden" : "flex min-h-0 flex-1"}>
+        {composing && (
+          <div ref={newChat} className={settingsOpen ? "hidden" : "flex min-h-0 flex-1"}>
             <NewChatForm
               profiles={state.profiles}
+              agents={state.agents}
+              chats={state.chats}
               defaultWorkingFolder={state.defaultWorkingFolder}
               folderResult={state.folderResult}
-              onPick={state.folderPicker ? (requestId) => send({ type: "pick-folder", requestId }) : undefined}
-              creating={state.pendingRequestId !== undefined}
+              firstMessage={state.firstMessage}
+              ready={state.ready}
               connected={connected}
-              onCancel={() => {
-                setFormOpen(false);
-                showMain();
-              }}
-              onCreate={(profileId, workingFolder, selection) => {
+              autoFocus={wideScreen.matches && !settingsOpen}
+              initialDraft={initialDraft ?? drafts?.load(newChatDraft)}
+              onDraftChange={(prompt) => drafts?.save(newChatDraft, prompt)}
+              onPick={state.folderPicker ? (requestId) => send({ type: "pick-folder", requestId }) : undefined}
+              onDiscardMessage={() => dispatch({ type: "discard-first-message" })}
+              onCreate={(profileId, workingFolder, selection, prompt) => {
                 const requestId = crypto.randomUUID();
-                if (send({ type: "create-chat", requestId, profileId, workingFolder, ...selection })) {
-                  dispatch({ type: "create-chat-sent", requestId });
-                }
+                const sent = send({ type: "create-chat", requestId, profileId, workingFolder, ...selection });
+                if (sent) dispatch({ type: "create-chat-sent", requestId, prompt });
+                return sent;
               }}
             />
           </div>
         )}
-        {!settingsOpen && !formOpen && !chat && (
-          <div className="m-auto flex flex-col items-center gap-3 overflow-y-auto px-5 py-4 text-center">
-            <Mark size={42} />
-            <h1 className="text-2xl font-semibold tracking-tight">What are you working on?</h1>
-            <p className="text-sm text-muted">Choose an existing chat or start a new one.</p>
-            <ActionButton className="mt-3" isDisabled={!connected} onPress={startChat}>New chat</ActionButton>
-          </div>
-        )}
         {chat && (
-          <div className={`min-h-0 flex-1 flex-col ${formOpen || settingsOpen ? "hidden" : "flex"}`}>
+          <div className={`min-h-0 flex-1 flex-col ${showsChat ? "flex" : "hidden"}`}>
             <ChatView
               key={chat.id}
               initialDraft={initialDraft ?? drafts?.load(chat.id)}
@@ -259,7 +262,7 @@ export function AppView({
               onListFiles={(folder) => send({ type: "list-files", chatId: chat.id, folder })}
               onSendQueued={(requestId) => send({ type: "send-queued", chatId: chat.id, requestId })}
               onRemoveQueued={(requestId) => send({ type: "remove-queued", chatId: chat.id, requestId })}
-              onOpenSubChat={(chatId) => openAgentChat(chat.id, chatId)}
+              onOpenSubChat={(chatId) => selectSubChat(chat.id, chatId)}
               onStop={() => send({ type: "stop", chatId: chat.id })}
             />
           </div>
@@ -274,47 +277,29 @@ export function AppView({
           onClose={() => dispatch({ type: "open-sub-chat", chatId: undefined })}
         />
       )}
-      {dockLimits && limitsOpen && (
-        <div className="w-70 shrink-0">
-          <AgentLimitsPanel profiles={state.profiles} ready={state.ready} onClose={() => setLimitsOpen(false)} />
+      {limitsFit && limitsOpen && (
+        <div className="w-59 shrink-0 [view-transition-name:limits]">
+          <AgentLimitsPanel
+            profiles={state.profiles}
+            ready={state.ready}
+            onClose={() => void withTransition("layout", () => setLimitsOpen(false))}
+          />
         </div>
       )}
     </div>
   );
 }
 
-function ChatHeader({ chat, profile }: { chat: Chat; profile?: ProfileSummary }) {
-  const selection = selectionLabel(chat, profile?.models);
-  const agent = profile?.label ?? chat.profileId;
+function ChatTitle({ chat }: { chat: Chat }) {
   return (
     <>
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[15px] font-semibold tracking-tight" title={chatName(chat)}>{chatName(chat)}</h1>
-        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted" title={chat.workingFolder}>
-          <Folder size={13} />
-          <span className="truncate">{chat.workingFolder}</span>
-        </div>
-      </div>
-      <div className="order-last flex w-full items-center gap-2 text-xs font-medium text-muted @min-[38rem]:order-none @min-[38rem]:w-auto @min-[38rem]:max-w-[40%]">
-        <span role="img" aria-label={agent} title={agent} className="shrink-0">
-          <AgentLogo agent={profile?.agent} />
+      <div className="flex min-w-0 flex-1 items-baseline gap-3">
+        <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em]" title={chatName(chat)}>{chatName(chat)}</h1>
+        <span className="max-w-[40%] shrink-0 truncate text-[13.5px] text-faint" title={chat.workingFolder}>
+          {folderName(chat.workingFolder)}
         </span>
-        <span className="truncate" title={selection}>{selection}</span>
       </div>
       <RunStatus running={chat.status === "running"} />
     </>
-  );
-}
-
-function ConnectionStatus({ state }: { state: AppState }) {
-  const connected = isConnected(state);
-  let label = state.connection === "closed" ? "Reconnecting…" : "Connecting…";
-  if (connected) label = "connected";
-  if (state.incompatible) label = "Reload needed";
-  return (
-    <span role="status" title={label} className="flex shrink-0 items-center gap-2 text-xs text-muted sm:border-l sm:border-line sm:pl-3">
-      <span className={`size-2 rounded-full ${connected ? "bg-success" : "bg-amber-500"}`} />
-      <span className="sr-only @min-[38rem]:not-sr-only">{label}</span>
-    </span>
   );
 }

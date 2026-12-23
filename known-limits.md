@@ -49,6 +49,7 @@ As long as this is open:
 - The check that only one urakle uses a database may not work on network drives.
 - On Windows, the access rights of the app-data folder are not checked.
 - The `@` list shows the first 1,000 entries of a folder; there is no search across the project.
+- In New chat, the `/` and `@` lists are not available: the server lists skills and files only for a chat that exists, so they work from the second message.
 
 ## Not tried yet
 - CI does not run on macOS. Run `pnpm typecheck` and `pnpm test` on a Mac before a release.

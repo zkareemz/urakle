@@ -37,7 +37,7 @@ test("picking an agent adds a chip that is sent as #name", () => {
 test("an agent is shown with its profile, model and effort, also when the profile is gone", () => {
   const profiles = [{ id: "p", label: "Claude Code", agent: "claude", models: [{ id: "opus", label: "Opus 4.6" }] }];
   const profile = { label: "Claude Code", agent: "claude" };
-  assert.deepEqual(agentSetup({ ...agent("a"), model: "opus", effort: "high" }, profiles), { profile, selection: "Opus 4.6 · High" });
-  assert.deepEqual(agentSetup(agent("a"), profiles), { profile, selection: "Default model · Default effort" });
+  assert.deepEqual(agentSetup({ ...agent("a"), model: "opus", effort: "high" }, profiles), { profile, selection: "Opus 4.6 high" });
+  assert.deepEqual(agentSetup(agent("a"), profiles), { profile, selection: "Default model, default effort" });
   assert.deepEqual(agentSetup({ ...agent("a"), profileId: "gone" }, profiles), { selection: "The profile “gone” is not available" });
 });

@@ -16,16 +16,16 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 
 - The server finds which agents are installed and lists them in the UI.
 - Each chat runs one agent in a working folder you choose. Replies, tool calls and results stream into the page live. Expand a tool to inspect its input and output.
-- In **New chat**, select **Choose folder** or **Change** to open the system folder picker on the computer running urakle. Cancelling keeps the current folder. If the picker is unavailable, enter an absolute path. On Linux the picker uses Zenity or KDialog.
-- The chat header shows the title, working folder, agent icon, model, effort, running status and server connection. The sidebar shows server uptime next to the Settings gear. [Settings](#named-agents-and-sub-chats) is where you set up named agents.
-- In **New chat**, choose a **Model** and **Effort** for the selected agent. The message box and conversation history show your choices. They apply to the entire chat, including follow-ups.
+- In **New chat**, write your first message and send it. That creates the chat. Pick one of the folders you used recently above the message box, or select **Other folder** to open the system folder picker on the computer running urakle. Cancelling keeps the current folder. If the picker is unavailable, enter an absolute path. On Linux the picker uses Zenity or KDialog.
+- The chat header shows the title and working folder; hover over the folder for its full path. The message box shows the agent, model and effort. A line under the header says when the connection to the server is lost. The sidebar shows server uptime next to Settings. [Settings](#named-agents-and-sub-chats) is where you set up named agents.
+- To change the agent, model or effort in **New chat**, select them in the message box. Pick an agent on the left, then a dot on a model's line to set the model and effort together, or the model's name for its default effort. The arrow keys work too. The ring around each agent shows how much of its short-term limit is used. Your choices apply to the entire chat, including follow-ups.
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
-- Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
+- Each sidebar row shows the agent logo beside the chat title, with the working folder and model below it. A dot marks a chat that is running, or that has a running sub-chat. Hover over the logo for the profile name, or over the second line for the full path and effort.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
 - Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
-- Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
+- Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. In New chat, the `/` and `@` lists are not available yet; they work from the second message. See [Skills](#skills).
 - Type `@` at the start of a message or after a space to mention a file by its path, relative to the chat's working folder. `@` lists that folder, `@src/` lists `src`, and `@../` lists the folder above. Type to filter; picking a folder opens it and picking a file adds it as a chip. One Backspace removes a chip. See [File mentions](#file-mentions).
 - Type `#` at the start of a message or after a space to mention one of your named agents, and the chat's agent can hand it tasks. The list shows each agent's logo, model and effort. See [Named agents and sub-chats](#named-agents-and-sub-chats).
 - Follow-up messages continue the agent's own session.
@@ -37,7 +37,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 In **Settings**, give a combination of agent, model and effort a name, such as `claude-review`. If its model is not in the agent's list at the moment, the form says so and keeps it until you choose another. You can add a description, which tells other agents what it is good at, and instructions, which it gets with the first task of each sub-chat and again after you change them. Then describe the work in any chat, with any agent: "use #claude-review to review the changes and give its feedback to #claude-implementer to fix them". The chat's agent coordinates and the named agents do the tasks.
 
 - An agent is used only when your message, a skill or another text the chat's agent follows asks for it. The chat's agent decides from that text; nothing is used by default.
-- Each task shows as one line in the chat, with its time and result. Its messages and tool calls are in a **sub-chat**, listed under the main chat in the sidebar. Click either one to read the sub-chat. Sub-chats are read-only.
+- Each task shows as one line in the chat, with its time and result. Its messages and tool calls are in a **sub-chat**, listed under the main chat in the sidebar while that chat is selected. Click either one to read the sub-chat. Sub-chats are read-only.
 - Follow-up work goes back to the sub-chat that did the original work, so it remembers it, also when one agent has several sub-chats and after a restart. The chat's agent picks it by the id of the earlier task. That sub-chat keeps its profile, model and effort, even if you have since changed or deleted the named agent.
 - When the chat's agent names no earlier task, the named agent continues its latest sub-chat, or starts a new one if you changed its profile, model or effort. The chat's agent can also ask for a new sub-chat, for an independent look or to give the same agent several tasks at once.
 - A named agent that needs an answer ends its task with a question. The chat's agent answers it in the same sub-chat, or asks you.
@@ -51,7 +51,7 @@ This works the same for every agent: urakle adds a short note to the message it 
 
 ### Models and effort levels
 
-New chat preselects the model and effort defaults reported by the CLI. Changing the agent resets both fields. Changing the model resets effort to that model’s default. When a default is unknown, leave the field at its default setting to use the profile or CLI configuration. Fields without choices are disabled. You can still create a chat.
+New chat preselects the model and effort defaults reported by the CLI. Changing the agent resets both. Selecting a model by its name sets that model’s default effort. When a default is unknown, **Default model** and **Default effort** use the profile or CLI configuration. You can always create a chat with them, also when the CLI lists no models.
 
 The server checks the combination against the selected profile before creating the chat. Each explicit setting, including a preselected value, overrides the corresponding profile argument. Other arguments are preserved. Claude Code and agy use `--model` and `--effort`. Codex uses `--model` and [`-c model_reasoning_effort`](https://developers.openai.com/codex/config-reference/).
 
@@ -65,7 +65,7 @@ The page opens at once. When it connects, urakle checks all profiles in parallel
 | Codex | The app server's [`model/list`](https://developers.openai.com/codex/app-server/#list-models-modellist) returns visible models, their reasoning efforts and defaults. |
 | agy | [`agy models`](https://antigravity.google/docs/models/) lists variants. urakle groups variants when the ID suffix and label agree on an [effort level](https://antigravity.google/docs/cli/commands/effort/). Other entries keep their full IDs. |
 
-Tabs share checks, and the server keeps the results in memory until restart. If a check fails or returns no usable models, the profile remains available, and New chat shows why under its fields. A page that connects at least 30 seconds later repeats the check. Missing effort levels stay unspecified.
+Tabs share checks, and the server keeps the results in memory until restart. If a check fails or returns no usable models, the profile remains available, and the agent picker shows why. A page that connects at least 30 seconds later repeats the check. Missing effort levels stay unspecified.
 
 When a check of models, limits or skills fails, the terminal names the profile and the reason, such as a timeout, an exit code or an answer urakle could not read, with secrets masked. Each reason is printed once per profile until restart.
 
@@ -85,7 +85,7 @@ The `@` list shows one folder at a time, folders first. Names that start with `.
 
 ### Agent limits
 
-The right panel shows each profile's short-term and weekly limits as a percentage used. On smaller screens, open it with the gauge button in the header.
+The right panel of a chat shows each profile's short-term and weekly limits as a percentage used, in amber from 80%. Hover over a limit for the time it resets. On smaller screens, in New chat and in Settings, open the panel with the gauge button in the header.
 
 The sidebar, limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels. The static preview includes OpenCode as an example. Running OpenCode still requires a detector and adapter.
 
@@ -177,7 +177,7 @@ pnpm test:browser          # builds the app and tests it in that Chromium (macOS
 
 Packages export two entry points: `src/index.ts` under the `development` condition (used by `dev`, `test` and the type checker) and `dist/index.js` by default (used by `start`). In development Node runs the TypeScript sources directly, so there is no extra tool.
 
-Vite builds the React web app into `apps/web/dist`, which the server serves. In `apps/web/src`, `app.tsx` handles the connection and `app-view.tsx` renders the shared layout. The UI uses React Aria Components and Tailwind CSS. Shared controls live in `ui.tsx` and the Tailwind Slate palette in `styles.css` follows the system light or dark setting. The app bundles Inter and Lucide icons locally.
+Vite builds the React web app into `apps/web/dist`, which the server serves. In `apps/web/src`, `app.tsx` handles the connection and `app-view.tsx` renders the shared layout. The UI uses React Aria Components and Tailwind CSS. Shared controls live in `ui.tsx`. The colors and motion in `styles.css` follow the system settings for light or dark mode and reduced motion. Moving between chats, New chat and Settings goes through `view-transition.ts`, which uses the browser's view transitions where available. The app bundles Inter and Lucide icons locally.
 
 The web app loads [Streamdown](https://streamdown.ai/) when it displays agent text. Its code plugin uses Shiki for syntax highlighting. User messages, tool details and errors keep their plain text formatting.
 
@@ -185,7 +185,7 @@ The web app loads [Streamdown](https://streamdown.ai/) when it displays agent te
 
 Run `pnpm dev:ui` from the repository root and open the local address Vite prints. It renders the same React components with hot reload and synthetic data. The model and effort labels are examples. No urakle server, app data or installed agent is needed.
 
-Use the toolbar to switch scenarios or bookmark a state such as `/#streaming`, `/#failed` or `/#no-agents`. Open `/#markdown` to try code copying and see a formatted answer, or `/#streaming` to see a partially written reply. Open `/#limits` to see sample usage including full, empty and unavailable readings. Each scenario stays in place until you change it. Select chats, expand tool results and edit drafts locally. **Create chat**, **Send** and **Stop** have no effect. **Reset** restores the scenario.
+Use the toolbar to switch scenarios or bookmark a state such as `/#streaming`, `/#failed` or `/#no-agents`. Open `/#markdown` to try code copying and see a formatted answer, or `/#streaming` to see a partially written reply. Open `/#limits` to see sample usage including full, empty and unavailable readings. Each scenario stays in place until you change it. Select chats, expand tool results and edit drafts locally. **Send** and **Stop** have no effect. **Reset** restores the scenario.
 
 For screenshots, choose **Hide toolbar** or open a link such as `/#long/clean`. Press Escape to bring the toolbar back.
 

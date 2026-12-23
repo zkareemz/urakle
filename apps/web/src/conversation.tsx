@@ -1,13 +1,12 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { Bot, LoaderCircle, MessagesSquare } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Bot } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
-import { AgentLogo } from "./agent-logo.tsx";
 import { profileOf, type AppState } from "./chat-state.ts";
 import { ErrorBoundary, UnshownPart } from "./error-boundary.tsx";
 import { AgentText, EventItem, ToolList } from "./event-item.tsx";
-import { selectionLabel } from "./model-selection.ts";
 import { TaskLine } from "./task-line.tsx";
 import { replyBlocks, transcript, type ReplyItem, type UserMessage } from "./transcript.ts";
+import { RunningDot } from "./ui.tsx";
 
 type ConversationProps = {
   chat: Chat;
@@ -28,15 +27,37 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
   const following = useRef(true);
   const openSubChat = useRef(onOpenSubChat);
   const latestPrompt = turns.at(-1)?.user?.seq;
+  const submission = state.submissions[chat.id];
+  const sending = submission !== undefined && submission.status !== "not-sent";
+  const loaded = events !== undefined;
+  const [live, setLive] = useState(false);
+
+  useEffect(() => {
+    if (!loaded) return setLive(false);
+    const frame = requestAnimationFrame(() => setLive(true));
+    return () => cancelAnimationFrame(frame);
+  }, [loaded]);
 
   useLayoutEffect(() => {
     openSubChat.current = onOpenSubChat;
   });
 
+  const agents = useMemo(() => {
+    const kinds = new Map(state.profiles.map(({ id, agent }) => [id, agent]));
+    return new Map(state.chats.map(({ id, profileId }) => [id, kinds.get(profileId)]));
+  }, [state.profiles, state.chats]);
+
   const renderTask = useCallback(
-    (item: ReplyItem) => <TaskLine item={item} onOpen={(chatId) => openSubChat.current?.(chatId)} />,
-    [],
+    (item: ReplyItem) => (
+      <TaskLine
+        item={item}
+        agent={item.event.type === "task-started" ? agents.get(item.event.subChatId) : undefined}
+        onOpen={(chatId) => openSubChat.current?.(chatId)}
+      />
+    ),
+    [agents],
   );
+  const showsProgress = liveText !== undefined || isWorking(turns.at(-1)?.reply ?? []);
 
   useLayoutEffect(() => {
     const element = history.current;
@@ -65,26 +86,26 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
       ref={history}
       role="log"
       aria-label="Conversation"
-      className="relative min-h-0 flex-1 overflow-y-auto"
+      data-settled={live ? undefined : false}
+      className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       onScroll={({ currentTarget }) => {
         const { scrollHeight, scrollTop, clientHeight } = currentTarget;
         following.current = scrollHeight - scrollTop - clientHeight < 32;
       }}
     >
       <div aria-hidden className="pointer-events-none sticky top-0 z-10 -mb-6 h-6 bg-linear-to-b from-surface to-transparent" />
-      <div ref={content} className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-4 py-5 text-[15px] leading-6 wrap-anywhere sm:gap-7 sm:px-6 sm:py-7">
-        {events === undefined && <p className="m-auto text-sm text-muted">Loading history…</p>}
-        {events?.length === 0 && !running && (
-          <div className="m-auto flex flex-col items-center gap-3 text-center">
-            <MessagesSquare className="text-muted" size={28} strokeWidth={1.5} />
-            <h2 className="text-xl font-semibold tracking-tight">Chat with {label}</h2>
-            {!chat.parent && <p className="text-sm text-muted">Send a message to get started.</p>}
+      <div ref={content} className="mx-auto flex min-h-full max-w-3xl flex-col gap-7 px-4 pt-3 pb-6 text-[15px] leading-6 wrap-anywhere sm:px-6">
+        {events === undefined && !sending && <p className="appear-late m-auto text-sm text-muted">Loading history…</p>}
+        {events?.length === 0 && !running && !sending && (
+          <div className="m-auto space-y-1.5 text-center">
+            <h2 className="text-2xl font-medium tracking-tight">Chat with {label}</h2>
+            {!chat.parent && <p className="text-muted">Send a message to get started.</p>}
           </div>
         )}
         {turns.map(({ user, reply }, index) => {
           const active = running && index === turns.length - 1;
           return (
-            <div key={user?.seq ?? "initial"} className="flex flex-col gap-5">
+            <div key={user?.seq ?? "initial"} className="flex flex-col gap-4">
               {user && (
                 <ErrorBoundary fallback={<UnshownPart />}>
                   <Prompt message={user} />
@@ -92,21 +113,14 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
               )}
               {(reply.length > 0 || active) && (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
-                    <AgentLogo agent={profile?.agent} />{label}
-                    {user?.model && (
-                      <span className="text-xs font-normal text-muted" title={user.model}>
-                        {selectionLabel(user, profile?.models)}
-                      </span>
-                    )}
-                  </div>
-                  {replyBlocks(reply).map((block) => (
+                  <span className="sr-only">{label}:</span>
+                  {replyBlocks(reply).map((block, position, blocks) => (
                     <ErrorBoundary
                       key={block.kind === "tools" ? block.items[0]!.event.seq : block.item.event.seq}
                       fallback={<UnshownPart />}
                     >
                       {block.kind === "tools"
-                        ? <ToolList items={block.items} renderTask={renderTask} />
+                        ? <ToolList items={block.items} running={active && position === blocks.length - 1} renderTask={renderTask} />
                         : <EventItem event={block.item.event} result={block.item.result} />}
                     </ErrorBoundary>
                   ))}
@@ -117,9 +131,9 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
           );
         })}
         {turns.length === 0 && liveText && <AgentText text={liveText} streaming />}
-        {(status || (running && !liveText && events)) && (
-          <div role="status" className="flex items-center gap-2 text-sm text-muted">
-            <LoaderCircle size={15} className="motion-safe:animate-spin" />
+        {(status || (running && !showsProgress && events)) && (
+          <div role="status" className="enter flex items-center gap-2.5 text-sm text-muted">
+            <RunningDot label="" />
             {status ?? "Working…"}
           </div>
         )}
@@ -128,22 +142,28 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
   );
 }
 
+function isWorking(reply: ReplyItem[]): boolean {
+  const last = reply.at(-1);
+  if (last?.event.type === "tool-call" && last.result === undefined) return true;
+  return reply.some(({ event, taskEnd }) => event.type === "task-started" && taskEnd === undefined);
+}
+
 function Prompt({ message }: { message: UserMessage }) {
   if (message.origin === "task-results") {
     return (
-      <details className="text-sm text-muted">
+      <details className="enter text-sm text-muted">
         <summary className="flex items-center gap-2 [&::-webkit-details-marker]:hidden">
           <Bot size={15} />Agent results sent to continue the work
         </summary>
-        <p className="mt-2 border-l-2 border-line pl-3 text-xs leading-5 whitespace-pre-wrap">{message.prompt}</p>
+        <p className="mt-2 rounded-xl bg-soft px-4 py-3 text-xs leading-5 whitespace-pre-wrap">{message.prompt}</p>
       </details>
     );
   }
   const isFromMainAgent = message.origin === "main-agent";
   return (
-    <div className="max-w-[90%] self-end rounded-[20px] bg-soft px-4 py-2.5 whitespace-pre-wrap sm:max-w-[85%]">
+    <div className="enter max-w-[90%] self-end rounded-[18px] bg-soft px-4 py-2.5 whitespace-pre-wrap sm:max-w-[82%]">
       {isFromMainAgent
-        ? <span className="mb-1 block text-xs font-medium text-muted">Main agent</span>
+        ? <span className="mb-1 block text-xs text-faint">Main agent</span>
         : <span className="sr-only">You: </span>}
       {message.prompt}
     </div>

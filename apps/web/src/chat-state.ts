@@ -1,4 +1,5 @@
 import type { AgentSkill, Chat, ChatEvent, FolderEntry, NamedAgent, ProfileSummary, ServerMessage, StoredEvent } from "@urakle/protocol";
+import { folderName } from "./recent-folders.ts";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -7,7 +8,7 @@ export type Notice = { message: string; chatId?: string };
 export type Submission = {
   requestId: string;
   prompt: string;
-  status: "sending" | "unconfirmed" | "not-sent";
+  status: "ready" | "sending" | "unconfirmed" | "not-sent";
 };
 
 export type ChatSkills = { list: AgentSkill[]; unavailable?: true };
@@ -33,7 +34,7 @@ export type AppState = {
   agentRequest: AgentRequest | undefined;
   selectedChatId: string | undefined;
   openSubChatId: string | undefined;
-  pendingRequestId: string | undefined;
+  firstMessage: Submission | undefined;
   histories: Record<string, StoredEvent[]>;
   loadingHistories: Record<string, StoredEvent[]>;
   lastLiveSeqs: Record<string, number>;
@@ -52,7 +53,8 @@ export type Action =
   | { type: "select-chat"; chatId: string | undefined }
   | { type: "open-sub-chat"; chatId: string | undefined }
   | { type: "agent-sent"; requestId: string }
-  | { type: "create-chat-sent"; requestId: string }
+  | { type: "create-chat-sent"; requestId: string; prompt: string }
+  | { type: "discard-first-message" }
   | { type: "prompt-sent"; chatId: string; requestId: string; prompt: string }
   | { type: "discard-submission"; chatId: string }
   | { type: "dismiss-notice" };
@@ -72,7 +74,7 @@ export function initialState(selectedChatId?: string, submissions: Record<string
     agentRequest: undefined,
     selectedChatId,
     openSubChatId: undefined,
-    pendingRequestId: undefined,
+    firstMessage: undefined,
     histories: {},
     loadingHistories: {},
     lastLiveSeqs: {},
@@ -87,19 +89,22 @@ export function initialState(selectedChatId?: string, submissions: Record<string
 
 export function reduce(state: AppState, action: Action): AppState {
   switch (action.type) {
-    case "connection":
+    case "connection": {
+      const losesFirstMessage = action.status !== "open" && state.firstMessage?.status === "sending";
       return {
         ...state,
         connection: action.status,
         ready: action.status === "open" && state.ready,
         agentRequest: action.status === "open" ? state.agentRequest : undefined,
-        pendingRequestId: action.status === "open" ? state.pendingRequestId : undefined,
+        firstMessage: action.status === "open" ? state.firstMessage : notSent(state.firstMessage),
         submissions: action.status === "open" ? state.submissions : unconfirmed(state.submissions),
+        notice: losesFirstMessage ? { message: lostPromptMessage } : state.notice,
       };
+    }
     case "server":
       return applyServerMessage(state, action.message);
     case "incompatible":
-      return { ...state, incompatible: true, ready: false, pendingRequestId: undefined };
+      return { ...state, incompatible: true, ready: false, firstMessage: notSent(state.firstMessage) };
     case "select-chat":
       return { ...state, selectedChatId: action.chatId, openSubChatId: undefined };
     case "open-sub-chat":
@@ -107,7 +112,13 @@ export function reduce(state: AppState, action: Action): AppState {
     case "agent-sent":
       return { ...state, agentRequest: { requestId: action.requestId, status: "saving" }, notice: undefined };
     case "create-chat-sent":
-      return { ...state, pendingRequestId: action.requestId, notice: undefined };
+      return {
+        ...state,
+        firstMessage: { requestId: action.requestId, prompt: action.prompt, status: "sending" },
+        notice: undefined,
+      };
+    case "discard-first-message":
+      return { ...state, firstMessage: undefined };
     case "prompt-sent": {
       const { chatId, requestId, prompt } = action;
       return withSubmission(state, chatId, { requestId, prompt, status: "sending" });
@@ -143,7 +154,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         openSubChatId: linkedChat?.parent ? linkedChat.id : openSubChat?.id,
         submissions: Object.fromEntries(Object.entries(submissions).filter(([id]) => chatIds.has(id))),
         notice: notice?.chatId && !chatIds.has(notice.chatId) ? undefined : notice,
-        pendingRequestId: undefined,
+        firstMessage: notSent(state.firstMessage),
         histories: {},
         loadingHistories: {},
         lastLiveSeqs: {},
@@ -168,9 +179,16 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     }
     case "chat":
       return applyChat(acceptQueued(state, message.chat), message.chat);
-    case "chat-created":
-      if (message.requestId !== state.pendingRequestId) return state;
-      return { ...state, selectedChatId: message.chatId, openSubChatId: undefined, pendingRequestId: undefined };
+    case "chat-created": {
+      const { firstMessage } = state;
+      if (firstMessage?.status !== "sending" || message.requestId !== firstMessage.requestId) return state;
+      return {
+        ...withSubmission(state, message.chatId, { ...firstMessage, status: "ready" }),
+        selectedChatId: message.chatId,
+        openSubChatId: undefined,
+        firstMessage: undefined,
+      };
+    }
     case "chat-deleted": {
       const { chatId } = message;
       return {
@@ -206,13 +224,13 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return applyEvent(acceptSubmission(state, message.event), message.event);
     case "error": {
       const notice = message.chatId === undefined ? { message: message.message } : { message: message.message, chatId: message.chatId };
-      const pendingRequestId = message.chatId === undefined ? undefined : state.pendingRequestId;
+      const firstMessage = message.chatId === undefined ? notSent(state.firstMessage) : state.firstMessage;
       const { agentRequest } = state;
       const isAgentRefused = agentRequest !== undefined && agentRequest.requestId === message.requestId;
       return {
         ...rejectSubmission(state, message.chatId, message.requestId),
         notice,
-        pendingRequestId,
+        firstMessage,
         agentRequest: isAgentRefused ? { ...agentRequest, status: "failed" } : agentRequest,
       };
     }
@@ -244,11 +262,15 @@ function withSubmission(state: AppState, chatId: string, submission: Submission)
   return { ...state, submissions: { ...state.submissions, [chatId]: submission } };
 }
 
+function notSent(submission: Submission | undefined): Submission | undefined {
+  return submission && { ...submission, status: "not-sent" };
+}
+
 function unconfirmed(submissions: Record<string, Submission>): Record<string, Submission> {
   return Object.fromEntries(
     Object.entries(submissions).map(([chatId, submission]) => [
       chatId,
-      submission.status === "sending" ? { ...submission, status: "unconfirmed" } : submission,
+      submission.status === "not-sent" ? submission : { ...submission, status: "unconfirmed" },
     ]),
   );
 }
@@ -365,8 +387,7 @@ export function profileLabel(state: AppState, profileId: string): string {
 }
 
 export function chatName(chat: Chat): string {
-  if (chat.title.trim() !== "") return chat.title;
-  return chat.workingFolder.split(/[\\/]/).filter(Boolean).at(-1) ?? chat.workingFolder;
+  return chat.title.trim() === "" ? folderName(chat.workingFolder) : chat.title;
 }
 
 export function visibleNotice(state: AppState): Notice | undefined {

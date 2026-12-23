@@ -384,7 +384,7 @@ export const scenarios: Scenario[] = [
   { id: "failed-check", label: "New chat, failed model check", state: failedCheck, initialFormOpen: true },
   { id: "no-folder", label: "No default folder", state: { ...empty, defaultWorkingFolder: undefined }, initialFormOpen: true },
   { id: "no-agents", label: "No agents", state: { ...empty, profiles: [] }, initialFormOpen: true },
-  { id: "creating", label: "Creating chat", state: { ...empty, pendingRequestId: "pending" }, initialFormOpen: true },
+  { id: "creating", label: "Creating chat", state: { ...empty, firstMessage: { requestId: "pending", prompt: "Keep search filters when the page is refreshed", status: "sending" } }, initialFormOpen: true },
   { id: "invalid-folder", label: "Working folder error", state: invalidFolder, initialFormOpen: true },
   { id: "connecting", label: "Connecting", state: initialState() },
   { id: "disconnected", label: "Reconnecting", state: disconnected },

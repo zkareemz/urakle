@@ -7,11 +7,10 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { ArrowUp, Bot, File, Square } from "lucide-react";
-import { Button } from "react-aria-components";
-import type { AgentKind, NamedAgent, ProfileSummary } from "@urakle/protocol";
-import { AgentLogo } from "./agent-logo.tsx";
+import type { NamedAgent, ProfileSummary } from "@urakle/protocol";
 import { agentToken } from "./agent-menu.ts";
 import type { ChatFolders, ChatSkills, Submission } from "./chat-state.ts";
 import { readDraft, renderDraft, selectOffset, selectedRange } from "./editor-dom.ts";
@@ -30,16 +29,19 @@ import {
 import { recallPrompt } from "./prompt-history.ts";
 import { skillToken } from "./skill-menu.ts";
 import { buildMenu, keyOf, SuggestionMenu, type ActiveToken, type Insertion } from "./suggestion-menu.tsx";
+import { ActionButton } from "./ui.tsx";
 
 type MessageInputProps = {
-  agent?: AgentKind;
-  profile: string;
-  running: boolean;
-  connected: boolean;
+  choice: ReactNode;
+  placeholder?: string;
+  hint?: string;
+  children?: ReactNode;
+  running?: boolean;
+  enabled: boolean;
+  autoFocus?: boolean;
   initialDraft?: string;
   onDraftChange?(prompt: string): void;
   previousPrompts?: readonly string[];
-  selection: string;
   submission: Submission | undefined;
   skills?: ChatSkills;
   files?: ChatFolders;
@@ -48,18 +50,20 @@ type MessageInputProps = {
   onListFiles?(folder: string): void;
   onSend(prompt: string): boolean;
   onDiscardSubmission(): void;
-  onStop(): void;
+  onStop?(): void;
 };
 
 export function MessageInput({
-  agent,
-  profile,
-  running,
-  connected,
+  choice,
+  placeholder = "Write a follow-up",
+  hint,
+  children,
+  running = false,
+  enabled,
+  autoFocus = false,
   initialDraft,
   onDraftChange,
   previousPrompts = [],
-  selection,
   submission,
   skills,
   files,
@@ -79,7 +83,7 @@ export function MessageInput({
   const editor = useRef<HTMLDivElement>(null);
   const fileIcon = useRef<HTMLSpanElement>(null);
   const agentIcon = useRef<HTMLSpanElement>(null);
-  const pendingCursor = useRef<number>(undefined);
+  const pendingCursor = useRef<number | undefined>(autoFocus ? draft.text.length : undefined);
   const menuId = useId();
   const submittedPrompt = submission?.prompt;
   const shown = useMemo(() => {
@@ -88,8 +92,7 @@ export function MessageInput({
   }, [draft, sentDraft, submittedPrompt]);
   const prompt = promptOf(shown);
   const awaitingServer = submission !== undefined && submission.status !== "not-sent";
-  const canSend = connected && !awaitingServer && prompt.trim() !== "";
-  const placeholder = running ? "Write a follow-up…" : "Message the agent…";
+  const canSend = enabled && !awaitingServer && prompt.trim() !== "";
   const activeToken = (text: string, at: number): ActiveToken | undefined => {
     if (awaitingServer) return undefined;
     const skill = skills && skillToken(text, at);
@@ -258,13 +261,13 @@ export function MessageInput({
 
   return (
     <form
-      className="relative mx-auto w-full max-w-3xl px-4 pt-2 pb-5 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-linear-to-t before:from-surface before:to-transparent sm:px-6 sm:pb-7"
+      className="relative mx-auto w-full max-w-[49rem] px-2 pt-2 pb-3 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-linear-to-t before:from-surface before:to-transparent sm:px-4 sm:pb-5"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <div className="relative rounded-[22px] border border-outline bg-surface p-3 shadow-composer focus-within:border-muted">
+      <div className="relative z-20 rounded-[22px] bg-soft p-3 [view-transition-name:message-box]">
         {menu && (
           <SuggestionMenu id={menuId} menu={menu} active={active} onHover={setActiveIndex} onPick={pick} />
         )}
@@ -272,7 +275,7 @@ export function MessageInput({
           {shown.text === "" && (
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-x-1.5 top-1 truncate text-base leading-6 text-muted sm:text-[15px]"
+              className="pointer-events-none absolute inset-x-1.5 top-1 truncate text-base leading-6 text-faint sm:text-[15px]"
             >
               {placeholder}
             </span>
@@ -312,32 +315,25 @@ export function MessageInput({
           </span>
         </div>
         <div className="@container mt-2 flex items-center gap-2 pl-1.5">
-          <AgentLogo agent={agent} size={18} />
-          <div className="mr-auto flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted sm:text-[13px]" title={profile}>
-            <span className="sr-only">{profile}</span>
-            <span className="wrap-anywhere">{selection}</span>
-          </div>
-          <span className="mr-1 hidden shrink-0 text-xs text-muted @lg:block">
-            {running ? "Sent when this turn ends" : "Shift + Enter for a new line"}
+          <span className="hidden shrink-0 text-[13px] text-faint @lg:block">
+            {hint ?? (running ? "Sent when this turn ends" : "Shift + Enter for a new line")}
           </span>
+          <div className="ml-auto flex min-w-0 items-center text-sm">{choice}</div>
           {running && (
-            <Button
-              className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-surface data-disabled:opacity-40"
-              isDisabled={!connected}
-              onPress={onStop}
-            >
-              <Square size={12} fill="currentColor" />Stop
-            </Button>
+            <ActionButton variant="round" aria-label="Stop" isDisabled={!enabled} onPress={onStop}>
+              <Square size={12} fill="currentColor" />
+            </ActionButton>
           )}
-          <Button
+          <ActionButton
+            variant="send"
             type="submit"
             aria-label={running ? "Queue message" : "Send message"}
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-surface transition data-hovered:brightness-90 data-disabled:opacity-50"
             isDisabled={!canSend}
           >
-            <ArrowUp size={21} strokeWidth={2.25} />
-          </Button>
+            <ArrowUp size={20} strokeWidth={2.25} />
+          </ActionButton>
         </div>
+        {children}
       </div>
     </form>
   );

@@ -18,11 +18,11 @@ export function DeleteChat({ chat, subChats, connected, onDelete }: DeleteChatPr
 
   return (
     <DialogTrigger>
-      <ActionButton variant="icon" aria-label="Delete chat" isDisabled={disabled} className="data-hovered:text-danger">
-        <Trash2 size={17} />
+      <ActionButton variant="icon" aria-label="Delete chat" isDisabled={disabled} className="-mr-2 data-hovered:text-danger">
+        <Trash2 size={17} strokeWidth={1.75} />
       </ActionButton>
-      <ModalOverlay isDismissable className="fixed inset-0 z-20 grid place-items-center bg-black/35 p-4">
-        <Modal className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-line bg-surface shadow-xl">
+      <ModalOverlay isDismissable className="fixed inset-0 z-20 grid place-items-center bg-black/35 p-4 transition-opacity duration-150 data-entering:opacity-0 data-exiting:opacity-0">
+        <Modal className="max-h-full w-full max-w-sm overflow-y-auto rounded-3xl bg-float shadow-float transition-transform duration-150 ease-snappy data-entering:scale-96 data-exiting:scale-98">
           <Dialog role="alertdialog" className="space-y-4 p-6 outline-none">
             {({ close }) => (
               <>
@@ -36,7 +36,7 @@ export function DeleteChat({ chat, subChats, connected, onDelete }: DeleteChatPr
                 </p>
                 {disabled && <p role="status" className="text-sm text-danger">{reason}</p>}
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
-                  <ActionButton autoFocus variant="secondary" onPress={close}>Cancel</ActionButton>
+                  <ActionButton autoFocus variant="quiet" onPress={close}>Cancel</ActionButton>
                   <ActionButton
                     variant="danger"
                     isDisabled={disabled}
