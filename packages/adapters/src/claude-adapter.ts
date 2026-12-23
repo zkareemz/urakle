@@ -14,17 +14,18 @@ const skipPermissionsArg = "--dangerously-skip-permissions";
 
 export const claudeAdapter: AgentAdapter = {
   kind: "claude",
+  maxPromptBytes: 900_000,
   createLimitsQuery: claudeLimitsQuery,
   createModelsQuery: claudeModelsQuery,
   createSkillsQuery: claudeSkillsQuery,
   buildCommand(request) {
     const { profile, prompt, sessionId } = request;
     const { options: selection, extra } = modelArgs(request);
-    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection, ...extra];
     return {
       command: profile.binaryPath ?? binaryName,
-      args: [...options, "--", prompt],
+      args: [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection, ...extra],
       env: { ...profile.env },
+      input: prompt,
     };
   },
   createParser: createClaudeParser,

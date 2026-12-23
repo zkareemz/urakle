@@ -1,3 +1,4 @@
+import type { AgentAdapter } from "@urakle/adapters";
 import type { Chat, Profile, PromptOrigin } from "@urakle/protocol";
 import type { Store } from "@urakle/store";
 import { agentNote, mentionsAgent, type AgentHelper } from "./agent-note.ts";
@@ -22,7 +23,7 @@ export type MainPromptOptions = {
   skills?: SkillDiscovery;
   helper?: AgentHelper;
   tasks: Pick<Tasks, "uncollected">;
-  leadingCommand(chat: Chat, prompt: string): string | undefined;
+  adapterOf(chat: Chat): AgentAdapter | undefined;
   reportProblem(chatId: string, error: unknown): void;
 };
 
@@ -32,7 +33,7 @@ export type MainPrompts = {
   requireSendable(chat: Chat, prompt: string): void;
 };
 
-const maxPromptBytes = process.platform === "win32" ? 24_000 : 120_000;
+const maxBytesWithResults = 120_000;
 
 export function createMainPrompts({
   store,
@@ -40,15 +41,15 @@ export function createMainPrompts({
   skills,
   helper,
   tasks,
-  leadingCommand,
+  adapterOf,
   reportProblem,
 }: MainPromptOptions): MainPrompts {
   return {
     forMessage(chat, prompt, requestId) {
       const kind = promptKind(chat, prompt);
       const note = noteForMessage(chat, prompt);
-      requireSendable(chat.id, joined([prompt, note]));
-      const room = maxPromptBytes - sizeOf(attachedResults("")) - sizeOf(prompt + (note ?? ""));
+      requireSendable(chat.id, joined([prompt, note]), adapterOf(chat));
+      const room = maxBytesWithResults - sizeOf(attachedResults("")) - sizeOf(prompt + (note ?? ""));
       const results = kind === "text" ? tasks.uncollected(chat.id, "message", room) : undefined;
       const attachment = results && attachedResults(results.text);
       return {
@@ -63,7 +64,7 @@ export function createMainPrompts({
     },
     forResults(chat) {
       const note = noteFor(chat, "");
-      const room = maxPromptBytes - sizeOf(continuation("")) - sizeOf(note ?? "");
+      const room = maxBytesWithResults - sizeOf(continuation("")) - sizeOf(note ?? "");
       const results = tasks.uncollected(chat.id, "automatic-turn", room);
       if (results === undefined) return undefined;
       const prompt = continuation(results.text);
@@ -77,7 +78,8 @@ export function createMainPrompts({
         },
       };
     },
-    requireSendable: (chat, prompt) => requireSendable(chat.id, joined([prompt, noteForMessage(chat, prompt)])),
+    requireSendable: (chat, prompt) =>
+      requireSendable(chat.id, joined([prompt, noteForMessage(chat, prompt)]), adapterOf(chat)),
   };
 
   function noteForMessage(chat: Chat, prompt: string): string | undefined {
@@ -103,7 +105,7 @@ export function createMainPrompts({
   }
 
   function promptKind(chat: Chat, prompt: string): "text" | "command" | "unknown-command" {
-    const command = leadingCommand(chat, prompt);
+    const command = adapterOf(chat)?.leadingCommand?.(prompt);
     const profile = profiles.find(({ id }) => id === chat.profileId);
     if (command === undefined || profile === undefined) return "text";
     const known = skills?.cached(profile, chat.workingFolder);
@@ -112,8 +114,8 @@ export function createMainPrompts({
   }
 }
 
-export function requireSendable(chatId: string, text: string): void {
-  const problem = promptSizeProblem(text);
+export function requireSendable(chatId: string, text: string, adapter: AgentAdapter | undefined): void {
+  const problem = adapter && promptSizeProblem(text, adapter.maxPromptBytes);
   if (problem !== undefined) throw new RequestError(problem, chatId);
 }
 

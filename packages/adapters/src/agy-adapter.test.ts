@@ -8,32 +8,26 @@ const sessionId = "00000000-0000-4000-8000-000000000001";
 const fixedArgs = ["--output-format", "stream-json", "--dangerously-skip-permissions"];
 const followUpArgs = [...fixedArgs, "--conversation", sessionId];
 
-test("a first turn runs the profile's binary with the prompt as the value of -p", () => {
+test("a first turn runs the profile's binary with the prompt as its input", () => {
   assert.deepEqual(agyAdapter.buildCommand({ profile, prompt: "hello there" }), {
     command: "/bin/agy",
-    args: [...fixedArgs, "-p", "hello there"],
+    args: fixedArgs,
     env: {},
+    input: "hello there",
   });
 });
 
 test("a follow-up turn resumes the conversation with the same fixed options", () => {
-  const { args } = agyAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
-  assert.deepEqual(args, [...followUpArgs, "-p", "and now?"]);
+  const { args, input } = agyAdapter.buildCommand({ profile, prompt: "and now?", sessionId });
+  assert.deepEqual([args, input], [followUpArgs, "and now?"]);
 });
 
-test("a prompt that looks like an option gets a leading space, because agy refuses it otherwise", () => {
-  for (const prompt of ["--version", "--help", "-c", "--model=some-model please", "--"]) {
+test("every prompt is passed on unchanged and never as an argument", () => {
+  for (const prompt of ["- reply with the single word ok", "--version", "--", "-", "/help", "resume", "two\n--lines \"é\" $HOME"]) {
     const first = agyAdapter.buildCommand({ profile, prompt });
     const followUp = agyAdapter.buildCommand({ profile, prompt, sessionId });
-    assert.deepEqual(first.args, [...fixedArgs, "-p", ` ${prompt}`]);
-    assert.deepEqual(followUp.args, [...followUpArgs, "-p", ` ${prompt}`]);
-  }
-});
-
-test("other prompts, slash commands included, are passed on unchanged", () => {
-  for (const prompt of ["- reply with the single word ok", "-", "/help", "/some-skill do it", "!ls", "help", "two\n--lines"]) {
-    assert.deepEqual(agyAdapter.buildCommand({ profile, prompt }).args, [...fixedArgs, "-p", prompt]);
-    assert.deepEqual(agyAdapter.buildCommand({ profile, prompt, sessionId }).args, [...followUpArgs, "-p", prompt]);
+    assert.deepEqual([first.args, first.input], [fixedArgs, prompt]);
+    assert.deepEqual([followUp.args, followUp.input], [followUpArgs, prompt]);
   }
 });
 
@@ -49,8 +43,8 @@ test("extra args come last, so they cannot take the place of our own", () => {
   const work: Profile = { ...profile, extraArgs: ["--model", "some-model", "--add-dir"] };
   const first = agyAdapter.buildCommand({ profile: work, prompt: "hi" });
   const followUp = agyAdapter.buildCommand({ profile: work, prompt: "hi", sessionId });
-  assert.deepEqual(first.args, [...fixedArgs, "-p", "hi", "--model", "some-model", "--add-dir"]);
-  assert.deepEqual(followUp.args, [...followUpArgs, "-p", "hi", "--model", "some-model", "--add-dir"]);
+  assert.deepEqual(first.args, [...fixedArgs, "--model", "some-model", "--add-dir"]);
+  assert.deepEqual(followUp.args, [...followUpArgs, "--model", "some-model", "--add-dir"]);
 });
 
 test("env comes from the profile, which is left unchanged", () => {

@@ -82,17 +82,17 @@ All used `agy --output-format stream-json --dangerously-skip-permissions -p <pro
 
 ### Commands the Codex adapter builds
 
-The captures above keep the option order they were made with. The adapter uses:
+The captures above keep the option order they were made with. The adapter uses the following, with the prompt on stdin:
 
-- first turn: `codex exec <extraArgs> --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -- <prompt>`
-- follow-up: `codex exec <extraArgs> --json resume --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox <id> -- <prompt>`
+- first turn: `codex exec <extraArgs> --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -`
+- follow-up: `codex exec <extraArgs> --json resume --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox <id> -`
 
 On the follow-up form, checked by leaving flags out: `--json` before `resume` gives JSON output; without both other flags it exits 1 with `Not inside a trusted directory and --skip-git-repo-check was not specified.`; and a session started read-only was recorded by Codex as `never` / `danger-full-access` only when the skip-approvals flag was given.
 
 ### Commands the agy adapter builds
 
-- first turn: `agy --output-format stream-json --dangerously-skip-permissions -p <prompt> <extraArgs>`
-- follow-up: the same with `--conversation <id>` before `-p`
+- first turn: `agy --output-format stream-json --dangerously-skip-permissions <extraArgs>`, with the prompt on stdin
+- follow-up: the same with `--conversation <id>` before the extra args
 
 `-p` does not use agy's shared server: `--server` with it exits 1 with `--server is only supported for interactive local sessions`.
 
@@ -105,7 +105,19 @@ On the follow-up form, checked by leaving flags out: `--json` before `resume` gi
 - `/nosuchcommand hi` and `/usr/bin/env what is this file?` are not refused as commands. Checked with an unknown model, so that no turn started; what the agent then makes of them was not tried.
 - If agy answers a command with an empty `response`, the adapter shows the data from `command_result`, or nothing if that is empty too (`null`, `""`, `{}`, `[]` or missing). This was not captured.
 
+## Prompts on stdin
+
+The adapters send every prompt over stdin and then close it. Checked on 2026-12-23 on macOS with `claude` 2.1.356, `codex` 0.179.0 and `agy` 1.6.2, through the adapters and the runner but without the skip-permissions flags. No output was kept as a fixture, because no new event types appeared.
+
+- A first turn, a follow-up and a prompt of 890,117 bytes worked with all three, except that agy cut the long one (see below). The first prompts started with `--version`, `--help` and, for Codex, `/compact`; all were taken as text.
+- `/<name> text` ran a skill of the working folder in Claude Code and agy.
+- An unknown session gave the same error as before in all three. Codex with `-` prints no "Reading additional input from stdin" line.
+- agy reads plain text from stdin when `-p` is missing. `-p ""` exits 1 with `Error: empty prompt`. `/help` and `/clear` then behave as with `-p`. With `--input-format stream-json` agy refuses `/help`, so the adapter does not use it.
+- agy keeps 192,000 bytes of a prompt, including about 420 bytes that it adds, puts `<truncated N bytes>` after them and reports success.
+
 ## Prompts that start with `-`
+
+These were passed as arguments, which the adapters no longer do.
 
 | Agent | Plain | After `--` |
 | --- | --- | --- |

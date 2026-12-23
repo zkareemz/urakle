@@ -56,7 +56,8 @@ function writeFakeAgent(): string {
   const binary = join(folder, onWindows ? "agent.cmd" : "agent");
   writeFileSync(
     script,
-    `const prompt = process.argv.at(-1);
+    `import { text as readAll } from "node:stream/consumers";
+const prompt = await readAll(process.stdin);
 console.log(JSON.stringify({ type: "system", subtype: "init", session_id: ${JSON.stringify(session)} }));
 if (prompt.startsWith("shell ")) {
   const call = { type: "tool_use", id: "call", name: "Bash", input: { command: prompt.split("\\n\\n")[0].slice(6) } };

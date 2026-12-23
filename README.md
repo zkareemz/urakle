@@ -22,7 +22,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
-- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the system to pass to an agent (about 128 KB on Linux, 900 KB on macOS and 30,000 characters on Windows) is refused with the reason and stays in the message box.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
@@ -241,7 +241,7 @@ For now agents run with **all permissions auto-approved**: they can edit files a
 - Use urakle only on a computer with one user account, not on a shared computer or a remote desktop server.
 - Do not forward its port, for example over SSH, through an editor's remote session or from a container.
 
-While a turn runs, its prompt is also visible in the computer's process list, which other programs and accounts can usually read.
+The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin.
 
 ## Repository layout
 

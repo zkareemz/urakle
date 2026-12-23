@@ -82,13 +82,15 @@ export function startTurn({
   const { model, effort } = chat;
   publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort, origin }, title));
   try {
-    const command = adapter.buildCommand({ profile, prompt: sentPrompt, sessionId, model, effort });
+    const { input, ...command } = adapter.buildCommand({ profile, prompt: sentPrompt, sessionId, model, effort });
     agentEnv = command.env;
     parser = adapter.createParser(onLimits);
-    handle = runCommand({ command: command.command, args: command.args, env: command.env, cwd: chat.workingFolder });
+    handle = runCommand({ ...command, cwd: chat.workingFolder, pipeStdin: true });
     handle.onLine((line) => guard(() => parser?.push(line).forEach(handleReportedEvent)));
     handle.onSkippedLine(() => guard(() => record({ type: "error", message: skippedLineMessage })));
     handle.onExit(finish);
+    handle.writeInput(input);
+    handle.endInput();
   } catch (error) {
     const errorText = describe(error);
     queueMicrotask(() => end(failedEnd(null, errorText)));
@@ -127,9 +129,7 @@ export function startTurn({
 
   function exitExplanation({ stderrTail }: RunExit): string {
     if (endedWithReportedError) return "";
-    const irrelevantLines = adapter.irrelevantStderrLines ?? [];
-    const lines = stderrTail.split("\n").filter((line) => !irrelevantLines.some((pattern) => pattern.test(line)));
-    return maskSecrets(lines.join("\n").trim(), { ...process.env, ...agentEnv });
+    return maskSecrets(stderrTail.trim(), { ...process.env, ...agentEnv });
   }
 
   function guard(step: () => void) {

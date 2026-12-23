@@ -10,7 +10,7 @@ import { createChatService, type ChatMessage, type ChatService } from "./chat-se
 import { createLimitsMonitor } from "./limits.ts";
 
 const onWindows = process.platform === "win32";
-const maxPromptBytes = onWindows ? 24_000 : 120_000;
+const maxBytesWithResults = 120_000;
 const hidesTaskCommands = { skip: onWindows && "Windows always shows the commands that hand out tasks, see known-limits.md" };
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
 const [sessionLine = ""] = readFileSync(fixturePath, "utf8").split("\n");
@@ -88,7 +88,7 @@ function fakeRun(args: string[]): RunHandle {
   let onLine = (_line: string) => {};
   let onExit = (_exit: RunExit) => {};
   const fake: FakeRun = {
-    prompt: args.at(-1) ?? "",
+    prompt: "",
     args,
     stops: 0,
     line: (message) => onLine(JSON.stringify(message)),
@@ -96,9 +96,11 @@ function fakeRun(args: string[]): RunHandle {
     end: (exit) => onExit({ code: 0, signal: null, stoppedByUser: false, spawnError: null, stderrTail: "", ...exit }),
   };
   runs.push(fake);
-  steps.push(`agent started: ${fake.prompt.split("\n", 1)[0]}`);
   return {
-    writeInput() {},
+    writeInput(prompt) {
+      fake.prompt = prompt;
+      steps.push(`agent started: ${prompt.split("\n", 1)[0]}`);
+    },
     endInput() {},
     onLine: (handler) => void (onLine = handler),
     onSkippedLine() {},
@@ -662,8 +664,8 @@ test("results are cut to fit into one prompt, and say so", () => {
     run.end();
   });
   const { prompt } = send("Go on");
-  assert.ok(Buffer.byteLength(prompt) <= maxPromptBytes);
-  assert.ok(Buffer.byteLength(prompt) > maxPromptBytes - 10_000);
+  assert.ok(Buffer.byteLength(prompt) <= maxBytesWithResults);
+  assert.ok(Buffer.byteLength(prompt) > maxBytesWithResults - 10_000);
   assert.ok(!prompt.includes("\uFFFD"));
   assert.match(prompt, /Its answer:\nShort\.\n\n/);
   assert.equal(prompt.match(/\[Cut here, because all results together were too long\. Get this one with: \S+ [^\]]* wait \w+\]/g)?.length, 7);

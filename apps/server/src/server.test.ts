@@ -175,10 +175,11 @@ function writeFakeAgent(): string {
   return installAgent(
     "fake-agent",
     `import { appendFileSync, readFileSync } from "node:fs";
+import { text as readAll } from "node:stream/consumers";
 const args = process.argv.slice(2);
-appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + "\\n");
+const prompt = await readAll(process.stdin);
+appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify([...args, prompt]) + "\\n");
 const lines = readFileSync(${JSON.stringify(fixturePath)}, "utf8").split("\\n").filter(Boolean);
-const prompt = args.at(-1);
 if (prompt === "wait") {
   console.log(lines[0]);
   setInterval(() => {}, 1000);
@@ -193,7 +194,6 @@ if (prompt === "wait") {
     { type: "turn.completed" },
   ]) console.log(JSON.stringify(line));
 } else if (prompt === "unknown session" || prompt === "no reason") {
-  console.error("Reading additional input from stdin. Close stdin to start the turn.");
   if (prompt === "unknown session") console.error("Error: no such session");
   process.exit(1);
 } else if (prompt === "forgotten" && args.includes("--resume")) {

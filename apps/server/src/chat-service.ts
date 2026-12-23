@@ -1,4 +1,4 @@
-import { getAdapter } from "@urakle/adapters";
+import { getAdapter, type AgentAdapter } from "@urakle/adapters";
 import {
   protocolVersion,
   type AgentLimits,
@@ -82,9 +82,9 @@ export function createChatService({
     command: (chatId) => helper?.command(chatId) ?? "",
     isRunning: turns.has,
     isStopping: turns.isStopping,
-    leadingCommand,
+    leadingCommand: (chat, prompt) => adapterOf(chat)?.leadingCommand?.(prompt),
     startSubTurn(subChat, turn) {
-      requireSendable(subChat.id, turn.sentPrompt);
+      requireSendable(subChat.id, turn.sentPrompt, adapterOf(subChat));
       turns.begin(subChat, { ...turn, origin: "main-agent" });
     },
     stopTurn: turns.stop,
@@ -93,7 +93,7 @@ export function createChatService({
     reportProblem,
     waitLimitMs: taskWaitLimitMs,
   });
-  const prompts = createMainPrompts({ store, profiles, skills, helper, tasks, leadingCommand, reportProblem });
+  const prompts = createMainPrompts({ store, profiles, skills, helper, tasks, adapterOf, reportProblem });
 
   return {
     tasks,
@@ -333,9 +333,9 @@ export function createChatService({
     void turn.stop();
   }
 
-  function leadingCommand({ profileId }: Chat, prompt: string): string | undefined {
+  function adapterOf({ profileId }: Chat): AgentAdapter | undefined {
     const profile = profiles.find(({ id }) => id === profileId);
-    return profile && getAdapter(profile.agent)?.leadingCommand?.(prompt);
+    return profile && getAdapter(profile.agent);
   }
 
   function requireChat(chatId: string): Chat {

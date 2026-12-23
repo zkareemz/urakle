@@ -22,11 +22,12 @@ const sessionId = "00000000-0000-4000-8000-000000000001";
 
 const standInAgent = `
 import { spawn } from "node:child_process";
+import { text as readAll } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
 if (args.includes("--input-format")) process.exit(0);
 const print = (message) => console.log(JSON.stringify(message));
-const prompt = args.at(-1);
+const prompt = await readAll(process.stdin);
 const resumed = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : "nothing";
 print({ type: "system", subtype: "init", session_id: ${JSON.stringify(sessionId)} });
 if (prompt === "wait") {

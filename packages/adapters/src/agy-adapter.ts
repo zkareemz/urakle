@@ -11,22 +11,22 @@ import { leadingSlashCommand } from "./slash-command.ts";
 const binaryName = "agy";
 const headlessArgs = ["--output-format", "stream-json"];
 const skipPermissionsArg = "--dangerously-skip-permissions";
-const looksLikeOption = /^-\S/;
 const cutMark = "…";
 
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
+  maxPromptBytes: 180_000,
   createLimitsQuery: agyLimitsQuery,
   createModelsQuery: agyModelsQuery,
   createSkillsQuery: agySkillsQuery,
   buildCommand(request) {
     const { profile, prompt, sessionId } = request;
     const { options: selection, extra } = modelArgs(request, "go");
-    const options = [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection];
     return {
       command: profile.binaryPath ?? binaryName,
-      args: [...options, "-p", literalPrompt(prompt), ...extra],
+      args: [...headlessArgs, skipPermissionsArg, ...resumeArgs(sessionId), ...selection, ...extra],
       env: { ...profile.env },
+      input: prompt,
     };
   },
   createParser: createAgyParser,
@@ -43,8 +43,4 @@ function resumeArgs(sessionId: TurnRequest["sessionId"]): string[] {
   if (sessionId === undefined) return [];
   if (!isUsableSessionId(sessionId)) throw new Error(`Cannot resume agy: invalid session id "${sessionId}"`);
   return ["--conversation", sessionId];
-}
-
-function literalPrompt(prompt: string): string {
-  return looksLikeOption.test(prompt) ? ` ${prompt}` : prompt;
 }

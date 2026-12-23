@@ -24,6 +24,8 @@ const injectedError = "injected write failure";
 type FakeRun = RunHandle & {
   stops: number;
   survives: boolean;
+  input: string;
+  isInputEnded: boolean;
   line(text: string): void;
   exit(exit: Partial<RunExit>): void;
 };
@@ -60,7 +62,10 @@ function startService(historyPage?: PageLimits, usedStore: Store = store): void 
   service = createChatService({
     historyPage,
     store: usedStore,
-    profiles: [{ id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") }],
+    profiles: [
+      { id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") },
+      { id: "small", label: "Small", agent: "agy", binaryPath: join(folder, "agent") },
+    ],
     models: new Map([["agent", { models: [
       { id: "custom", label: "Custom", effortLevels: ["medium", "high"] },
       { id: "fixed", label: "Fixed" },
@@ -118,8 +123,10 @@ function fakeRun(): FakeRun {
   const fake: FakeRun = {
     stops: 0,
     survives: false,
-    writeInput() {},
-    endInput() {},
+    input: "",
+    isInputEnded: false,
+    writeInput: (text) => void (fake.input += text),
+    endInput: () => void (fake.isInputEnded = true),
     onLine: (handler) => void (onLine = handler),
     onSkippedLine() {},
     onExit: (handler) => void (onExit = handler),
@@ -174,7 +181,7 @@ test("selection follows the chat into the event log, history and resumed command
   assert.equal(commands.length, 2);
   assert.ok(commands[1]?.includes("--resume"));
   for (const args of commands) {
-    assert.deepEqual(args.slice(-6), ["--model", "custom", "--effort", "high", "--", "hello"]);
+    assert.deepEqual(args.slice(-4), ["--model", "custom", "--effort", "high"]);
   }
   assert.deepEqual(bodies(reconnectedView().events.filter((event) => event.type === "user")), [
     { type: "user", prompt: "hello", requestId: "one", ...selection },
@@ -628,9 +635,9 @@ test("messages sent during a turn are queued and sent in order, one per complete
   assert.deepEqual(latest?.type === "chat" && latest.chat.queue, store.getChat(chatId)?.queue);
   assert.equal(runs.length, 1);
   runs[0]!.exit(completed);
-  assert.deepEqual([commands[1]?.at(-1), queued()], ["two", [["third", false]]]);
+  assert.deepEqual([runs[1]?.input, queued()], ["two", [["third", false]]]);
   runs[1]!.exit(completed);
-  assert.equal(commands[2]?.at(-1), "three");
+  assert.equal(runs[2]?.input, "three");
   runs[2]!.exit(completed);
   assert.deepEqual([sentIds(), queued(), runs.length], [["first", "second", "third"], [], 3]);
 });
@@ -658,7 +665,7 @@ for (const [name, end] of endings) {
     assert.deepEqual(handle({ type: "remove-queued", chatId, requestId: "third" }), []);
     assert.equal(handle({ type: "remove-queued", chatId, requestId: "third" })[0]?.type, "error");
     assert.deepEqual(sendQueued("fourth"), []);
-    assert.equal(commands[1]?.at(-1), "fourth");
+    assert.equal(runs[1]?.input, "fourth");
     assert.deepEqual(queued(), [["second", true]]);
     runs[1]!.exit(completed);
     assert.equal(runs.length, 2);
@@ -666,7 +673,7 @@ for (const [name, end] of endings) {
     assert.deepEqual(sendQueued("second"), []);
     assert.deepEqual(queued(), [["second", false]]);
     runs[2]!.exit(completed);
-    assert.equal(commands[3]?.at(-1), "second");
+    assert.equal(runs[3]?.input, "second");
     assert.deepEqual(sentIds(), ["first", "fourth", "fifth", "second"]);
   });
 }
@@ -707,6 +714,21 @@ test("a message that is too long is refused before it is saved or queued", () =>
     if (runs.length === 0) send("first");
   }
   assert.equal(runs.length, 1);
+});
+
+test("each agent has its own limit for the length of a message", () => {
+  const prompt = "x".repeat(200_000);
+  const small = store.createChat({ profileId: "small", workingFolder: folder });
+  const [refusal] = handle({ type: "send", chatId: small.id, requestId: "one", prompt });
+  assert.match(refusal?.type === "error" ? refusal.message : "", /200,000 bytes.* accepts 180,000\./);
+  assert.deepEqual(send("two", prompt), []);
+  assert.equal(runs.length, 1);
+});
+
+test("the agent gets the message as its input, which is then closed, and never as an argument", () => {
+  send("one", "hello");
+  assert.deepEqual([runs[0]?.input, runs[0]?.isInputEnded], ["hello", true]);
+  assert.ok(!commands[0]?.some((arg) => arg.includes("hello")));
 });
 
 test("a chat is named after the first line of its first message, once", () => {
