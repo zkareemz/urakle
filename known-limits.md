@@ -41,6 +41,7 @@ As long as this is open:
 - Processes that Stop could not end are remembered only until urakle ends.
 - If urakle and its watchdog are both force-killed, running agents are left behind.
 - On Windows, a process that outlives the agent that started it is not noticed.
+- On Windows, a detached process that an agent started keeps running if urakle is force-killed.
 
 ## Storage and files
 - A file check that is stuck on a drive that does not respond cannot be cancelled. With four stuck, the page does not load.

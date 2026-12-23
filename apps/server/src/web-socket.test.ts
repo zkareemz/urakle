@@ -104,7 +104,17 @@ test("reads a frame that arrives one byte at a time", async () => {
 });
 
 const mebibyte = 1024 * 1024;
-const systemTakesOneMessageOfAnySize = process.platform === "win32";
+
+async function connectWithFullBuffers(): Promise<SilentPage> {
+  const page = await connectWithoutReading();
+  for (let attempt = 0; attempt < 32; attempt++) {
+    page.connection.send("x".repeat(mebibyte));
+    const isTaken = await Promise.race([page.connection.drained(), delay(50, false)]);
+    if (!isTaken) return page;
+  }
+  page.socket.destroy();
+  return assert.fail("the system took every message although the page does not read");
+}
 
 type SilentPage = { socket: Socket; connection: WebSocketConnection; closed(): boolean };
 
@@ -130,7 +140,6 @@ function connectWithoutReading(): Promise<SilentPage> {
     outgoing.on("upgrade", (_response, socket) => {
       socket.on("error", () => {});
       if (!accepted) return reject(new Error("The server did not accept the connection"));
-      if (systemTakesOneMessageOfAnySize) accepted.send("x".repeat(mebibyte));
       resolve({ socket, connection: accepted, closed: () => closed });
     });
     outgoing.on("error", reject);
@@ -139,7 +148,7 @@ function connectWithoutReading(): Promise<SilentPage> {
 }
 
 test("counts the next message against the unsent limit before writing it to a page that does not read", async () => {
-  const { socket, connection, closed } = await connectWithoutReading();
+  const { socket, connection, closed } = await connectWithFullBuffers();
   try {
     connection.send("a".repeat(40 * mebibyte));
     connection.send("small");
@@ -154,7 +163,7 @@ test("counts the next message against the unsent limit before writing it to a pa
 });
 
 test("drained waits until queued messages are written out, and says whether the page is still there", async () => {
-  const reading = await connectWithoutReading();
+  const reading = await connectWithFullBuffers();
   try {
     reading.connection.send("a".repeat(32 * mebibyte));
     let drained: boolean | undefined;
@@ -168,7 +177,7 @@ test("drained waits until queued messages are written out, and says whether the 
     reading.socket.destroy();
   }
 
-  const leaving = await connectWithoutReading();
+  const leaving = await connectWithFullBuffers();
   leaving.connection.send("b".repeat(32 * mebibyte));
   const leftEarly = leaving.connection.drained();
   leaving.socket.destroy();

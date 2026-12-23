@@ -204,6 +204,9 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - **T2 and T3 are on `main` as `todo` tests,** so they run and fail without turning CI red. They were tried against throwaway fixes and passed. Nothing reports a `todo` test that starts to pass: 2.1 and 2.5 must remove the mark (`failsUntilInitIsImmediate`, `failsUntilFixed`).
 - **1.1:** the browser tool is `playwright-core`, run by `node:test` in `apps/web/browser`, on Linux CI only. T4 does not check chat titles or the half-written reply after Stop, because AUDIT-010 and AUDIT-009 change them.
 - **1.3:** the Windows job runs all tests. Those that cannot work on Windows are skipped with the reason.
+- **2.4:** the Windows tests found two gaps, kept as `todo` tests on Windows (`failsOnWindows` in `run.test.ts`):
+  - When urakle is force-killed or exits without stopping its agents, the agent ends, but a helper that it started detached keeps running.
+  - Arguments that are too long give "Could not start the command (ENAMETOOLONG)" instead of saying what is too long. Step 2.6 covers the message box, not this text.
 
 ### Phase 2: launch blockers and reliability
 
