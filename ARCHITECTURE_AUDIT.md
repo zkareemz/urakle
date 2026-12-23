@@ -117,7 +117,7 @@ Codex's npm package is a Node script and takes the safe path, as does a directly
 - [x] Launchers that point to an `.exe` are resolved and started directly. Batch files that cannot be resolved are refused with a message naming `binaryPath`.
 - [x] The unused copy of this code in `packages/detect` is deleted, not patched (part of D5).
 - [x] Prompts with line breaks, `"`, `&`, `%` and `^` arrive unchanged on Windows CI (T6).
-- [ ] Installing into a non-ASCII folder works from `cmd.exe` and PowerShell (T12).
+- [x] Installing into a non-ASCII folder works from `cmd.exe` and PowerShell (T12).
 
 #### 2. AUDIT-004: do not wait for agent CLIs (M, with AUDIT-005)
 
@@ -215,8 +215,8 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 | --- | --- | --- | --- |
 | `[x]` 2.1 Send `init` at once, models later; report failed checks | AUDIT-004, 005 | `server.ts`, `models.ts`, `profile-query.ts`, `limits.ts`, `skills.ts`, protocol, web | M |
 | `[x]` 2.2 Keep a named agent's saved model while the list is missing | AUDIT-011 | `settings-view.tsx`, `chat-service.ts` | S |
-| `[~]` 2.3 Stop writing the full path into the Windows launcher | AUDIT-007 | `install.ps1` | S |
-| `[~]` 2.4 Fix what the Windows tests uncover | AUDIT-006 | depends on the findings | Unknown until 1.3 |
+| `[x]` 2.3 Stop writing the full path into the Windows launcher | AUDIT-007 | `install.ps1` | S |
+| `[x]` 2.4 Fix what the Windows tests uncover | AUDIT-006 | depends on the findings | Unknown until 1.3 |
 | `[x]` 2.5 Contain render errors | AUDIT-003 | `apps/web` | S |
 | `[x]` 2.6 Refuse messages that are too long before saving them | AUDIT-008 (first part) | `chat-service.ts` | S |
 | `[x]` 2.7 Set chat titles from the first prompt | AUDIT-010 | `chat-service.ts`, `packages/store` | S |
@@ -228,9 +228,9 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 - **Acceptance:** the release criteria in section 4; T2, T3, T7 and T12 pass.
 - **Rollback:** each step can be reverted alone, and none changes the database schema. Titles use an existing column. The late model list should be a new message type, which older pages skip.
 
-**Status, 2026-12-23:** the code is done; 2.3, 2.4 and 2.9 wait for proof. Notes:
+**Status, 2026-12-23:** done, except for 2.9. Notes:
 
-- **2.3 and 2.4** need a green Windows CI run. It installs from Windows PowerShell and PowerShell 7 into a folder named `José عربي`, twice, and starts urakle from `cmd.exe` and both PowerShells.
+- **2.3 and 2.4** passed on Windows CI. It installs from Windows PowerShell and PowerShell 7 into a folder named `José عربي`, twice, and starts urakle from `cmd.exe` and both PowerShells.
 - **2.3:** with a separate `URAKLE_BIN_DIR` the launcher still needs the full path, so `install.ps1` refuses a non-ASCII install folder there.
 - **2.4:** the message for arguments that are too long is fixed. A detached helper that outlives a force-killed urakle stays a known limit: the fixes considered could open console windows or stop an unrelated process.
 - **2.6** has its own limit per system. The older limit for attached task results is lower and would have refused messages that work today.
