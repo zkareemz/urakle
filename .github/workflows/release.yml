@@ -2,62 +2,63 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   release:
+    needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22.20.0"
           cache: pnpm
-          registry-url: "https://registry.npmjs.org"
+      - name: Choose the version
+        id: version
+        run: |
+          VERSION="$(node scripts/next-version.ts)"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm test
       - name: Pack release artifacts
         env:
-          URAKLE_RELEASE_VERSION: ${{ github.ref_name }}
+          URAKLE_RELEASE_VERSION: ${{ steps.version.outputs.tag }}
           URAKLE_REPO: ${{ github.repository }}
         run: node --conditions=development scripts/pack-release.ts
       - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" \
+          VERSION="${TAG#v}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
               "dist/release/urakle-${VERSION}.tgz" \
               "dist/release/urakle.tgz" \
               "dist/release/urakle-${VERSION}.tgz.sha256" \
               "dist/release/urakle.rb" \
-              --title "$GITHUB_REF_NAME" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes-file .github/release-notes.md \
               --generate-notes
-          fi
-      - name: Update Homebrew tap
-        if: env.HOMEBREW_TAP_TOKEN != ''
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          OWNER="${GITHUB_REPOSITORY%%/*}"
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${OWNER}/homebrew-tap.git" /tmp/homebrew-tap
-          mkdir -p /tmp/homebrew-tap/Formula
-          cp dist/release/urakle.rb /tmp/homebrew-tap/Formula/urakle.rb
-          cd /tmp/homebrew-tap
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/urakle.rb
-          if ! git diff --cached --quiet; then
-            git commit -m "urakle ${GITHUB_REF_NAME}"
-            git push
           fi
 
   publish-npm:
@@ -75,7 +76,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
         run: |
-          TARBALL="urakle-${GITHUB_REF_NAME#v}.tgz"
-          gh release download "$GITHUB_REF_NAME" --pattern "$TARBALL"
-          npx --yes npm@11.21.3 publish "./$TARBALL" --access public --tag latest
+          VERSION="${TAG#v}"
+          if [ -n "$(npm view "urakle@${VERSION}" version 2>/dev/null)" ]; then
+            echo "urakle ${VERSION} is already on npm"
+            exit 0
+          fi
+          gh release download "$TAG" --pattern "urakle-${VERSION}.tgz"
+          npx --yes npm@11.21.3 publish "./urakle-${VERSION}.tgz" --access public
+
+  publish-homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Copy the formula of the latest release into the tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="$(gh release view --json tagName --jq .tagName)"
+          gh release download "$TAG" --pattern urakle.rb --dir Formula --clobber
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/urakle.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "urakle ${TAG}"
+            git push
+          fi

@@ -47,4 +47,5 @@ The source of truth for goals, product rules and scope. The ordered work is in [
 
 ## Testing
 - Small automated tests with `node:test`. Adapters replay saved agent output; no test calls a real agent CLI.
-- Before a release: a manual run with each real agent CLI on each system.
+- Every push to `main` that passes CI is released as a patch, without a manual run.
+- Before raising the minor or major version: a manual run with each real agent CLI on each system.

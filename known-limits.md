@@ -10,7 +10,7 @@ Accepted risks, known gaps and things nobody has tried yet. Add new ones when a 
 As long as this is open:
 - urakle is only for computers with one OS account, not for shared computers or remote desktop servers.
 - Its port must not be forwarded, for example over SSH, by an editor's remote session or from a container.
-- The README and the release notes say so.
+- The README and the release notes say so. The text for the notes is in `.github/release-notes.md`.
 
 **Revisit** before leaving beta, or as soon as someone wants to use urakle on a shared or remote computer.
 
@@ -52,7 +52,7 @@ As long as this is open:
 - In New chat, the `/` and `@` lists are not available: the server lists skills and files only for a chat that exists, so they work from the second message.
 
 ## Not tried yet
-- CI does not run on macOS. Run `pnpm typecheck` and `pnpm test` on a Mac before a release.
+- CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
 - The web app is tested in Chromium only, and only its main journey, the message box, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
