@@ -19,7 +19,7 @@ As long as this is open:
 
 ## Agents and turns
 - While a turn runs, its prompt is in the process list, which other programs and accounts can usually read.
-- A message over the system's limit for arguments (about 128 KB on Linux, 32,000 characters on Windows) fails to start.
+- A message can be at most about 128 KB on Linux, 900 KB on macOS and 30,000 characters on Windows, because it is passed as an argument. A longer one is refused. With very long `extraArgs` or environment variables, a turn can fail to start below that size; the chat says why.
 - On Windows, urakle starts agents from an `.exe` or from a launcher made by npm or pnpm. Other batch files are refused. Variables that a pnpm launcher sets (`NODE_PATH`) are not passed on.
 - Config and installed agents are read once at startup; changes need a restart.
 - If an agent's output format changes, there is an error only when a turn shows nothing at all. A reply can be missing without one if its tool calls are still understood.
@@ -52,4 +52,4 @@ As long as this is open:
 ## Not tried yet
 - No real agent CLI has been recorded as run on Linux or on a Windows desktop (AUDIT-031).
 - The task helper's quoting with the shells that agents use on Windows.
-- The web app is tested in Chromium only, and only its main journey and lost connections. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, lost connections and render errors. Its components have no tests of their own.

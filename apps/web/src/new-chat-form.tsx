@@ -34,7 +34,7 @@ export function NewChatForm({
   }, [folderResult, picking, connected]);
 
   const selected = profiles.find(({ id }) => id === choice.profileId);
-  const { model, effort } = modelSelection(selected?.models, choice.model, choice.effort);
+  const { model, effort } = modelSelection(selected?.models, choice);
   const manual = !onPick || unavailable;
   const folder = manual ? workingFolder.trim() : workingFolder;
   const canCreate = selected !== undefined && connected && !creating && !picking && folder !== "";
@@ -45,7 +45,7 @@ export function NewChatForm({
         className="m-auto flex w-full min-w-0 max-w-md flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canCreate) onCreate(choice.profileId, folder, { model: model?.id, effort });
+          if (canCreate) onCreate(choice.profileId, folder, { model, effort });
         }}
       >
         <Mark size={36} />

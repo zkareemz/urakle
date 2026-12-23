@@ -7,7 +7,15 @@ export function inTransaction<Result>(db: DatabaseSync, work: () => Result): Res
     db.exec("COMMIT");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    rollBackIfOpen(db);
     throw error;
+  }
+}
+
+function rollBackIfOpen(db: DatabaseSync): void {
+  try {
+    db.exec("ROLLBACK");
+  } catch {
+    return;
   }
 }

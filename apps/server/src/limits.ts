@@ -7,7 +7,7 @@ const minCheckGapMs = 30_000;
 export function createLimitsMonitor(
   profiles: Profile[],
   broadcast: (message: ServerMessage) => void,
-  read: (query: LimitsQuery) => Promise<AgentLimits | undefined>,
+  read: (query: LimitsQuery, profile: Profile) => Promise<AgentLimits | undefined>,
 ) {
   const readings = new Map<string, AgentLimits>();
   const lastCheck = new Map<string, number>();
@@ -30,7 +30,7 @@ export function createLimitsMonitor(
     pending.add(id);
     let limits: AgentLimits | undefined;
     try {
-      limits = await read(createQuery(profile));
+      limits = await read(createQuery(profile), profile);
     } catch {
       limits = undefined;
     } finally {

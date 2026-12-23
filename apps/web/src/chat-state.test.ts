@@ -68,6 +68,17 @@ test("profile limits update independently of the selected chat and reset on init
   assert.equal(reloaded.profiles[1]?.limits, undefined);
 });
 
+test("models that arrive after init replace the note that they are being checked, for their profile only", () => {
+  const checking = profiles.map((profile) => ({ ...profile, checkingModels: true as const }));
+  const before = apply(connected("a"), { type: "init", version: 3, agents: [], profiles: checking, chats: connected("a").chats });
+  const models = [{ id: "sample", label: "Sample" }];
+  const listed = apply(before, { type: "models", profileId: "second", models });
+  assert.equal(listed.profiles[0]?.checkingModels, true);
+  assert.deepEqual([listed.profiles[1]?.models, listed.profiles[1]?.checkingModels], [models, undefined]);
+  const failed = apply(before, { type: "models", profileId: "second", modelsProblem: "offline" });
+  assert.deepEqual([failed.profiles[1]?.modelsProblem, failed.profiles[1]?.checkingModels], ["offline", undefined]);
+});
+
 test("init keeps the chat selected from the page address only if it exists", () => {
   assert.equal(connected("b").selectedChatId, "b");
   assert.equal(connected("gone").selectedChatId, undefined);

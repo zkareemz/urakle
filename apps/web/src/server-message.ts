@@ -20,6 +20,7 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
   agents: ({ agents }) => isListOf(agents, isNamedAgent),
   "agent-saved": ({ requestId }) => isString(requestId),
   limits: ({ profileId, limits }) => isString(profileId) && isLimits(limits),
+  models: (message) => isString(message.profileId) && isModelListing(message),
   chat: ({ chat }) => isChat(chat),
   "chat-created": ({ requestId, chatId }) => isString(requestId) && isString(chatId),
   "chat-deleted": ({ chatId }) => isString(chatId),
@@ -141,7 +142,15 @@ function isProfile(value: unknown): boolean {
     isString(value.label) &&
     isString(value.agent) &&
     isOptional(value.limits, isLimits) &&
-    isOptional(value.models, (models) => isListOf(models, isModel))
+    isModelListing(value)
+  );
+}
+
+function isModelListing({ models, checkingModels, modelsProblem }: Fields): boolean {
+  return (
+    isOptional(models, (list) => isListOf(list, isModel)) &&
+    isOptional(checkingModels, isTrue) &&
+    isOptional(modelsProblem, isString)
   );
 }
 

@@ -35,7 +35,7 @@ export type Store = {
   setSessionId(chatId: string, sessionId: string | undefined): void;
   setTitle(chatId: string, title: string): void;
   appendEvent(chatId: string, body: StoredEventBody): StoredEvent;
-  beginTurn(chatId: string, prompt: PromptBody): SavedChange;
+  beginTurn(chatId: string, prompt: PromptBody, titleIfNone?: string): SavedChange;
   saveSession(chatId: string, session: SessionBody): SavedChange;
   endTurn(chatId: string, end: TurnEndBody): SavedChange;
   listEventPage(chatId: string, afterSeq: number, limits: PageLimits): EventPage;

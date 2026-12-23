@@ -21,8 +21,8 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - In **New chat**, choose a **Model** and **Effort** for the selected agent. The message box and conversation history show your choices. They apply to the entire chat, including follow-ups.
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Images show their descriptions and raw HTML appears as text.
 - Each sidebar row shows the agent logo beside the chat title, with the model and effort below the title and the working folder underneath. A green dot marks the selected chat. A spinner indicates a running turn. Hover over the logo for the profile name or a shortened path to see it in full.
-- Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
-- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn.
+- A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn. A message that is too long for the system to pass to an agent (about 128 KB on Linux, 900 KB on macOS and 30,000 characters on Windows) is refused with the reason and stays in the message box.
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
 - Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to insert the skill. Escape closes the list. See [Skills](#skills).
@@ -34,7 +34,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 
 ### Named agents and sub-chats
 
-In **Settings**, give a combination of agent, model and effort a name, such as `claude-review`. You can add a description, which tells other agents what it is good at, and instructions, which it gets with the first task of each sub-chat and again after you change them. Then describe the work in any chat, with any agent: "use #claude-review to review the changes and give its feedback to #claude-implementer to fix them". The chat's agent coordinates and the named agents do the tasks.
+In **Settings**, give a combination of agent, model and effort a name, such as `claude-review`. If its model is not in the agent's list at the moment, the form says so and keeps it until you choose another. You can add a description, which tells other agents what it is good at, and instructions, which it gets with the first task of each sub-chat and again after you change them. Then describe the work in any chat, with any agent: "use #claude-review to review the changes and give its feedback to #claude-implementer to fix them". The chat's agent coordinates and the named agents do the tasks.
 
 - An agent is used only when your message, a skill or another text the chat's agent follows asks for it. The chat's agent decides from that text; nothing is used by default.
 - Each task shows as one line in the chat, with its time and result. Its messages and tool calls are in a **sub-chat**, listed under the main chat in the sidebar. Click either one to read the sub-chat. Sub-chats are read-only.
@@ -57,7 +57,7 @@ The server checks the combination against the selected profile before creating t
 
 SQLite stores the chosen model ID and effort on the chat and with each user message in the event log. A saved alias can resolve to a different model later. If the CLI chooses a default or falls back to another model, the history still describes the requested settings. Existing chats without saved choices keep using their profile configuration. No new terminal or file logs are written.
 
-The first browser connection waits for urakle to check all profiles in parallel. Each check runs in a temporary folder with a 15-second timeout and uses the profile's binary and environment. As with limits, it omits turn-specific `extraArgs`. The CLI may contact its provider. Discovery sends no user prompt and starts no model turn.
+The page opens at once. When it connects, urakle checks all profiles in parallel, and each profile's models appear as soon as its CLI has answered. Until then you can already create a chat with the profile's default. Each check runs in a temporary folder with a 15-second timeout and uses the profile's binary and environment. As with limits, it omits turn-specific `extraArgs`. The CLI may contact its provider. Discovery sends no user prompt and starts no model turn.
 
 | CLI | Where the options come from |
 | --- | --- |
@@ -65,7 +65,9 @@ The first browser connection waits for urakle to check all profiles in parallel.
 | Codex | The app server's [`model/list`](https://developers.openai.com/codex/app-server/#list-models-modellist) returns visible models, their reasoning efforts and defaults. |
 | agy | [`agy models`](https://antigravity.google/docs/models/) lists variants. urakle groups variants when the ID suffix and label agree on an [effort level](https://antigravity.google/docs/cli/commands/effort/). Other entries keep their full IDs. |
 
-Tabs share checks. The server includes the results in each profile's `init` summary and caches them in memory until restart. If a check fails or returns no usable models, the profile remains available and the next connection retries it. Missing effort levels stay unspecified.
+Tabs share checks, and the server keeps the results in memory until restart. If a check fails or returns no usable models, the profile remains available, and New chat shows why under its fields. A page that connects at least 30 seconds later repeats the check. Missing effort levels stay unspecified.
+
+When a check of models, limits or skills fails, the terminal names the profile and the reason, such as a timeout, an exit code or an answer urakle could not read, with secrets masked. Each reason is printed once per profile until restart.
 
 ### Skills
 
@@ -140,7 +142,7 @@ urakle --no-open  # starts the server without opening a browser
 urakle --version  # prints the installed version
 ```
 
-`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`.
+`install.sh` and `install.ps1` accept `URAKLE_VERSION` (for example `v0.3.0`), `URAKLE_INSTALL_DIR` and `URAKLE_BIN_DIR`. On Windows, a separate `URAKLE_BIN_DIR` works only if the path of the install folder is plain ASCII.
 
 ## Building from source
 

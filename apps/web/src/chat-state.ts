@@ -163,12 +163,11 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       if (message.requestId !== state.agentRequest?.requestId) return state;
       return { ...state, agentRequest: { ...state.agentRequest, status: "saved" } };
     case "limits":
-      return {
-        ...state,
-        profiles: state.profiles.map((profile) =>
-          profile.id === message.profileId ? { ...profile, limits: message.limits } : profile,
-        ),
-      };
+      return withProfile(state, message.profileId, { limits: message.limits });
+    case "models": {
+      const { profileId, models, checkingModels, modelsProblem } = message;
+      return withProfile(state, profileId, { models, checkingModels, modelsProblem });
+    }
     case "chat":
       return applyChat(acceptQueued(state, message.chat), message.chat);
     case "chat-created":
@@ -220,6 +219,13 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       };
     }
   }
+}
+
+function withProfile(state: AppState, profileId: string, change: Partial<ProfileSummary>): AppState {
+  return {
+    ...state,
+    profiles: state.profiles.map((profile) => (profile.id === profileId ? { ...profile, ...change } : profile)),
+  };
 }
 
 function applyHistoryPage(state: AppState, page: Extract<ServerMessage, { type: "history" }>): AppState {

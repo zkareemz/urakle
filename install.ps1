@@ -10,6 +10,7 @@ $NodeVersion = if ($env:URAKLE_NODE_VERSION) { $env:URAKLE_NODE_VERSION } else {
 $LocalTarball = $env:URAKLE_TARBALL
 $ForcePortableNode = $env:URAKLE_FORCE_PORTABLE_NODE -eq "1"
 $NoModifyPath = $env:URAKLE_NO_MODIFY_PATH -eq "1"
+$BinIsInInstallDir = $BinDir.TrimEnd("\") -ieq (Join-Path $InstallDir "bin")
 
 function Get-WindowsArch {
   $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
@@ -73,6 +74,10 @@ function Add-BinToUserPath([string]$TargetBinDir) {
   }
 }
 
+if (-not $BinIsInInstallDir -and $InstallDir -match "[^\x00-\x7F]") {
+  throw "With URAKLE_BIN_DIR set, the install folder may contain only ASCII characters: $InstallDir. Remove URAKLE_BIN_DIR, or set URAKLE_INSTALL_DIR to another folder."
+}
+
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("urakle-install-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 
@@ -98,7 +103,12 @@ try {
 
   $unpackedDir = Join-Path $tempDir "unpacked"
   New-Item -ItemType Directory -Path $unpackedDir -Force | Out-Null
-  & tar.exe -xzf $archivePath -C $unpackedDir
+  Push-Location $tempDir
+  try {
+    & tar.exe -xzf "urakle.tgz" -C "unpacked"
+  } finally {
+    Pop-Location
+  }
   if ($LASTEXITCODE -ne 0) {
     throw "Failed to extract release archive with tar.exe"
   }
@@ -116,11 +126,13 @@ try {
   $cmdLauncher = Join-Path $BinDir "urakle.cmd"
   $ps1Launcher = Join-Path $BinDir "urakle.ps1"
   $shLauncher = Join-Path $BinDir "urakle"
+  $cmdInstallDir = if ($BinIsInInstallDir) { "%~dp0.." } else { $resolvedInstallDir }
+  $ps1InstallDir = if ($BinIsInInstallDir) { "Split-Path -Parent `$PSScriptRoot" } else { "`"$resolvedInstallDir`"" }
 
   $cmdContent = @(
     "@echo off",
     "setlocal",
-    "set `"INSTALL_DIR=$resolvedInstallDir`"",
+    "set `"INSTALL_DIR=$cmdInstallDir`"",
     "if exist `"%INSTALL_DIR%\runtime\node.exe`" (",
     "  `"%INSTALL_DIR%\runtime\node.exe`" --disable-warning=ExperimentalWarning `"%INSTALL_DIR%\app\apps\server\bin\urakle.js`" %*",
     "  exit /b %ERRORLEVEL%",
@@ -130,7 +142,7 @@ try {
   Set-Content -Path $cmdLauncher -Value $cmdContent -Encoding ASCII
 
   $ps1Content = @(
-    "`$installDir = `"$resolvedInstallDir`"",
+    "`$installDir = $ps1InstallDir",
     "`$bundledNode = Join-Path `$installDir `"runtime\node.exe`"",
     "`$entry = Join-Path `$installDir `"app\apps\server\bin\urakle.js`"",
     "if (Test-Path `$bundledNode) {",

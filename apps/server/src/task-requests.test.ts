@@ -33,6 +33,7 @@ beforeEach(async () => {
     port: 0,
     webFolder: join(folder, "web"),
     protectedFolders: [join(folder, "app-data"), installFolder],
+    printProblem: () => {},
   });
   store.saveAgent({ name: "review", profileId: "fake", description: "Finds bugs" });
   chatId = store.createChat({ profileId: "fake", workingFolder: join(folder, "work") }).id;

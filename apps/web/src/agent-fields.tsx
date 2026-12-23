@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Button, Label, ListBox, ListBoxItem, Popover, Select, SelectValue } from "react-aria-components";
 import type { ModelSelection, ProfileSummary } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { effortLabel, modelSelection } from "./model-selection.ts";
+import { modelSelection } from "./model-selection.ts";
 import { field } from "./ui.tsx";
 
 export type AgentChoice = ModelSelection & { profileId: string };
@@ -18,7 +19,7 @@ type AgentFieldsProps = {
 export function AgentFields({ label, profiles, choice, disabled, onChange }: AgentFieldsProps) {
   const { profileId } = choice;
   const profile = profiles.find(({ id }) => id === profileId);
-  const { model, levels, effort } = modelSelection(profile?.models, choice.model, choice.effort);
+  const selection = modelSelection(profile?.models, choice);
   return (
     <>
       <ChoiceField
@@ -33,26 +34,34 @@ export function AgentFields({ label, profiles, choice, disabled, onChange }: Age
         <div className="grid gap-5 @min-[25rem]:grid-cols-[minmax(0,1fr)_9rem] @min-[25rem]:gap-3">
           <ChoiceField
             label="Model"
-            options={profile?.models ?? []}
-            value={model?.id}
+            options={selection.modelOptions}
+            value={selection.model}
             disabled={disabled}
             placeholder="Profile default"
-            allowDefault={!profile?.models?.some((option) => option.isDefault)}
-            onChange={(id) => onChange({ profileId, model: id })}
+            allowDefault={!selection.hasDefaultModel}
+            onChange={(id) => onChange({ profileId, model: id || undefined })}
           />
           <ChoiceField
             label="Effort"
-            options={levels.map((id) => ({ id, label: effortLabel(id) }))}
-            value={effort}
+            options={selection.effortOptions}
+            value={selection.effort}
             disabled={disabled}
             placeholder="Default"
-            allowDefault={!model?.defaultEffort}
-            onChange={(id) => onChange({ ...choice, effort: id })}
+            allowDefault={!selection.hasDefaultEffort}
+            onChange={(id) => onChange({ profileId, model: selection.model, effort: id || undefined })}
           />
         </div>
       </div>
+      {profile?.checkingModels && <ModelsNote>Checking which models this agent offers…</ModelsNote>}
+      {profile?.modelsProblem !== undefined && (
+        <ModelsNote>Could not check this agent’s models: {profile.modelsProblem}</ModelsNote>
+      )}
     </>
   );
+}
+
+function ModelsNote({ children }: { children: ReactNode }) {
+  return <p role="status" className="text-xs leading-5 text-muted wrap-anywhere">{children}</p>;
 }
 
 type Choice = { id: string; label: string; agent?: string; resolvedModel?: string };

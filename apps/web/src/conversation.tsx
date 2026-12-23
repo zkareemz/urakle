@@ -3,6 +3,7 @@ import { Bot, LoaderCircle, MessagesSquare } from "lucide-react";
 import type { Chat } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
 import type { AppState } from "./chat-state.ts";
+import { ErrorBoundary, UnshownPart } from "./error-boundary.tsx";
 import { AgentText, EventItem, ToolList } from "./event-item.tsx";
 import { selectionLabel } from "./model-selection.ts";
 import { TaskLine } from "./task-line.tsx";
@@ -84,7 +85,11 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
           const active = running && index === turns.length - 1;
           return (
             <div key={user?.seq ?? "initial"} className="flex flex-col gap-5">
-              {user && <Prompt message={user} />}
+              {user && (
+                <ErrorBoundary fallback={<UnshownPart />}>
+                  <Prompt message={user} />
+                </ErrorBoundary>
+              )}
               {(reply.length > 0 || active) && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
@@ -95,9 +100,16 @@ export function Conversation({ chat, state, onOpenSubChat }: ConversationProps) 
                       </span>
                     )}
                   </div>
-                  {replyBlocks(reply).map((block) => block.kind === "tools"
-                    ? <ToolList key={block.items[0]!.event.seq} items={block.items} renderTask={renderTask} />
-                    : <EventItem key={block.item.event.seq} event={block.item.event} result={block.item.result} />)}
+                  {replyBlocks(reply).map((block) => (
+                    <ErrorBoundary
+                      key={block.kind === "tools" ? block.items[0]!.event.seq : block.item.event.seq}
+                      fallback={<UnshownPart />}
+                    >
+                      {block.kind === "tools"
+                        ? <ToolList items={block.items} renderTask={renderTask} />
+                        : <EventItem event={block.item.event} result={block.item.result} />}
+                    </ErrorBoundary>
+                  ))}
                   {active && liveText !== undefined && <AgentText text={liveText} streaming />}
                 </div>
               )}

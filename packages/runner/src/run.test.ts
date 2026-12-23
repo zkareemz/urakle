@@ -18,11 +18,11 @@ const selfDestruct = `setTimeout(() => process.exit(99), 30_000);`;
 const ignoreSigterm = `process.on("SIGTERM", () => {});`;
 const onWindows = process.platform === "win32";
 const skipOnWindows = (reason: string) => ({ skip: onWindows && reason });
-const failsOnWindows = (reason: string) => ({ todo: onWindows && reason });
 const readsPs = skipOnWindows("reads the process list with ps");
 const usesProcessGroups = skipOnWindows("Windows has no process groups");
 const followsParentIds = skipOnWindows("the parent id of a process does not change on Windows when the parent ends");
 const stopsHelperLeftBehind = skipOnWindows("Windows does not notice a helper that outlives its command, see known-limits.md");
+const stopsDetachedHelper = skipOnWindows("a detached helper outlives a force-killed urakle on Windows, see known-limits.md");
 const closesInputPipe = skipOnWindows("closing its input does not break the pipe for the other side on Windows");
 
 let folder: string;
@@ -289,7 +289,6 @@ const spawnFailures: { name: string; testOptions?: object; options: () => Partia
   },
   {
     name: "arguments that are too long",
-    testOptions: failsOnWindows("AUDIT-006, step 2.4: the message does not say what is too long"),
     options: () => ({ args: [secret.repeat(1_000_000)] }),
     message: /^Arguments and environment are too long/,
   },
@@ -593,7 +592,7 @@ for (const { ending, killsHost } of [
   { ending: "is force-killed", killsHost: true },
   { ending: "exits without stopping them", killsHost: false },
 ]) {
-  test(`running commands and their helpers are stopped when Node ${ending}`, failsOnWindows("AUDIT-006, step 2.4: a helper outlives urakle"), async () => {
+  test(`running commands and their helpers are stopped when Node ${ending}`, stopsDetachedHelper, async () => {
     const script = `${selfDestruct}
       ${startsHelper(printsPidWhenReady("helper"), detached)}
       ${printsPidWhenReady("leader")}`;

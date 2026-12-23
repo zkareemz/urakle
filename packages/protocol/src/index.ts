@@ -52,7 +52,13 @@ export type FolderEntry = {
 
 export type ProfileSummary = Pick<Profile, ProfileSummaryField> & {
   [Field in Exclude<keyof Profile, ProfileSummaryField>]?: never;
-} & { limits?: AgentLimits; models?: AgentModel[] };
+} & ModelListing & { limits?: AgentLimits };
+
+export type ModelListing = {
+  models?: AgentModel[];
+  checkingModels?: true;
+  modelsProblem?: string;
+};
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -167,6 +173,7 @@ export type ServerMessage =
   | { type: "agents"; agents: NamedAgent[] }
   | { type: "agent-saved"; requestId: string }
   | { type: "limits"; profileId: string; limits: AgentLimits }
+  | ({ type: "models"; profileId: string } & ModelListing)
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
   | { type: "chat-deleted"; chatId: string }

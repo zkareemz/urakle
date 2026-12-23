@@ -220,6 +220,17 @@ test("sets session id, title and status", () => {
   assert.equal(store.getChat(chat.id)?.sessionId, undefined);
 });
 
+test("a turn gives its chat a title only if it has none, and only if the turn is saved", () => {
+  const store = open();
+  const prompt = { type: "user", prompt: "hello" } as const;
+  const chat = store.createChat(newChat);
+  assert.throws(() => store.beginTurn(chat.id, { ...prompt, prompt: 1n as unknown as string }, "Lost"));
+  assert.equal(store.getChat(chat.id)?.title, "");
+  assert.equal(store.beginTurn(chat.id, prompt).chat.title, "");
+  assert.equal(store.beginTurn(chat.id, prompt, "First").chat.title, "First");
+  assert.equal(store.beginTurn(chat.id, prompt, "Second").chat.title, "First");
+});
+
 test("updating an unknown chat is an error", () => {
   const store = open();
   const expected = { message: 'Unknown chat "missing"' };

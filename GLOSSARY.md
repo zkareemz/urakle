@@ -22,7 +22,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Capabilities**: What an agent supports, declared by its adapter: resume, live tokens, skip-permissions.
 
-**Chat**: A conversation in the sidebar. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
+**Chat**: A conversation in the sidebar, titled with the first line of its first message. Has one profile, one working folder, optional model and effort choices set at creation, and one agent session id once started. Deleting an idle chat removes its local record and stored events. The working folder and the agent's own session remain untouched.
 
 **Detector**: Code that checks whether one agent CLI is installed, by looking for its binary on `PATH`. It never runs the agent. A detector that gives no answer within 15 seconds is skipped with a message; it gets a signal to stop when that happens or when urakle shuts down. Lives in `@urakle/detect`.
 
@@ -54,7 +54,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Profile**: A choice in the agent picker: an agent kind plus optional binary path, env vars and extra args. Default profiles come from detection; extra ones (e.g. a second account) from `config.json`. One from `config.json` replaces a default one with the same id.
 
-**Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any discovered models and reported agent limits. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
+**Profile summary** — The browser receives the profile's `id`, `label` and `agent`, plus any reported agent limits and its **model listing**: the models its CLI reported, that they are still being checked, or why the check failed. A listing that changes later is sent as a `models` message. The summary leaves out the binary path, env vars and extra args, which can hold secrets such as API keys.
 
 **Protocol**: The shared types and WebSocket messages between server and web app. Lives in `@urakle/protocol`.
 

@@ -55,17 +55,17 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-function startService(historyPage?: PageLimits): void {
+function startService(historyPage?: PageLimits, usedStore: Store = store): void {
   broadcasts = [];
   const broadcast = (message: ServerMessage) => void broadcasts.push(message);
   service = createChatService({
     historyPage,
-    store,
+    store: usedStore,
     profiles: [{ id: "agent", label: "Agent", agent: "claude", binaryPath: join(folder, "agent") }],
-    models: new Map([["agent", [
+    models: new Map([["agent", { models: [
       { id: "custom", label: "Custom", effortLevels: ["medium", "high"] },
       { id: "fixed", label: "Fixed" },
-    ]]]),
+    ] }]]),
     limits: createLimitsMonitor([], broadcast, async () => undefined),
     protectedFolders: [],
     broadcast,
@@ -693,6 +693,53 @@ test("an empty message is not queued, and a queued message that cannot start is 
   assert.deepEqual([runs.length, queued(), store.getChat(chatId)?.status], [1, [["second", true]], "idle"]);
   assert.ok(broadcasts.some((message) => message.type === "error" && message.message.includes(injectedError)));
   store.setTitle(chatId, "");
+  assert.deepEqual(sendQueued("second"), []);
+  assert.equal(runs.length, 2);
+});
+
+test("a message that is too long is refused before it is saved or queued", () => {
+  const tooLong = "x".repeat(1_000_000);
+  for (const requestId of ["at rest", "during a turn"]) {
+    const before = [listEvents(store, chatId), store.getChat(chatId)];
+    const [refusal] = send(requestId, tooLong);
+    assert.ok(refusal?.type === "error");
+    assert.deepEqual([refusal.requestId, refusal.chatId], [requestId, chatId]);
+    assert.match(refusal.message, /^The message is too long to send: 1,000,000 /);
+    assert.deepEqual([listEvents(store, chatId), store.getChat(chatId)], before);
+    if (runs.length === 0) send("first");
+  }
+  assert.equal(runs.length, 1);
+});
+
+test("a chat is named after the first line of its first message, once", () => {
+  send("first", "\n  Fix the login page  \nIt fails on Safari.");
+  assert.equal(store.getChat(chatId)?.title, "Fix the login page");
+  assert.ok(broadcasts.some((message) => message.type === "chat" && message.chat.title === "Fix the login page"));
+  runs[0]!.exit(completed);
+  send("second", "Now the tests");
+  assert.equal(store.getChat(chatId)?.title, "Fix the login page");
+  const other = store.createChat({ profileId: "agent", workingFolder: folder });
+  service.handle({ type: "send", chatId: other.id, requestId: "third", prompt: "x".repeat(200) }, collectingClient([]));
+  assert.equal(store.getChat(other.id)?.title, `${"x".repeat(79)}…`);
+});
+
+test("a chat that cannot be read after a turn is reported, and its queue waits", () => {
+  let isBroken = false;
+  const failingStore: Store = {
+    ...store,
+    getChat(id) {
+      if (isBroken) throw new Error("disk read failed");
+      return store.getChat(id);
+    },
+  };
+  startService(undefined, failingStore);
+  send("first");
+  send("second");
+  isBroken = true;
+  runs[0]!.exit(completed);
+  isBroken = false;
+  assert.deepEqual(broadcasts.at(-1), { type: "error", message: "disk read failed", chatId });
+  assert.deepEqual([runs.length, queued(), store.getChat(chatId)?.status], [1, [["second", true]], "idle"]);
   assert.deepEqual(sendQueued("second"), []);
   assert.equal(runs.length, 2);
 });

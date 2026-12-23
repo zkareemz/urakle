@@ -127,9 +127,9 @@ This matters more than its Medium rating suggests: agents act without asking, so
 
 **Release criteria**
 
-- [ ] With a CLI that never answers, `init` arrives within 1 s and the other profiles work (T2).
-- [ ] Stop works right after a reload or reconnect.
-- [ ] A failed check is not repeated on every connection. It prints one line with the profile and reason, secrets masked, and shows a note in New chat (AUDIT-005).
+- [x] With a CLI that never answers, `init` arrives within 1 s and the other profiles work (T2).
+- [x] Stop works right after a reload or reconnect.
+- [x] A failed check is not repeated on every connection. It prints one line with the profile and reason, secrets masked, and shows a note in New chat (AUDIT-005).
 
 ### Verification gaps
 
@@ -213,20 +213,36 @@ Each row should be its own pull request. `[x]` means done, `[~]` means started; 
 
 | Step | Findings | Modules | Effort |
 | --- | --- | --- | --- |
-| 2.1 Send `init` at once, models later; report failed checks | AUDIT-004, 005 | `server.ts`, `models.ts`, `profile-query.ts`, `limits.ts`, `skills.ts`, protocol, web | M |
-| 2.2 Keep a named agent's saved model while the list is missing | AUDIT-011 | `settings-view.tsx`, `chat-service.ts` | S |
-| 2.3 Stop writing the full path into the Windows launcher | AUDIT-007 | `install.ps1` | S |
-| 2.4 Fix what the Windows tests uncover | AUDIT-006 | depends on the findings | Unknown until 1.3 |
-| 2.5 Contain render errors | AUDIT-003 | `apps/web` | S |
-| 2.6 Refuse messages that are too long before saving them | AUDIT-008 (first part) | `chat-service.ts` | S |
-| 2.7 Set chat titles from the first prompt | AUDIT-010 | `chat-service.ts`, `packages/store` | S |
-| 2.8 Show the real storage error; do not shut down on a failed read | AUDIT-016, 017 | `packages/store`, `chat-service.ts` | S |
-| 2.9 Run the release checks on all three systems | AUDIT-031, 032 | none | M |
+| `[x]` 2.1 Send `init` at once, models later; report failed checks | AUDIT-004, 005 | `server.ts`, `models.ts`, `profile-query.ts`, `limits.ts`, `skills.ts`, protocol, web | M |
+| `[x]` 2.2 Keep a named agent's saved model while the list is missing | AUDIT-011 | `settings-view.tsx`, `chat-service.ts` | S |
+| `[~]` 2.3 Stop writing the full path into the Windows launcher | AUDIT-007 | `install.ps1` | S |
+| `[~]` 2.4 Fix what the Windows tests uncover | AUDIT-006 | depends on the findings | Unknown until 1.3 |
+| `[x]` 2.5 Contain render errors | AUDIT-003 | `apps/web` | S |
+| `[x]` 2.6 Refuse messages that are too long before saving them | AUDIT-008 (first part) | `chat-service.ts` | S |
+| `[x]` 2.7 Set chat titles from the first prompt | AUDIT-010 | `chat-service.ts`, `packages/store` | S |
+| `[x]` 2.8 Show the real storage error; do not shut down on a failed read | AUDIT-016, 017 | `packages/store`, `chat-service.ts` | S |
+| `[~]` 2.9 Run the release checks on all three systems | AUDIT-031, 032 | none | M |
 
 2.2 follows 2.1 directly: once models arrive late, "no list yet" becomes a normal state, and editing an agent in that moment would drop its model. 2.6 matters most on Windows, where the limit is about 32,000 characters.
 
 - **Acceptance:** the release criteria in section 4; T2, T3, T7 and T12 pass.
 - **Rollback:** each step can be reverted alone, and none changes the database schema. Titles use an existing column. The late model list should be a new message type, which older pages skip.
+
+**Status, 2026-12-23:** the code is done; 2.3, 2.4 and 2.9 wait for proof. Notes:
+
+- **2.3 and 2.4** need a green Windows CI run. It installs from Windows PowerShell and PowerShell 7 into a folder named `José عربي`, twice, and starts urakle from `cmd.exe` and both PowerShells.
+- **2.3:** with a separate `URAKLE_BIN_DIR` the launcher still needs the full path, so `install.ps1` refuses a non-ASCII install folder there.
+- **2.4:** the message for arguments that are too long is fixed. A detached helper that outlives a force-killed urakle stays a known limit: the fixes considered could open console windows or stop an unrelated process.
+- **2.6** has its own limit per system. The older limit for attached task results is lower and would have refused messages that work today.
+- **T12:** upgrading an `install.sh` install from 0.4.0 kept its chat on macOS.
+
+**Left for 2.9:**
+
+- [ ] CI is green on the release commit, on all three systems.
+- [ ] npm and Homebrew: 0.4.0 skipped both steps, because the repository has no `NPM_TOKEN` or `HOMEBREW_TAP_TOKEN` secret. Add them, or remove both from the README.
+- [ ] Install from each channel that stays, and upgrade from 0.4.0 on Linux and Windows. Old chats are still there.
+- [ ] On macOS, Linux and Windows, with each real CLI (record its version): one turn, a follow-up, Stop, a signed-out attempt, a long prompt, and one task for a named agent.
+- [ ] The restrictions from section 2 are in the release notes.
 
 **During the beta, in this order:** AUDIT-013 (limit automatic turns, since they cost users money), AUDIT-009 (keep Claude's half-written reply), AUDIT-012 (a second start opens the running urakle), AUDIT-018 to 020 (installers and release), then AUDIT-021 to 029.
 

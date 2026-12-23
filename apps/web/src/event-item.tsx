@@ -1,16 +1,20 @@
 import { lazy, memo, Suspense, useState, type ReactNode } from "react";
 import { Check, ChevronDown, CircleAlert, CircleStop, Terminal, X } from "lucide-react";
 import { Button } from "react-aria-components";
+import { ErrorBoundary } from "./error-boundary.tsx";
 import { formatToolInput, previewOf, turnEndText } from "./event-text.ts";
 import type { ReplyItem } from "./transcript.ts";
 
 const Markdown = lazy(() => import("./agent-markdown.ts").then(({ AgentMarkdown }) => ({ default: AgentMarkdown })));
 
 export function AgentText({ text, streaming }: { text: string; streaming?: boolean }) {
+  const plainText = <p className="whitespace-pre-wrap">{text}</p>;
   return (
-    <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
-      <Markdown text={text} streaming={streaming} />
-    </Suspense>
+    <ErrorBoundary fallback={plainText}>
+      <Suspense fallback={plainText}>
+        <Markdown text={text} streaming={streaming} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

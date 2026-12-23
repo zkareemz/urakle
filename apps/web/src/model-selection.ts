@@ -1,12 +1,26 @@
 import type { AgentModel, ModelSelection } from "@urakle/protocol";
 
-export function modelSelection(models: AgentModel[] = [], modelId?: string, effortId?: string) {
-  const selected = models.find(({ id }) => id === modelId);
-  const model = selected ?? models.find(({ isDefault }) => isDefault);
-  const levels = model?.effortLevels ?? [];
-  const requested = modelId === undefined || selected ? effortId : undefined;
-  const effort = [requested, model?.defaultEffort].find((level) => level !== undefined && levels.includes(level));
-  return { model, levels, effort };
+type SelectionOption = { id: string; label: string; resolvedModel?: string };
+
+export function modelSelection(models: AgentModel[] = [], choice: ModelSelection = {}) {
+  const option = models.find(({ id, isDefault }) => (choice.model === undefined ? isDefault : id === choice.model));
+  const levels = option?.effortLevels ?? [];
+  const defaultEffort = levels.find((level) => level === option?.defaultEffort);
+  const model = choice.model ?? option?.id;
+  const effort = choice.effort ?? defaultEffort;
+  return {
+    model,
+    effort,
+    modelOptions: withKept(models, model, (id) => id),
+    effortOptions: withKept(levels.map((id) => ({ id, label: effortLabel(id) })), effort, effortLabel),
+    hasDefaultModel: models.some(({ isDefault }) => isDefault),
+    hasDefaultEffort: option?.defaultEffort !== undefined,
+  };
+}
+
+function withKept(options: SelectionOption[], keptId: string | undefined, labelOf: (id: string) => string) {
+  if (keptId === undefined || options.some(({ id }) => id === keptId)) return options;
+  return [...options, { id: keptId, label: `${labelOf(keptId)} (not available right now)` }];
 }
 
 export function effortLabel(level: string) {

@@ -1,34 +1,52 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import type { ProfileQuery } from "@urakle/adapters";
 import { run, type RunExit } from "@urakle/runner";
+import { maskSecrets } from "./mask-secrets.ts";
 import { protectedFolderProblem } from "./working-folder.ts";
 
-const timeoutMs = 15_000;
+const defaultTimeoutMs = 15_000;
+const maxDetailLength = 200;
+
+export const unreadableAnswer = "its answer could not be read";
+
+export type QueryProblem = { reason: string; detail?: string };
+
+export type QueryOutcome<Result> = { result: Result; problem?: undefined } | { result?: undefined; problem: QueryProblem };
+
+export type QueryOptions = { protectedFolders: string[]; workingFolder?: string; timeoutMs?: number };
 
 export async function runProfileQuery<Result extends object>(
   query: ProfileQuery<Result>,
-  protectedFolders: string[],
-  workingFolder?: string,
-) {
-  if (workingFolder !== undefined) {
-    if (protectedFolderProblem(workingFolder, protectedFolders)) return;
-    return await runQuery(query, workingFolder);
-  }
-  const cwd = mkdtempSync(join(tmpdir(), "urakle-query-"));
+  { protectedFolders, workingFolder, timeoutMs = defaultTimeoutMs }: QueryOptions,
+): Promise<QueryOutcome<Result> | undefined> {
+  let temporaryFolder: string | undefined;
   try {
-    if (protectedFolderProblem(cwd, protectedFolders)) return;
-    return await runQuery(query, cwd);
+    const cwd = workingFolder ?? (temporaryFolder = mkdtempSync(join(tmpdir(), "urakle-query-")));
+    const reason = protectedFolderProblem(cwd, protectedFolders);
+    return reason === undefined ? await runQuery(query, cwd, timeoutMs) : { problem: { reason } };
+  } catch (error) {
+    return { problem: { reason: error instanceof Error ? error.message : String(error) } };
   } finally {
-    rmSync(cwd, { force: true, recursive: true });
+    if (temporaryFolder !== undefined) rmSync(temporaryFolder, { force: true, recursive: true });
   }
 }
 
-async function runQuery<Result extends object>(query: ProfileQuery<Result>, cwd: string) {
+async function runQuery<Result extends object>(
+  query: ProfileQuery<Result>,
+  cwd: string,
+  timeoutMs: number,
+): Promise<QueryOutcome<Result> | undefined> {
   const { command, args, env, initialInput } = query;
   const handle = run({ command, args, env, cwd, pipeStdin: initialInput !== undefined, maxLineLength: 1024 * 1024 });
-  const timer = setTimeout(() => void handle.stop(), timeoutMs);
+  let stopReason: string | undefined;
+  const stopBecause = (reason: string) => {
+    stopReason ??= reason;
+    void handle.stop();
+  };
+  const timer = setTimeout(() => stopBecause(`it did not finish within ${timeoutMs / 1000} seconds`), timeoutMs);
   let result: Result | undefined;
   handle.onLine((line) => {
     if (result) return;
@@ -39,11 +57,28 @@ async function runQuery<Result extends object>(query: ProfileQuery<Result>, cwd:
       result = response;
       handle.endInput();
     } catch {
-      void handle.stop();
+      stopBecause(unreadableAnswer);
     }
   });
   if (initialInput !== undefined) handle.writeInput(initialInput + "\n");
   const exit = await new Promise<RunExit>((resolve) => handle.onExit(resolve));
   clearTimeout(timer);
-  if (exit.code === 0 && !exit.stoppedByUser) return result ?? query.finish?.();
+  if (stopReason === undefined && exit.stoppedByUser) return undefined;
+  const reason = stopReason ?? exitProblem(exit)?.replaceAll(command, basename(command));
+  if (reason !== undefined) return { problem: { reason, detail: detailOf(exit, env) } };
+  const answer = result ?? query.finish?.();
+  return answer ? { result: answer } : { problem: { reason: unreadableAnswer, detail: detailOf(exit, env) } };
+}
+
+function exitProblem({ code, signal, spawnError }: RunExit): string | undefined {
+  if (spawnError !== null) return spawnError;
+  if (signal !== null) return `it was ended by signal ${signal}`;
+  return code === 0 ? undefined : `it ended with exit code ${code}`;
+}
+
+function detailOf({ stderrTail }: RunExit, env: Record<string, string>): string | undefined {
+  const masked = maskSecrets(stderrTail, { ...process.env, ...env });
+  const line = stripVTControlCharacters(masked).replace(/\s+/g, " ").trim();
+  if (line === "") return undefined;
+  return line.length <= maxDetailLength ? line : `${line.slice(0, maxDetailLength).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }

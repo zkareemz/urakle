@@ -139,6 +139,7 @@ function createSqliteStore(db: DatabaseSync): Store {
   const queue = createMessageQueue(db);
   const updateSessionId = db.prepare("UPDATE chats SET session_id = ? WHERE id = ?");
   const updateTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ?");
+  const updateMissingTitle = db.prepare("UPDATE chats SET title = ? WHERE id = ? AND title = ''");
   const updateStatus = db.prepare("UPDATE chats SET status = ? WHERE id = ?");
   const insertEvent = db.prepare(insertEventSql);
   const selectEventPage = db.prepare(
@@ -233,8 +234,9 @@ function createSqliteStore(db: DatabaseSync): Store {
       requireChanged(updateTitle.run(title, chatId).changes, chatId);
     },
     appendEvent,
-    beginTurn: (chatId, prompt) =>
+    beginTurn: (chatId, prompt, titleIfNone) =>
       appendWithChange(chatId, prompt, () => {
+        if (titleIfNone !== undefined) updateMissingTitle.run(titleIfNone, chatId);
         if (prompt.requestId !== undefined) queue.remove(chatId, prompt.requestId);
         return updateStatus.run("running", chatId).changes;
       }),

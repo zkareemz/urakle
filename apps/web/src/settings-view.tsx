@@ -137,15 +137,12 @@ type AgentFormProps = {
 
 function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: AgentFormProps) {
   const [name, setName] = useState(agent?.name ?? "");
-  const [choice, setChoice] = useState<AgentChoice>({
-    profileId: agent?.profileId ?? profiles[0]?.id ?? "",
-    model: agent?.model,
-    effort: agent?.effort,
-  });
+  const [newChoice, setNewChoice] = useState<AgentChoice>();
+  const choice = newChoice ?? agent ?? { profileId: profiles[0]?.id ?? "" };
   const [description, setDescription] = useState(agent?.description ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const profile = profiles.find(({ id }) => id === choice.profileId);
-  const { model, effort } = modelSelection(profile?.models, choice.model, choice.effort);
+  const { model, effort } = agent && !newChoice ? agent : modelSelection(profile?.models, choice);
   const canSave = connected && !saving && profile !== undefined && name.trim() !== "";
   const area = `${field} h-auto py-2.5 leading-6 outline-none placeholder:text-muted`;
 
@@ -155,7 +152,7 @@ function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: Age
       onSubmit={(event) => {
         event.preventDefault();
         if (!canSave) return;
-        onSave({ id: agent?.id, name: name.trim(), profileId: choice.profileId, model: model?.id, effort, description, instructions });
+        onSave({ id: agent?.id, name: name.trim(), profileId: choice.profileId, model, effort, description, instructions });
       }}
     >
       <h3 className="font-semibold">{agent ? `Edit #${agent.name}` : "New agent"}</h3>
@@ -171,7 +168,7 @@ function AgentForm({ agent, profiles, saving, connected, onSave, onCancel }: Age
           <Input autoFocus className="min-w-0 flex-1 outline-none" placeholder="claude-review" maxLength={40} spellCheck={false} />
         </div>
       </TextField>
-      <AgentFields label="Runs on" profiles={profiles} choice={choice} disabled={saving} onChange={setChoice} />
+      <AgentFields label="Runs on" profiles={profiles} choice={choice} disabled={saving} onChange={setNewChoice} />
       <TextField className="flex flex-col gap-2" value={description} onChange={setDescription} isDisabled={saving}>
         <Label className="text-sm font-medium">Description <Optional /></Label>
         <Input className={`${field} outline-none placeholder:text-muted`} placeholder="Reviews changes for bugs" />

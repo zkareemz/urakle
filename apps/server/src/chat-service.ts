@@ -1,11 +1,11 @@
 import { getAdapter } from "@urakle/adapters";
 import type {
   AgentLimits,
-  AgentModel,
   AgentSkill,
   Chat,
   ChatEvent,
   ClientMessage,
+  ModelListing,
   ModelSelection,
   Profile,
   ProfileSummary,
@@ -19,11 +19,12 @@ import { agentNote, leadingCommand, mentionsAgent, type AgentHelper } from "./ag
 import { protocolVersion } from "./client-message.ts";
 import { listFolder } from "./folder-listing.ts";
 import type { LimitsMonitor } from "./limits.ts";
+import { promptSizeProblem } from "./prompt-size.ts";
 import { RequestError } from "./request-error.ts";
 import type { SkillDiscovery } from "./skills.ts";
 import { runsOnlyTaskCommands } from "./task-command.ts";
 import { sizeOf } from "./task-result.ts";
-import { createTasks, type Results, type Tasks } from "./tasks.ts";
+import { createTasks, titleOf, type Results, type Tasks } from "./tasks.ts";
 import { textHash } from "./text-hash.ts";
 import { startTurn, type Turn, type TurnEndBody } from "./turn.ts";
 import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folder.ts";
@@ -31,7 +32,7 @@ import { newWorkingFolderProblem, protectedFolderProblem } from "./working-folde
 export type ChatServiceOptions = {
   store: Store;
   limits: LimitsMonitor;
-  models?: ReadonlyMap<string, AgentModel[]>;
+  models?: { get(profileId: string): ModelListing | undefined };
   skills?: SkillDiscovery;
   profiles: Profile[];
   defaultWorkingFolder?: string;
@@ -111,7 +112,10 @@ export function createChatService({
     command: (chatId) => helper?.command(chatId) ?? "",
     isRunning: (chatId) => turns.has(chatId),
     isStopping: (chatId) => stoppingChats.has(chatId),
-    startSubTurn: (subChat, turn) => beginTurn(subChat, { ...turn, origin: "main-agent" }),
+    startSubTurn(subChat, turn) {
+      requireSendable(subChat.id, turn.sentPrompt);
+      beginTurn(subChat, { ...turn, origin: "main-agent" });
+    },
     stopTurn: (chatId) => void turns.get(chatId)?.stop(),
     record: recordTaskEvent,
     continueMainChat,
@@ -169,7 +173,8 @@ export function createChatService({
         return stop(message.chatId);
       case "save-agent": {
         const { agent, requestId } = message;
-        requireSelection(agent.profileId, agent);
+        const saved = store.listAgents().find(({ id }) => id === agent.id);
+        requireSelection(agent.profileId, agent, saved?.profileId === agent.profileId ? saved : undefined);
         store.saveAgent(agent);
         broadcast({ type: "agents", agents: store.listAgents() });
         return reply({ type: "agent-saved", requestId });
@@ -201,13 +206,15 @@ export function createChatService({
     return store.createChat({ profileId, workingFolder, model, effort });
   }
 
-  function requireSelection(profileId: string, { model, effort }: ModelSelection) {
+  function requireSelection(profileId: string, { model, effort }: ModelSelection, saved?: ModelSelection) {
     requireProfile(profileId);
-    const option = models?.get(profileId)?.find(({ id }) => id === model);
-    if (model !== undefined && (!option || !usableOption(model))) {
+    const option = models?.get(profileId)?.models?.find(({ id }) => id === model);
+    const keepsModel = saved !== undefined && saved.model === model;
+    if (model !== undefined && !keepsModel && (!option || !usableOption(model))) {
       throw new RequestError("Choose an available model for this profile.");
     }
-    if (effort !== undefined && (!option?.effortLevels?.includes(effort) || !usableOption(effort))) {
+    const keepsEffort = keepsModel && saved.effort === effort;
+    if (effort !== undefined && !keepsEffort && (!option?.effortLevels?.includes(effort) || !usableOption(effort))) {
       throw new RequestError("Choose an available effort level for this model.");
     }
   }
@@ -274,6 +281,7 @@ export function createChatService({
     if (chat.queue?.some((message) => message.requestId === requestId)) return client.reply({ type: "chat", chat });
     if (!turns.has(chatId)) return sendPrompt(chat, prompt, requestId);
     if (prompt.trim() === "") throw emptyMessage(chatId);
+    requireSendable(chatId, joined([prompt, noteForMessage(chat, prompt)]));
     broadcast({ type: "chat", chat: store.queueMessage(chatId, { requestId, prompt }) });
   }
 
@@ -293,10 +301,10 @@ export function createChatService({
   }
 
   function sendNextQueued(chatId: string): boolean {
-    const chat = store.getChat(chatId);
-    const next = chat?.queue?.find(({ held }) => !held);
-    if (chat === undefined || next === undefined) return false;
     try {
+      const chat = store.getChat(chatId);
+      const next = chat?.queue?.find(({ held }) => !held);
+      if (chat === undefined || next === undefined) return false;
       if (isRefusingTurns) holdQueue(chatId);
       else sendPrompt(chat, next.prompt, next.requestId);
     } catch (error) {
@@ -320,8 +328,8 @@ export function createChatService({
 
   function sendPrompt(chat: Chat, prompt: string, requestId: string) {
     const kind = promptKind(chat, prompt);
-    const needsNote = kind !== "command" || mentionsAgent(prompt, store.listAgents());
-    const note = needsNote ? noteFor(chat, prompt) : undefined;
+    const note = noteForMessage(chat, prompt);
+    requireSendable(chat.id, joined([prompt, note]));
     const room = maxPromptBytes - sizeOf(attachedResults("")) - sizeOf(prompt + (note ?? ""));
     const results = kind === "text" ? tasks.uncollected(chat.id, "message", room) : undefined;
     const attachment = results && attachedResults(results.text);
@@ -345,7 +353,7 @@ export function createChatService({
       prompt,
       requestId,
       origin,
-      sentPrompt: [prompt, attachment, note].filter((part) => part !== undefined).join("\n\n"),
+      sentPrompt: joined([prompt, attachment, note]),
       onEvent: tasks.mainEvent,
       onEnd({ reason }) {
         if (reason === "completed") {
@@ -358,6 +366,11 @@ export function createChatService({
         else if (!sendNextQueued(chatId)) tasks.continueIfReady(chatId);
       },
     });
+  }
+
+  function noteForMessage(chat: Chat, prompt: string): string | undefined {
+    const needsNote = promptKind(chat, prompt) !== "command" || mentionsAgent(prompt, store.listAgents());
+    return needsNote ? noteFor(chat, prompt) : undefined;
   }
 
   function noteFor(chat: Chat, prompt: string): string | undefined {
@@ -422,6 +435,7 @@ export function createChatService({
       sentPrompt,
       requestId,
       origin,
+      title: chat.title === "" && origin === undefined ? titleOf(prompt) : undefined,
       isTaskCommand:
         helper && chat.parent === undefined
           ? (command) => runsOnlyTaskCommands(command, helper.command(chatId))
@@ -474,6 +488,15 @@ export function createChatService({
   }
 }
 
+function requireSendable(chatId: string, text: string) {
+  const problem = promptSizeProblem(text);
+  if (problem !== undefined) throw new RequestError(problem, chatId);
+}
+
+function joined(parts: (string | undefined)[]): string {
+  return parts.filter((part) => part !== undefined).join("\n\n");
+}
+
 function emptyMessage(chatId: string) {
   return new RequestError("The message is empty.", chatId);
 }
@@ -509,6 +532,6 @@ function historyMessage(chatId: string, { events, more }: EventPage, continues: 
   return { type: "history", chatId, events, ...(continues && { continues: true }), ...(more && { more: true }) };
 }
 
-function summary({ id, label, agent }: Profile, limits?: AgentLimits, models?: AgentModel[]): ProfileSummary {
-  return { id, label, agent, ...(limits && { limits }), ...(models && { models }) };
+function summary({ id, label, agent }: Profile, limits?: AgentLimits, listing?: ModelListing): ProfileSummary {
+  return { id, label, agent, ...(limits && { limits }), ...listing };
 }

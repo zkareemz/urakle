@@ -35,6 +35,7 @@ export type TurnOptions = {
   sentPrompt?: string;
   requestId?: string;
   origin?: PromptOrigin;
+  title?: string;
   isTaskCommand?(command: string): boolean;
   publish(message: ServerMessage): void;
   onLimits(limits: AgentLimits): void;
@@ -57,6 +58,7 @@ export function startTurn({
   sentPrompt = prompt,
   requestId,
   origin,
+  title,
   isTaskCommand,
   publish,
   onLimits,
@@ -78,7 +80,7 @@ export function startTurn({
   const taskCallIds = new Set<string>();
 
   const { model, effort } = chat;
-  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort, origin }));
+  publishSaved(store.beginTurn(chatId, { type: "user", prompt, requestId, model, effort, origin }, title));
   try {
     const command = adapter.buildCommand({ profile, prompt: sentPrompt, sessionId, model, effort });
     agentEnv = command.env;

@@ -12,6 +12,7 @@ export function describeSpawnError(error: unknown, command: string): string {
     case "EACCES":
       return `No permission to run the command or open its working folder: ${command}`;
     case "E2BIG":
+    case "ENAMETOOLONG":
       return `Arguments and environment are too long to start the command: ${command}`;
     case "ERR_INVALID_ARG_VALUE":
     case "ERR_INVALID_ARG_TYPE":

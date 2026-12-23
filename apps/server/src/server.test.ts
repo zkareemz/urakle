@@ -102,6 +102,7 @@ let missingAgent: Profile;
 let store: Store;
 let server: RunningServer;
 let clients: TestClient[];
+let printedProblems: string[];
 
 beforeEach(async () => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), "urakle-server-")));
@@ -114,6 +115,7 @@ beforeEach(async () => {
   fakeAgent = { id: "fake", label: "Fake agent", agent: "claude", binaryPath: writeFakeAgent() };
   missingAgent = { id: "missing", label: "Missing agent", agent: "claude", binaryPath: join(folder, "bin", "nothing") };
   store = openSqliteStore(join(appDataFolder, "urakle.sqlite"));
+  printedProblems = [];
   server = await start();
   clients = [];
 });
@@ -133,6 +135,7 @@ function start(options: Partial<ServerOptions> = {}): Promise<RunningServer> {
     webFolder,
     protectedFolders: [appDataFolder, installFolder],
     defaultWorkingFolder: workFolder,
+    printProblem: (message) => void printedProblems.push(message),
     ...options,
   });
 }
@@ -433,8 +436,8 @@ test("answers hello with profile summaries, chats and the default working folder
     folderPicker: true,
     version: 3,
     profiles: [
-      { id: "fake", label: "Fake agent", agent: "claude" },
-      { id: "missing", label: "Missing agent", agent: "claude" },
+      { id: "fake", label: "Fake agent", agent: "claude", checkingModels: true },
+      { id: "missing", label: "Missing agent", agent: "claude", checkingModels: true },
     ],
     chats: [],
     agents: [],
@@ -516,21 +519,23 @@ test("model discovery and limits use each profile environment and share results 
   const tabs = [await connect(), await connect()];
   for (const client of tabs) client.send({ type: "hello", version: 3 });
   for (const client of tabs) {
-    const init = await client.next(() => true);
+    const init = await client.next((message) => message.type === "init");
     assert.equal(init.type, "init");
     assert.deepEqual(init.chats, []);
-    assert.deepEqual(init.profiles.map((profile) => profile.models), [...expected, undefined]);
     assert.ok(!JSON.stringify(init.profiles).includes("private"));
-    const seen = new Set<string>();
-    for (let i = 0; i < profiles.length; i++) {
-      const message = await client.next(() => true);
-      assert.equal(message.type, "limits");
-      assert.equal(message.limits.hourly?.usedPercent, Number(message.profileId));
-      assert.ok(message.limits.reportedAt);
+    const checked = init.profiles.filter(({ checkingModels }) => !checkingModels);
+    const models = new Map<string, unknown>(checked.map((profile) => [profile.id, profile.models]));
+    const usage = new Map<string, number | undefined>();
+    while (models.size < 3 || usage.size < 2) {
+      const message = await client.next(({ type }) => type === "models" || type === "limits");
       assert.ok(!JSON.stringify(message).includes("private"));
-      seen.add(message.profileId);
+      if (message.type === "models") models.set(message.profileId, message.models);
+      if (message.type !== "limits") continue;
+      assert.ok(message.limits.reportedAt);
+      usage.set(message.profileId, message.limits.hourly?.usedPercent);
     }
-    assert.deepEqual(seen, new Set(["12", "57"]));
+    assert.deepEqual(["12", "57", missingAgent.id].map((id) => models.get(id)), [...expected, undefined]);
+    assert.deepEqual(usage, new Map([["12", 12], ["57", 57]]));
   }
   const reloaded = await connect();
   reloaded.send({ type: "hello", version: 3 });
@@ -598,43 +603,66 @@ test("files are listed for the asking tab relative to the chat's working folder"
   assert.ok(parent.type === "files" && parent.entries.some(({ name, kind }) => kind === "folder" && workFolder.endsWith(name)));
 });
 
-test("init retries only failed profiles and discards output from a failed model listing", async () => {
+test("a failed model listing is discarded, explained and not repeated for the next page", async () => {
   const script = join(folder, "bin", "fake-agent.mjs");
   writeFileSync(script, `
-    import { appendFileSync, existsSync } from "node:fs";
+    import { appendFileSync } from "node:fs";
     if (process.argv[2] !== "models") process.exit(0);
     const id = process.env.URAKLE_TEST_PROFILE;
-    const marker = ${JSON.stringify(join(folder, "attempt-"))} + id;
-    const first = !existsSync(marker);
-    appendFileSync(marker, "x");
+    appendFileSync(${JSON.stringify(join(folder, "attempt-"))} + id, "x");
     console.log("sample-high\\tSample (High)");
     console.log("sample-low\\tSample (Low)");
-    if (first && id === "retry") process.exitCode = 1;
+    if (id === "failed") process.exitCode = 1;
   `);
-  const profiles = ["ready", "retry"].map((id) => ({
+  const profiles = ["ready", "failed"].map((id) => ({
     ...fakeAgent, agent: "agy", id, env: { URAKLE_TEST_PROFILE: id },
   }));
   await restart({ profiles });
-  const models = [{ id: "sample", label: "Sample", effortLevels: ["high", "low"] }];
-  for (const expected of [[models, undefined], [models, models], [models, models]]) {
-    const client = await connect();
-    client.send({ type: "hello", version: 3 });
-    const init = await client.next(() => true);
-    assert.equal(init.type, "init");
-    assert.deepEqual(init.profiles.map((profile) => profile.models), expected);
+  const ready = { models: [{ id: "sample", label: "Sample", effortLevels: ["high", "low"] }] };
+  const failed = { modelsProblem: "it ended with exit code 1" };
+  const first = await connect();
+  first.send({ type: "hello", version: 3 });
+  const answers = new Map<string, ServerMessage>();
+  while (answers.size < 2) {
+    const message = await first.next(({ type }) => type === "models", 5000);
+    if (message.type === "models") answers.set(message.profileId, message);
   }
-  assert.equal(readFileSync(join(folder, "attempt-ready"), "utf8"), "x");
-  assert.equal(readFileSync(join(folder, "attempt-retry"), "utf8"), "xx");
+  assert.deepEqual(answers.get("ready"), { type: "models", profileId: "ready", ...ready });
+  assert.deepEqual(answers.get("failed"), { type: "models", profileId: "failed", ...failed });
+  const second = await connect();
+  second.send({ type: "hello", version: 3 });
+  const init = await second.next((message) => message.type === "init");
+  const expected = [["ready", ready], ["failed", failed]] as const;
+  assert.deepEqual(init.type === "init" && init.profiles, expected.map(([id, listing]) => ({ id, label: fakeAgent.label, agent: "agy", ...listing })));
+  for (const { id } of profiles) assert.equal(readFileSync(join(folder, `attempt-${id}`), "utf8"), "x");
 });
 
-const failsUntilInitIsImmediate = { todo: "AUDIT-004, fixed in step 2.1: init waits for every agent CLI" };
+test("an agent CLI that ends with an error is explained once in the terminal and on the page, without secrets", async () => {
+  const secret = "example-secret-value";
+  const binaryPath = installAgent("signed-out-agent", `
+    console.error("Please sign in with key " + process.env.SAMPLE_API_KEY);
+    process.exitCode = 1;
+  `);
+  const signedOut = { id: "signed-out", label: "Signed out", agent: "claude", binaryPath, env: { SAMPLE_API_KEY: secret } };
+  await restart({ profiles: [signedOut] });
+  const client = await connect();
+  client.send({ type: "hello", version: 3 });
+  const reason = "it ended with exit code 1: Please sign in with key [hidden]";
+  assert.deepEqual(await client.next(({ type }) => type === "models"), { type: "models", profileId: "signed-out", modelsProblem: reason });
+  const chatId = await createChat(client, "signed-out");
+  client.send({ type: "list-skills", chatId });
+  assert.deepEqual(await client.next(({ type }) => type === "skills"), { type: "skills", chatId, skills: [], unavailable: true });
+  assert.equal(printedProblems.length, 1);
+  assert.match(printedProblems[0] ?? "", /^could not check the (models|limits) of "Signed out": /);
+  assert.ok(printedProblems[0]?.endsWith(reason));
+});
 
 async function restartWithSilentAgent(): Promise<void> {
   const binaryPath = installAgent("silent-agent", "setInterval(() => {}, 1000);");
   await restart({ profiles: [fakeAgent, { id: "silent", label: "Silent agent", agent: "claude", binaryPath }] });
 }
 
-test("a page is ready within a second while an agent CLI never answers, and other agents work", failsUntilInitIsImmediate, async () => {
+test("a page is ready within a second while an agent CLI never answers, and other agents work", async () => {
   await restartWithSilentAgent();
   const client = await connect();
   client.send({ type: "hello", version: 3 });
@@ -643,9 +671,11 @@ test("a page is ready within a second while an agent CLI never answers, and othe
   sendPrompt(client, chatId, "hello");
   const end = (await client.eventsUntilTurnEnd(chatId)).at(-1);
   assert.equal(end?.type === "turn-end" && end.reason, "completed");
+  await server.close();
+  assert.deepEqual(printedProblems.filter((message) => message.includes("Silent agent")), []);
 });
 
-test("Stop works right after a reconnect while an agent CLI never answers", failsUntilInitIsImmediate, async () => {
+test("Stop works right after a reconnect while an agent CLI never answers", async () => {
   await restartWithSilentAgent();
   const observer = await connect();
   const chatId = await createChat(observer);

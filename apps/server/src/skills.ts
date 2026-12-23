@@ -7,7 +7,7 @@ export type SkillDiscovery = {
 };
 
 export function createSkillDiscovery(
-  read: (query: SkillsQuery, workingFolder: string) => Promise<AgentSkill[] | undefined>,
+  read: (query: SkillsQuery, workingFolder: string, profile: Profile) => Promise<AgentSkill[] | undefined>,
 ): SkillDiscovery {
   const results = new Map<string, AgentSkill[]>();
   const pending = new Map<string, Promise<AgentSkill[] | undefined>>();
@@ -15,7 +15,7 @@ export function createSkillDiscovery(
   async function discover(key: string, profile: Profile, workingFolder: string) {
     const query = getAdapter(profile.agent)?.createSkillsQuery?.(profile, workingFolder);
     if (!query) return undefined;
-    const skills = await read(query, workingFolder);
+    const skills = await read(query, workingFolder, profile);
     if (skills) results.set(key, skills);
     return skills;
   }

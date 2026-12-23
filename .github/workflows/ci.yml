@@ -60,3 +60,34 @@ jobs:
           & .\install.ps1
           $ver = (& (Join-Path $env:URAKLE_BIN_DIR "urakle.cmd") --version).Trim()
           if (-not $ver) { throw "urakle.cmd --version returned empty output" }
+      - name: Test install.ps1 with a folder name that is not ASCII
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $name = -join [char[]](0x4A, 0x6F, 0x73, 0xE9, 0x20, 0x639, 0x631, 0x628, 0x64A)
+          $profileDir = Join-Path $env:RUNNER_TEMP $name
+          $env:TEMP = Join-Path $profileDir "Temp"
+          $env:TMP = $env:TEMP
+          New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+          $env:URAKLE_TARBALL = Join-Path $PWD "dist\release\urakle.tgz"
+          $env:URAKLE_INSTALL_DIR = Join-Path $profileDir "urakle"
+          $env:URAKLE_NO_MODIFY_PATH = "1"
+          $expected = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($shell in "powershell", "pwsh") {
+            & $shell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed in $shell" }
+            $bin = Join-Path $env:URAKLE_INSTALL_DIR "bin"
+            $env:PATH = "$bin;$env:PATH"
+            $answers = @(
+              (cmd.exe /d /c "urakle.cmd --version"),
+              (powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bin "urakle.ps1") --version),
+              (pwsh -NoProfile -File (Join-Path $bin "urakle.ps1") --version)
+            )
+            foreach ($answer in $answers) {
+              if ("$answer".Trim() -ne $expected) { throw "Expected $expected after installing with $shell, got: $answer" }
+            }
+          }
+          $env:URAKLE_BIN_DIR = Join-Path $env:RUNNER_TEMP "urakle-other-bin"
+          $refusal = & pwsh -NoProfile -File .\install.ps1 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $refusal -notmatch "ASCII") { throw "A separate bin folder was not refused: $refusal" }
+          exit 0

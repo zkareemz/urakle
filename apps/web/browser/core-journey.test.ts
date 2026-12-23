@@ -4,6 +4,7 @@ import {
   conversation,
   countOf,
   createChat,
+  messageBox,
   promptOf,
   replyTo,
   seeText,
@@ -45,11 +46,30 @@ test("a chat is created, streams, stops, goes on and looks the same after a relo
   await seeTurnEnd(page);
 
   const transcript = await conversation(page).innerText();
+  const title = page.getByRole("heading", { name: "hello", exact: true });
+  await title.waitFor();
   await page.reload();
+  await title.waitFor();
   await seeText(page, replyTo("go on"));
   assert.equal(await conversation(page).innerText(), transcript);
   for (const text of [promptOf("hello"), replyTo("hello"), promptOf("wait"), "Stopped.", promptOf("go on"), replyTo("go on")]) {
     assert.equal(await countOf(page, text), 1, `"${text}" is not shown exactly once`);
   }
   assert.deepEqual(problems, []);
+});
+
+test("a message that is too long is refused with the reason, stays in the box and can be shortened", async () => {
+  const page = await app.openPage();
+  await createChat(page);
+  await messageBox(page).click();
+  await page.keyboard.insertText("x".repeat(1_000_000));
+  await page.keyboard.press("Enter");
+  await page.getByRole("alert").getByText(/The message is too long to send: 1,000,000 bytes/).waitFor();
+  assert.equal((await messageBox(page).innerText()).length, 1_000_000);
+  assert.equal(await conversation(page).getByText("You: ").count(), 0);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("short");
+  await page.keyboard.press("Enter");
+  await seeText(page, replyTo("short"));
 });

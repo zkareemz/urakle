@@ -132,8 +132,10 @@ function cwdQuery(): SkillsQuery {
 
 test("a query runs in the given working folder, never in a protected one", async () => {
   const workingFolder = folder;
-  assert.deepEqual(await runProfileQuery(cwdQuery(), [], workingFolder), { skills: [skill(workingFolder)] });
-  assert.equal(await runProfileQuery(cwdQuery(), [join(folder, "..")], workingFolder), undefined);
-  const temporary = await runProfileQuery(cwdQuery(), []);
-  assert.notEqual(temporary?.skills?.[0]?.name, workingFolder);
+  assert.deepEqual(await runProfileQuery(cwdQuery(), { protectedFolders: [], workingFolder }), { result: { skills: [skill(workingFolder)] } });
+  const refused = await runProfileQuery(cwdQuery(), { protectedFolders: [join(folder, "..")], workingFolder });
+  assert.match(refused?.problem?.reason ?? "", /^The working folder cannot be/);
+  const temporary = await runProfileQuery(cwdQuery(), { protectedFolders: [] });
+  assert.ok(temporary?.result?.skills?.[0]);
+  assert.notEqual(temporary.result.skills[0].name, workingFolder);
 });

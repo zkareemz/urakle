@@ -1,16 +1,18 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { ProfileQuery } from "@urakle/adapters";
 import type { Profile, ServerMessage } from "@urakle/protocol";
 import { stopAll } from "@urakle/runner";
 import type { Store } from "@urakle/store";
 import { agentHelper } from "./agent-note.ts";
 import { agentHelperPath } from "./app-folders.ts";
 import { createChatService } from "./chat-service.ts";
+import { createCheckProblems, type CheckedPart } from "./check-problems.ts";
 import { parseClientMessage } from "./client-message.ts";
 import { pickFolder } from "./folder-picker.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createModelDiscovery } from "./models.ts";
-import { runProfileQuery } from "./profile-query.ts";
+import { runProfileQuery, unreadableAnswer } from "./profile-query.ts";
 import { createSkillDiscovery } from "./skills.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import { serveTaskRequests, taskRequestPath } from "./task-requests.ts";
@@ -41,6 +43,7 @@ export type ServerOptions = {
   protectedFolders: string[];
   defaultWorkingFolder?: string;
   chooseFolder?: (signal: AbortSignal) => Promise<string | undefined>;
+  printProblem(message: string): void;
 };
 
 export type RunningServer = {
@@ -59,19 +62,34 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const text = JSON.stringify(message);
     for (const client of compatibleClients) client.send(text);
   };
-  const limits = createLimitsMonitor(options.profiles, broadcast, async (query) =>
-    (await runProfileQuery(query, options.protectedFolders))?.limits,
+  const problems = createCheckProblems(options.printProblem);
+  const check = async <Part extends CheckedPart, Answer>(
+    part: Part,
+    query: ProfileQuery<Record<Part, Answer | undefined>>,
+    profile: Profile,
+    workingFolder?: string,
+  ): Promise<{ answer?: Answer; problem?: string }> => {
+    const outcome = await runProfileQuery(query, { protectedFolders: options.protectedFolders, workingFolder });
+    if (outcome === undefined) return {};
+    const answer = outcome.result?.[part];
+    if (answer !== undefined) return { answer };
+    return { problem: problems.report(profile, part, outcome.problem ?? { reason: unreadableAnswer }) };
+  };
+  const limits = createLimitsMonitor(options.profiles, broadcast, async (query, profile) =>
+    (await check("limits", query, profile)).answer,
   );
-  const models = createModelDiscovery(options.profiles, async (query) =>
-    (await runProfileQuery(query, options.protectedFolders))?.models,
-  );
-  const skills = createSkillDiscovery(async (query, workingFolder) => {
+  const models = createModelDiscovery(options.profiles, broadcast, async (query, profile) => {
+    const { answer: found, problem } = await check("models", query, profile);
+    if (found?.length === 0) return { problem: problems.report(profile, "models", { reason: "it reported no models" }) };
+    return { models: found, problem };
+  });
+  const skills = createSkillDiscovery(async (query, workingFolder, profile) => {
     const folder = query.runsIn === "working-folder" ? workingFolder : undefined;
-    return (await runProfileQuery(query, options.protectedFolders, folder))?.skills;
+    return (await check("skills", query, profile, folder)).answer;
   });
   let url = "";
   const helper = agentHelper(agentHelperPath, () => url);
-  const chats = createChatService({ ...options, limits, models: models.results, skills, broadcast, helper });
+  const chats = createChatService({ ...options, limits, models, skills, broadcast, helper });
   const serveFiles = serveStaticFiles(options.webFolder);
   const serveTasks = serveTaskRequests(chats.tasks);
   const server = createServer((request, response) => {
@@ -104,22 +122,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
     const reply = (message: ServerMessage) => client.send(JSON.stringify(message));
     const chatClient = { reply, drained: async () => (await client.drained()) && compatibleClients.has(client) };
-    let initializing: Promise<void> | undefined;
-    client.onMessage(async (text) => {
+    client.onMessage((text) => {
       const message = connection.signal.aborted ? "incompatible" : parseClientMessage(text);
       if (message === "incompatible") {
         stopUpdates();
         return reply(reloadRequest);
-      }
-      if (message?.type === "hello" && !closing) {
-        compatibleClients.delete(client);
-        initializing = models.load();
-      }
-      if (initializing) {
-        await initializing;
-        if (closing || connection.signal.aborted) return;
-        initializing = undefined;
-        compatibleClients.add(client);
       }
       if (message === undefined) return reply({ type: "error", message: "Unrecognized message." });
       if (message.type === "pick-folder") {
@@ -132,8 +139,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         ).finally(() => { activePicker = undefined; });
         return;
       }
+      const isStarting = message.type === "hello" && !closing;
+      if (isStarting) models.load();
       chats.handle(message, chatClient);
-      if (message.type === "hello" && !closing) limits.start();
+      if (isStarting) limits.start();
     });
   });
 

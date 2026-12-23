@@ -13,7 +13,6 @@ import {
   type AppUnderTest,
 } from "./app-under-test.ts";
 
-const failsUntilFixed = { todo: "AUDIT-003, fixed in step 2.5: one render error blanks the whole page" };
 const markdownFile = /\/assets\/agent-markdown-[^/]*\.js$/;
 const markdownThatThrows = (originalUrl: string) => `
 import { AgentMarkdown as Original } from "${originalUrl}";
@@ -46,7 +45,7 @@ async function seeTextUnlessBlank(page: Page, text: string): Promise<void> {
   await Promise.race([seeText(page, text), blank]);
 }
 
-test("without the Markdown file, replies are plain text and Stop works", failsUntilFixed, async () => {
+test("without the Markdown file, replies are plain text and Stop works", async () => {
   const page = await openPageWithMarkdown((route) => route.abort());
   await sendMessage(page, "hello");
   await seeTextUnlessBlank(page, replyTo("hello"));
@@ -57,7 +56,7 @@ test("without the Markdown file, replies are plain text and Stop works", failsUn
   await seeTextUnlessBlank(page, "Stopped.");
 });
 
-test("a message that cannot be rendered affects only itself", failsUntilFixed, async () => {
+test("a message that cannot be rendered affects only itself", async () => {
   const page = await openPageWithMarkdown((route) =>
     route.fulfill({ contentType: "text/javascript", body: markdownThatThrows(`${route.request().url()}?original`) }),
   );
@@ -70,4 +69,22 @@ test("a message that cannot be rendered affects only itself", failsUntilFixed, a
   await seeText(page, replyTo("hello"));
   await sendMessage(page, "go on");
   await seeText(page, replyTo("go on"));
+});
+
+test("an error outside a message offers a way back to the chats", async () => {
+  const page = await app.openPage();
+  await createChat(page);
+  await page.addInitScript(() => {
+    window.ResizeObserver = class {
+      constructor() {
+        throw new Error("test render error");
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+  await page.reload();
+  await page.getByRole("heading", { name: "This page stopped working" }).waitFor();
+  await page.getByRole("button", { name: "Reload" }).click();
+  await page.getByRole("heading", { name: "This page stopped working" }).waitFor();
+  await page.getByRole("button", { name: "Back to chats" }).click();
+  await page.getByRole("heading", { name: "What are you working on?" }).waitFor();
 });

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { AgentSkill, Chat, ClientMessage, ServerMessage, StoredEvent } from "@urakle/protocol";
+import type { AgentSkill, Chat, ClientMessage, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
 import type { RunExit, RunHandle } from "@urakle/runner";
 import { openSqliteStore, type Store } from "@urakle/store";
 import { createChatService, type ChatService } from "./chat-service.ts";
@@ -54,7 +54,7 @@ function startService(): void {
   service = createChatService({
     store,
     profiles: [profile("agent"), profile("other")],
-    models: new Map([["agent", [{ id: "big", label: "Big", effortLevels: ["high"] }]]]),
+    models: new Map([["agent", { models: [{ id: "big", label: "Big", effortLevels: ["high"] }] }]]),
     limits: createLimitsMonitor([], broadcast, async () => undefined),
     skills: { cached: () => skills, refresh: async () => skills },
     protectedFolders: [],
@@ -405,6 +405,23 @@ test("agents are checked, saved for every page and refused with the request they
   const saved = store.listAgents().find(({ name }) => name === "docs")!;
   assert.deepEqual(handle({ type: "delete-agent", requestId: "three", agentId: saved.id }), []);
   assert.equal(store.listAgents().length, 2);
+});
+
+test("editing an agent keeps a model and effort that are not offered right now, and checks only what changed", () => {
+  const save = (agent: NamedAgentInput) => handle({ type: "save-agent", requestId: "edit", agent })[0]?.type;
+  for (const profileId of ["agent", "other"]) {
+    const saved = store.saveAgent({ name: `kept-${profileId}`, profileId, model: "gone", effort: "low" });
+    const edited = { ...saved, description: "Edited" };
+    assert.equal(save(edited), "agent-saved");
+    assert.deepEqual(store.listAgents().find(({ id }) => id === saved.id), edited);
+    for (const change of [{ effort: "high" }, { model: "missing" }, { profileId: profileId === "agent" ? "other" : "agent" }, { id: undefined, name: "copy" }]) {
+      assert.equal(save({ ...edited, ...change }), "error", JSON.stringify(change));
+    }
+    assert.equal(save({ ...edited, effort: undefined }), "agent-saved");
+    assert.equal(save({ ...edited, model: undefined, effort: undefined }), "agent-saved");
+  }
+  const { id } = store.saveAgent({ name: "moved", profileId: "agent", model: "gone", effort: "high" });
+  assert.equal(save({ id, name: "moved", profileId: "agent", model: "big", effort: "high" }), "agent-saved");
 });
 
 test("a follow-up goes to the sub-chat of the task it names, also several at once and after a restart", () => {

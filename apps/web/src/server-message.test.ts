@@ -75,12 +75,24 @@ test("folder choices and server startup information are validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["chats", "limits", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
+  for (const type of ["chats", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
   assert.equal(parse({ type: "event", event: { type: "text", text: "hi", chatId: "a" } }), "incompatible");
   assert.equal(parse({ type: "error", message: "Reload the page.", reload: true }), "incompatible");
+});
+
+test("a models message lists a profile's models, or says that they are being checked or why the check failed", () => {
+  const message = { type: "models", profileId: "first" };
+  for (const listing of [{ models: [{ id: "a", label: "A" }] }, { checkingModels: true }, { modelsProblem: "offline" }]) {
+    assert.deepEqual(parse({ ...message, ...listing }), { ...message, ...listing });
+    const summary = { ...init, profiles: [{ ...profile, ...listing }] };
+    assert.deepEqual(parse(summary), summary);
+  }
+  for (const broken of [{ models: [{}] }, { checkingModels: "yes" }, { modelsProblem: 1 }]) {
+    assert.equal(parse({ ...message, ...broken }), "incompatible", JSON.stringify(broken));
+  }
 });
 
 test("a skills list carries a name and invocation per skill and may say it is unavailable", () => {

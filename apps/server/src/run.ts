@@ -81,6 +81,7 @@ async function start(afterStart: AfterStart, shutdown: AbortController): Promise
       webFolder: webAppFolder,
       protectedFolders: [installFolder, appDataFolder],
       defaultWorkingFolder: config.defaultWorkingFolder,
+      printProblem: (message) => console.error(`${serverName}: ${message}`),
     });
   } catch (error) {
     await stop();

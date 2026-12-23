@@ -291,6 +291,16 @@ const unavailable: AppState = {
   profiles: profiles.filter((profile) => profile.id !== project.profileId),
   notice: { chatId: project.id, message: "The profile for this chat is no longer available." },
 };
+const checkingModels: AppState = {
+  ...empty,
+  profiles: profiles.map(({ models: _models, ...profile }) => ({ ...profile, checkingModels: true })),
+};
+const failedCheck: AppState = {
+  ...empty,
+  profiles: profiles.map(({ models: _models, ...profile }) => ({
+    ...profile, modelsProblem: "it ended with exit code 1: Not signed in. Run the login command first.",
+  })),
+};
 const invalidFolder = { ...empty, notice: { message: "Working folder does not exist." } };
 const disconnected = reduce(running, { type: "connection", status: "closed" });
 const incompatible = reduce(selected, { type: "incompatible" });
@@ -370,6 +380,8 @@ export const scenarios: Scenario[] = [
   { id: "unselected", label: "No selection", state: { ...selected, selectedChatId: undefined } },
   { id: "empty", label: "No chats", state: empty },
   { id: "new", label: "New chat", state: empty, initialFormOpen: true },
+  { id: "checking-models", label: "New chat, models not checked yet", state: checkingModels, initialFormOpen: true },
+  { id: "failed-check", label: "New chat, failed model check", state: failedCheck, initialFormOpen: true },
   { id: "no-folder", label: "No default folder", state: { ...empty, defaultWorkingFolder: undefined }, initialFormOpen: true },
   { id: "no-agents", label: "No agents", state: { ...empty, profiles: [] }, initialFormOpen: true },
   { id: "creating", label: "Creating chat", state: { ...empty, pendingRequestId: "pending" }, initialFormOpen: true },

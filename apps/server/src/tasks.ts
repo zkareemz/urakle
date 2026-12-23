@@ -354,8 +354,8 @@ export function createTasks({
   }
 }
 
-function titleOf(task: string): string {
-  const [line = ""] = task.trim().split("\n", 1);
+export function titleOf(text: string): string {
+  const line = (text.trim().split("\n", 1)[0] ?? "").trimEnd();
   return line.length <= maxTitleLength ? line : `${line.slice(0, maxTitleLength - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
