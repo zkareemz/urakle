@@ -266,13 +266,12 @@ Start once T4 and T5 have been stable and the beta's first fixes are out.
 - **Acceptance:** no change in behaviour in 3.2 to 3.6, and T4 and T5 pass without edits. For 3.1, T10 passes.
 - **Rollback:** revert one step at a time. After any migration, older versions refuse the database, so rolling back then means restoring the copy from 3.1.
 
-**Status, 2026-12-23:** all steps are done on the branch `phase-3`, tested on macOS only. Notes:
+**Status, 2026-12-23:** all steps are done. CI passes on Linux, macOS and Windows, with stand-in agents. Notes:
 
-- **Before merging:** CI on Linux and Windows, above all for 3.1 (file locks and renames) and 3.3 (moved files).
 - **3.1** ships no migration. The schema version stays 4.
 - **3.5** changes behaviour in two cases, both named in D10. A Codex message that starts with `/word` now carries task results and the agent note. A task that starts with a path, such as `/tmp/log`, now gets the agent's instructions first.
 - **3.6** made the smallest fix of D8. Still open from D8: `ChatView` and `MessageInput` take many props, and every streamed piece of text re-renders the sidebar.
-- **3.7** changed `plan.md`: prompts now go over stdin with all three CLIs. The length limit now belongs to the agent (900,000 bytes, agy 180,000), because agy cuts longer messages without an error. Results attached to a message can now be as long on Windows as elsewhere. The task helper's command still shows the chat id in the process list. Real CLIs were tried on macOS only.
+- **3.7** changed `plan.md`: prompts now go over stdin with all three CLIs. The length limit now belongs to the agent (900,000 bytes, agy 180,000), because agy cuts longer messages without an error. Results attached to a message can now be as long on Windows as elsewhere. The task helper's command still shows the chat id in the process list. Real CLIs were tried over stdin on macOS only; Linux and Windows belong to 2.9.
 
 ---
 
