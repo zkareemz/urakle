@@ -243,6 +243,16 @@ For now agents run with **all permissions auto-approved**: they can edit files a
 
 The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin.
 
+## Releasing
+
+Every push to `main` runs CI and then releases urakle on GitHub, npm and Homebrew (`.github/workflows/release.yml`).
+
+- **By default** the patch number of the latest release goes up by one: 0.5.0 becomes 0.5.1. `package.json` is not changed.
+- **For a minor or major version,** set `version` in the root `package.json` to it in the same push. It is used when it is higher than the latest release.
+- **For no release,** put `[skip ci]` in the message of the pushed commit, or of the merge commit. That also skips CI and the website update for that push.
+
+If a step fails, use "Re-run failed jobs" on GitHub. The version stays the same, and what is already published is left alone.
+
 ## Repository layout
 
 ```
@@ -256,7 +266,7 @@ packages/
   detect/      finds installed agents
   adapters/    talks to each agent CLI
   store/       chat history (SQLite)
-scripts/       release tarball and Homebrew formula packager
+scripts/       release version, tarball and Homebrew formula
 docs/          GitHub Pages site
 install.sh     macOS and Linux standalone installer
 install.ps1    Windows PowerShell standalone installer
