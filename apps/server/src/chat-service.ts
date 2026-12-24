@@ -24,6 +24,7 @@ import type { LoginMonitor } from "./logins.ts";
 import { createMainPrompts, requireSendable, type MainPrompt } from "./main-prompt.ts";
 import type { Profiles } from "./profiles.ts";
 import { RequestError } from "./request-error.ts";
+import type { ResultFiles } from "./result-files.ts";
 import { createRunningTurns, emptyMessage } from "./running-turns.ts";
 import type { SkillDiscovery } from "./skills.ts";
 import { supportedAgents } from "./supported-profiles.ts";
@@ -34,6 +35,7 @@ export type ChatServiceOptions = {
   store: Store;
   limits: LimitsMonitor;
   images: Images;
+  resultFiles: ResultFiles;
   models?: { get(profileId: string): ModelListing | undefined };
   skills?: SkillDiscovery;
   logins?: Pick<LoginMonitor, "isSignedOut">;
@@ -70,6 +72,7 @@ export const pausedMessage =
   `Paused after ${maxAutomaticTurns} turns in a row without a message from you, so that the agents do not use up your limits unattended. ` +
   "Send a message to go on. The latest results go with it.";
 
+const cautiousShellOutputBytes = 10_000;
 const defaultHistoryPage: PageLimits = { maxEvents: 1000, maxBytes: 1024 * 1024 };
 
 type SendMessage = Extract<ClientMessage, { type: "send" }>;
@@ -81,6 +84,7 @@ export function createChatService({
   store,
   limits,
   images,
+  resultFiles,
   models,
   skills,
   logins,
@@ -113,6 +117,8 @@ export function createChatService({
     isRunning: turns.has,
     isStopping: turns.isStopping,
     leadingCommand: (chat, prompt) => adapterOf(chat)?.leadingCommand?.(prompt),
+    maxShellOutputBytes: (chat) => adapterOf(chat)?.maxShellOutputBytes ?? cautiousShellOutputBytes,
+    saveResult: resultFiles.save,
     startSubTurn(subChat, turn) {
       requireSendable(subChat.id, turn.sentPrompt, adapterOf(subChat));
       turns.begin(subChat, { ...turn, origin: "main-agent" });
@@ -294,6 +300,7 @@ export function createChatService({
     const imageNames = chatIds.flatMap((id) => store.listImages(id));
     store.deleteChat(chatId);
     images.remove(imageNames);
+    resultFiles.remove(chatId);
     tasks.forget(chatId);
     automaticTurns.delete(chatId);
     for (const id of chatIds) broadcast({ type: "chat-deleted", chatId: id });

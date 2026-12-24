@@ -17,6 +17,7 @@ test("macOS uses Application Support and ignores other platforms' variables", ()
     configPath: "/Users/tester/Library/Application Support/urakle/config.json",
     dbPath: "/Users/tester/Library/Application Support/urakle/urakle.sqlite",
     imagesFolder: "/Users/tester/Library/Application Support/urakle/images",
+    resultsFolder: "/Users/tester/Library/Application Support/urakle/results",
     addressPath: "/Users/tester/Library/Application Support/urakle/server-address",
   });
 });
@@ -38,6 +39,7 @@ test("Windows uses APPDATA", () => {
     configPath: "D:\\Profile\\Roaming\\urakle\\config.json",
     dbPath: "D:\\Profile\\Roaming\\urakle\\urakle.sqlite",
     imagesFolder: "D:\\Profile\\Roaming\\urakle\\images",
+    resultsFolder: "D:\\Profile\\Roaming\\urakle\\results",
     addressPath: "D:\\Profile\\Roaming\\urakle\\server-address",
   });
 });

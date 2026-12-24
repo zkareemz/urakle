@@ -11,6 +11,7 @@ import { createChatService, type ChatMessage, type ChatService, type Client } fr
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createProfiles } from "./profiles.ts";
+import { createResultFiles } from "./result-files.ts";
 import { maxRunningTurns } from "./running-turns.ts";
 
 function listEvents(store: Store, chatId: string): StoredEvent[] {
@@ -75,6 +76,7 @@ function startService(historyPage?: PageLimits, usedStore: Store = store): void 
     ] }]]),
     limits: createLimitsMonitor(createProfiles([]), broadcast, async () => undefined),
     images: createImages(imagesFolder()),
+    resultFiles: createResultFiles(join(folder, "results")),
     protectedFolders: [],
     broadcast,
     runCommand: ({ args }) => {
@@ -623,6 +625,7 @@ test("a later page that cannot be read is reported for its chat", async () => {
     profiles: createProfiles([]),
     limits: createLimitsMonitor(createProfiles([]), () => {}, async () => undefined),
     images: createImages(imagesFolder()),
+    resultFiles: createResultFiles(join(folder, "results")),
     protectedFolders: [],
     broadcast: () => {},
     historyPage: { maxEvents: 2, maxBytes: 1024 * 1024 },

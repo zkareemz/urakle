@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AgentSkill, Chat, NamedAgentInput, ServerMessage, StoredEvent } from "@urakle/protocol";
@@ -11,9 +11,12 @@ import { createChatService, maxAutomaticTurns, pausedMessage, type ChatMessage, 
 import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createProfiles } from "./profiles.ts";
+import { createResultFiles } from "./result-files.ts";
+import { sizeInTerminal } from "./task-result.ts";
 
 const onWindows = process.platform === "win32";
 const maxBytesWithResults = 120_000;
+const cutNotice = /\n\[Cut here\. The whole answer has [\d,]+ characters\. Read it in this file: (.+)\]/g;
 const hidesTaskCommands = { skip: onWindows && "Windows always shows the commands that hand out tasks, see known-limits.md" };
 const fixturePath = join(import.meta.dirname, "../../../packages/adapters/fixtures/claude/first-turn.jsonl");
 const [sessionLine = ""] = readFileSync(fixturePath, "utf8").split("\n");
@@ -64,6 +67,7 @@ function startService(): void {
     profiles: createProfiles([
       profile("agent"),
       profile("other"),
+      profile("small-output", "agy"),
       { ...profile("no-commands", "codex"), env: { CODEX_HOME: join(folder, "second-account") } },
     ]),
     models: new Map([["agent", { models: [{ id: "big", label: "Big", effortLevels: ["high"] }] }]]),
@@ -72,6 +76,7 @@ function startService(): void {
       refresh: async ({ id }) => void steps.push(`limits of ${id} checked`),
     },
     images: createImages(join(folder, "images")),
+    resultFiles: createResultFiles(join(folder, "results")),
     skills: { cached: () => skills, refresh: async () => skills },
     protectedFolders: [join(folder, "own")],
     broadcast,
@@ -238,7 +243,7 @@ test("several tasks run at once and are waited for together", async () => {
   tasks[1]!.run.answer("Fixed.");
   tasks[1]!.run.end();
   tasks[0]!.run.end({ code: 1, stderrTail: "signed out" });
-  assert.match(await waiting, /#review failed\.[^]*\nError: signed out\n\nTask \w+ of #fix finished\.[^]*\nFixed\.$/);
+  assert.match(await waiting, /#review failed\.[^]*\nError: signed out\nIt gave no answer\.\n\nTask \w+ of #fix finished\.[^]*\nFixed\.$/);
 });
 
 test("unusable requests are refused without starting anything", async () => {
@@ -676,7 +681,100 @@ test("results are cut to fit into one prompt, and say so", () => {
   assert.ok(Buffer.byteLength(prompt) > maxBytesWithResults - 10_000);
   assert.ok(!prompt.includes("\uFFFD"));
   assert.match(prompt, /Its answer:\nShort\.\n\n/);
-  assert.equal(prompt.match(/\[Cut here, because all results together were too long\. Get this one with: \S+ [^\]]* wait \w+\]/g)?.length, 7);
+  const paths = [...prompt.matchAll(cutNotice)].map(([, path]) => path!);
+  assert.equal(paths.length, 7);
+  for (const path of paths) assert.equal(readFileSync(path, "utf8"), "é".repeat(19_000));
+});
+
+test("a wait shows a long result as far as the main agent's shell does, and names the file with all of it", async () => {
+  const mainRun = send("Use #review");
+  const { id, run } = give("review");
+  const answer = Array.from({ length: 900 }, (_, index) => `Line ${index}: ${"é".repeat(40)}`).join("\n");
+  run.answer(answer);
+  run.end();
+  const output = await service.tasks.wait(main.id, [id]);
+  assert.ok(sizeInTerminal(output) <= 30_000);
+  assert.ok(sizeInTerminal(output) > 29_000);
+  assert.ok(output.includes(`The whole answer has ${answer.length.toLocaleString("en-US")} characters.`));
+  const [[, path = ""] = []] = [...output.matchAll(cutNotice)];
+  assert.equal(readFileSync(path, "utf8"), answer);
+  if (!onWindows) assert.deepEqual([statSync(path).mode & 0o777, statSync(dirname(path)).mode & 0o777], [0o600, 0o700]);
+  showOutput(mainRun, output);
+  mainRun.end();
+  assert.equal(runs.length, 2);
+  assert.deepEqual(handle({ type: "delete-chat", chatId: main.id }), []);
+  assert.ok(!existsSync(dirname(path)));
+});
+
+test("a result that the main agent's shell shows whole is neither cut nor kept as a file", async () => {
+  send("Use #review");
+  const { id, run } = give("review");
+  run.answer("x".repeat(29_500));
+  run.end();
+  assert.match(await service.tasks.wait(main.id, [id]), /\nx{29500}$/);
+  assert.ok(!existsSync(join(folder, "results")));
+});
+
+test("several long results share what the main agent's shell shows, and a short one stays whole", async () => {
+  const mainRun = send("Use many");
+  const tasks = Array.from({ length: 3 }, () => give("fix", "Part", true));
+  tasks.forEach(({ run }, index) => {
+    run.answer(index === 1 ? "Short." : "x".repeat(20_000));
+    run.end();
+  });
+  const output = await service.tasks.wait(main.id, tasks.map(({ id }) => id));
+  assert.ok(sizeInTerminal(output) <= 30_000);
+  assert.match(output, /Its answer:\nShort\.\n\n/);
+  assert.equal([...output.matchAll(cutNotice)].length, 2);
+  showOutput(mainRun, output);
+  mainRun.end();
+  assert.equal(runs.length, 4);
+});
+
+test("line ends that a terminal makes longer still fit, and results without room are named", async () => {
+  main = store.createChat({ profileId: "small-output", workingFolder: folder });
+  send("Use many");
+  const ids: string[] = [];
+  for (let index = 0; index < 24; index++) {
+    const { id, run } = give("fix", "Part", true);
+    run.answer("a\n".repeat(6000));
+    run.end({ code: 1, stderrTail: "e".repeat(300) });
+    ids.push(id);
+  }
+  const running = give("review").id;
+  const seen: string[] = [];
+  let next = ids;
+  while (next.length > 0) {
+    const output = await service.tasks.wait(main.id, [...next, running]);
+    assert.ok(sizeInTerminal(output) <= 10_000);
+    assert.match(output, new RegExp(`Still running: ${running} \\(#review\\)\\.[^\n]*$`));
+    seen.push(...[...output.matchAll(/^Task (\w+) of #fix failed/gm)].map(([, id]) => id!));
+    next = /^Not shown yet[^\n]* wait ([\w ]+)$/m.exec(output)?.[1]?.split(" ") ?? [];
+  }
+  assert.deepEqual(seen, ids);
+});
+
+test("the reason why a task failed is shown also after a long text, in a wait and in a prompt", async () => {
+  const mainRun = send("Use many");
+  const tasks = Array.from({ length: 8 }, () => give("fix", "Part", true));
+  for (const { run } of tasks) {
+    run.answer("x".repeat(50_000));
+    run.end({ code: 1, stderrTail: `signed out ${"-".repeat(5000)} for good` });
+  }
+  const reasons = (text: string) => text.match(/^Error: signed out -+ … -+ for good$/gm)?.length;
+  assert.equal(reasons(await service.tasks.wait(main.id, tasks.map(({ id }) => id))), 8);
+  mainRun.end({ code: 1 });
+  assert.equal(reasons(send("Go on").prompt), 8);
+});
+
+test("a long result is still given when its file cannot be saved", async () => {
+  writeFileSync(join(folder, "results"), "in the way");
+  send("Use #review");
+  const { id, run } = give("review");
+  run.answer("x".repeat(40_000));
+  run.end();
+  assert.match(await service.tasks.wait(main.id, [id]), /\[Cut here\. The whole answer has 40,000 characters\. The user can read it in urakle\.\]$/);
+  assert.equal(broadcasts.at(-1)?.type, "error");
 });
 
 test("a queued message goes before an automatic turn, carries the results, and never runs beside it", () => {

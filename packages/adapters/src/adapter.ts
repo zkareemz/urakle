@@ -67,6 +67,7 @@ export type ParserOptions = {
 export type AgentAdapter = {
   kind: AgentKind;
   maxPromptBytes: number;
+  maxShellOutputBytes: number;
   configFolderVariable?: string;
   buildCommand(request: TurnRequest): TurnCommand;
   createLoginQuery?(profile: Profile): LoginQuery;

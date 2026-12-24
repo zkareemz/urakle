@@ -23,6 +23,7 @@ import { createLoginMonitor } from "./logins.ts";
 import { createModelDiscovery } from "./models.ts";
 import { runProfileQuery, unreadableAnswer } from "./profile-query.ts";
 import { createProfiles, type CheckedCustomProfile } from "./profiles.ts";
+import { createResultFiles } from "./result-files.ts";
 import { createSkillDiscovery } from "./skills.ts";
 import { serveStaticFiles } from "./static-files.ts";
 import { serveTaskRequests, taskRequestPath } from "./task-requests.ts";
@@ -54,6 +55,7 @@ export type ServerOptions = {
   port: number;
   webFolder: string;
   imagesFolder: string;
+  resultsFolder: string;
   protectedFolders: string[];
   defaultWorkingFolder?: string;
   chooseFolder?: (signal: AbortSignal) => Promise<string | undefined>;
@@ -131,10 +133,16 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   } catch (error) {
     options.printProblem(`Could not remove unused images: ${error instanceof Error ? error.message : String(error)}`);
   }
+  const resultFiles = createResultFiles(options.resultsFolder);
+  try {
+    resultFiles.removeUnused(options.store.listChats().map(({ id }) => id));
+  } catch (error) {
+    options.printProblem(`Could not remove unused results: ${error instanceof Error ? error.message : String(error)}`);
+  }
   let url = "";
   const helper = agentHelper(agentHelperPath, () => url);
   const chats = createChatService({
-    ...options, profiles, limits, images, models, skills, logins, broadcast, helper,
+    ...options, profiles, limits, images, resultFiles, models, skills, logins, broadcast, helper,
   });
   const customProfiles = createCustomProfileEditor({
     store: options.store,

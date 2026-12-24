@@ -17,6 +17,7 @@ const cutMark = "…";
 export const agyAdapter: AgentAdapter = {
   kind: "agy",
   maxPromptBytes: 180_000,
+  maxShellOutputBytes: 10_000,
   createLoginQuery: agyLoginQuery,
   createLimitsQuery: agyLimitsQuery,
   createModelsQuery: agyModelsQuery,

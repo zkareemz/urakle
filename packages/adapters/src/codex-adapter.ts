@@ -17,6 +17,7 @@ const promptFromStdin = "-";
 export const codexAdapter: AgentAdapter = {
   kind: "codex",
   maxPromptBytes: 900_000,
+  maxShellOutputBytes: 40_000,
   configFolderVariable: "CODEX_HOME",
   createLoginQuery: codexLoginQuery,
   createLimitsQuery: codexLimitsQuery,

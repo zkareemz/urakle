@@ -73,7 +73,10 @@ As long as this is open:
 - The main agent decides which images a named agent gets. If it gives none, the named agent sees only the text of the task; the task's line then shows no images.
 - An image that a named agent makes reaches another agent only as the path of its file, which the main agent has to write in the task. The other agent opens the file itself.
 - After a restart, running tasks are marked as failed and results that were not collected are not sent. They stay readable in the sub-chat.
-- A result is cut after 20,000 characters, or earlier if several results are sent together.
+- Results are cut to fit the shell output that each CLI shows its model, as measured with Claude Code 2.1.357, Codex 0.180.0, OpenCode 2.5.1 and agy 1.6.3. Another version, or a setting that lowers the limit, can still cut them further.
+- Codex reports the whole output even when its model sees less, so urakle does not notice such a cut. By its source, this affects models that Codex does not list itself (10,000 bytes), a lower `tool_output_token_limit`, and a model that asks for less output.
+- OpenCode also cuts output of more than 2,000 lines. urakle does not count lines, so such a result is sent again.
+- The main agent opens the file of a cut result with its own tools. A CLI set up to refuse files outside the working folder cannot. A file that was one line of 60,000 characters was read whole only by Claude Code.
 - If a CLI cuts or changes the output of the task helper, the same result can be sent twice.
 - On Windows, the commands that hand out tasks are always shown in the chat.
 

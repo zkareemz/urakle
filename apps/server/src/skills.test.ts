@@ -11,6 +11,7 @@ import { createImages } from "./images.ts";
 import { createLimitsMonitor } from "./limits.ts";
 import { createProfiles } from "./profiles.ts";
 import { runProfileQuery } from "./profile-query.ts";
+import { createResultFiles } from "./result-files.ts";
 import { createSkillDiscovery, type SkillDiscovery } from "./skills.ts";
 
 const skill = (name: string): AgentSkill => ({ name, invocation: `/${name} ` });
@@ -63,6 +64,7 @@ function serviceWith(skills: SkillDiscovery | undefined, protectedFolders: strin
     store, skills, protectedFolders, broadcast, profiles: createProfiles([profile]),
     limits: createLimitsMonitor(createProfiles([]), broadcast, async () => undefined),
     images: createImages(join(folder, "images")),
+    resultFiles: createResultFiles(join(folder, "results")),
   });
   const replies: ServerMessage[] = [];
   const client = { reply: (message: ServerMessage) => void replies.push(message), drained: async () => true };

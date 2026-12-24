@@ -39,6 +39,7 @@ The source of truth for goals, product rules and scope. Accepted risks and known
 - The helper gets the address and the chat id as arguments, not env vars: agy can run through a shared server, so its shell may not see them.
 - One level only: named agents cannot hand out tasks. At most 8 tasks run at once per main chat.
 - Sub-chats are read-only and use the main chat's working folder.
+- A result that does not fit into what the main agent's CLI shows its model is cut and names a file with the whole text, in the app-data folder until the chat is deleted. Each adapter declares its CLI's measured limit.
 - If the main agent ends first, urakle starts its next turn with the results. Never after Stop or a failed turn. After 10 such turns in a row without a message from the user, it pauses.
 
 ## Modularity

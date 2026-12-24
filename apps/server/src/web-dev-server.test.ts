@@ -18,7 +18,7 @@ let webDevUrl: URL;
 before(async () => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), "urakle-web-dev-")));
   store = openSqliteStore(join(folder, "urakle.sqlite"));
-  server = await startServer({ store, profiles: [], port: 0, webFolder: folder, imagesFolder: join(folder, "images"), protectedFolders: [folder], printProblem: () => {} });
+  server = await startServer({ store, profiles: [], port: 0, webFolder: folder, imagesFolder: join(folder, "images"), resultsFolder: join(folder, "results"), protectedFolders: [folder], printProblem: () => {} });
   webDevServer = await startWebDevServer(server.url, 0);
   webDevUrl = new URL(webDevServer.url);
 });

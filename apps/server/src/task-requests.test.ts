@@ -36,6 +36,7 @@ beforeEach(async () => {
     port: 0,
     webFolder: join(folder, "web"),
     imagesFolder: join(folder, "app-data", "images"),
+    resultsFolder: join(folder, "app-data", "results"),
     protectedFolders: [join(folder, "app-data"), installFolder],
     printProblem: () => {},
   });

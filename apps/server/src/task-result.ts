@@ -1,13 +1,16 @@
 import type { ChatEvent } from "@urakle/protocol";
 import type { TurnEndBody } from "./turn.ts";
 
-export type TaskResult = { reason: TurnEndBody["reason"]; text: string };
+export type TaskResult = { reason: TurnEndBody["reason"]; text: string; error: string };
 
 export type Answer = { headline: string; text: string; cutNotice: string };
 
-const maxResultLength = 20_000;
-const cutNotice = "\n\n[The result was cut here because it is too long. The user can read all of it in urakle.]";
-const separator = "\n\n";
+export type Measure = (text: string) => number;
+
+export const answerSeparator = "\n\n";
+
+const maxErrorLength = 1000;
+const errorGap = " … ";
 
 export function createResultReader() {
   let texts: { text: string; messageId?: string; seq: number }[] = [];
@@ -34,24 +37,22 @@ export function createResultReader() {
     result(end: TurnEndBody): TaskResult {
       const failure = end.reason === "failed" ? end.errorText : "";
       const problems = [...errors, failure].filter((text) => text !== "").map((text) => `Error: ${text}`);
-      const text = [texts.at(-1)?.text ?? "", ...problems].filter((part) => part !== "").join("\n\n");
-      return { reason: end.reason, text: shortened(text) };
+      return { reason: end.reason, text: texts.at(-1)?.text ?? "", error: shortenedError(problems.join("\n")) };
     },
   };
 }
 
-export function fitAnswers(answers: Answer[], maxBytes: number): { text: string; count: number } {
-  const smallest = answers.map(({ headline, cutNotice }) => sizeOf(headline + cutNotice + separator));
+export function fitAnswers(answers: Answer[], maxBytes: number, measure: Measure = sizeOf): string[] {
+  const smallest = answers.map(({ headline, cutNotice }) => measure(headline + cutNotice + answerSeparator));
   let count = 0;
   let room = maxBytes;
   while (count < answers.length && smallest[count]! <= room) room -= smallest[count++]!;
   const fitting = answers.slice(0, count);
-  const sizes = fitting.map(({ text }) => sizeOf(text));
+  const sizes = fitting.map(({ text }) => measure(text));
   const limit = fairLimit(sizes, room);
-  const parts = fitting.map(({ headline, text, cutNotice }, index) =>
-    sizes[index]! <= limit ? headline + text : headline + firstBytes(text, limit) + cutNotice,
+  return fitting.map(({ headline, text, cutNotice }, index) =>
+    sizes[index]! <= limit ? headline + text : headline + longestStart(text, limit, measure) + cutNotice,
   );
-  return { text: parts.join(separator), count };
 }
 
 function fairLimit(sizes: number[], room: number): number {
@@ -65,18 +66,31 @@ function fairLimit(sizes: number[], room: number): number {
   return Infinity;
 }
 
-function firstBytes(text: string, count: number): string {
-  const bytes = Buffer.from(text);
-  let end = count;
-  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
-  return bytes.toString("utf8", 0, end);
+function longestStart(text: string, limit: number, measure: Measure): string {
+  let fitting = 0;
+  let tooLong = Math.min(text.length, limit) + 1;
+  while (tooLong - fitting > 1) {
+    const middle = Math.floor((fitting + tooLong) / 2);
+    if (measure(text.slice(0, middle)) <= limit) fitting = middle;
+    else tooLong = middle;
+  }
+  return withoutHalfCharacter(text.slice(0, fitting));
 }
 
 export function sizeOf(text: string): number {
   return Buffer.byteLength(text);
 }
 
-function shortened(text: string): string {
-  if (text.length <= maxResultLength) return text;
-  return text.slice(0, maxResultLength).replace(/[\uD800-\uDBFF]$/, "") + cutNotice;
+export function sizeInTerminal(text: string): number {
+  return sizeOf(text) + (text.match(/\n/g)?.length ?? 0);
+}
+
+function shortenedError(error: string): string {
+  if (error.length <= maxErrorLength) return error;
+  const half = Math.floor((maxErrorLength - errorGap.length) / 2);
+  return withoutHalfCharacter(error.slice(0, half)) + errorGap + error.slice(-half).replace(/^[\uDC00-\uDFFF]/, "");
+}
+
+function withoutHalfCharacter(text: string): string {
+  return text.replace(/[\uD800-\uDBFF]$/, "");
 }

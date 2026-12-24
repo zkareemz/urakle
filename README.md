@@ -47,7 +47,8 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - A named agent that needs an answer ends its task with a question. The chat's agent answers it in the same sub-chat, or asks you.
 - Up to 8 tasks run at the same time in a chat, all in the chat's working folder. Named agents cannot hand out tasks themselves.
 - **Stop** in the main chat stops its agent and every task. **Stop** in a sub-chat stops only that task, and the chat's agent is told.
-- If the chat's agent ends its reply while tasks are still running, urakle starts its next turn with the results once all have ended. A message you queued goes first and takes the results along. After 10 turns started this way in a row, without a message from you, urakle pauses and says so in the chat. After that pause, Stop or a failed reply, nothing continues by itself: the results go with your next message. Very long results are cut to fit, and say so.
+- If the chat's agent ends its reply while tasks are still running, urakle starts its next turn with the results once all have ended. A message you queued goes first and takes the results along. After 10 turns started this way in a row, without a message from you, urakle pauses and says so in the chat. After that pause, Stop or a failed reply, nothing continues by itself: the results go with your next message.
+- A result that is longer than the chat's agent can read at once is cut and says so. It then names a file with the whole answer, which the agent can open. The file is in the `results` folder of the app-data folder until you delete the chat.
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
@@ -271,7 +272,7 @@ Add scenarios to [`apps/web/src/preview/scenarios.ts`](apps/web/src/preview/scen
 
 ## Configuration
 
-urakle keeps its data (config, chat history and images) in the OS app-data folder:
+urakle keeps its data (config, chat history, images and long results) in the OS app-data folder:
 
 - macOS: `~/Library/Application Support/urakle`
 - Linux: `$XDG_DATA_HOME/urakle` (default `~/.local/share/urakle`)
@@ -285,7 +286,7 @@ When a new version of urakle changes the structure of the database (`urakle.sqli
 - **Go back to an older version:** an older urakle refuses an upgraded database. Stop urakle, move `urakle.sqlite` to another folder, rename `urakle.sqlite.backup` to `urakle.sqlite`, then start the older version. Chats from after the upgrade are not in the copy.
 - **Damaged database:** urakle does not start and prints the steps to recover. It leaves the file as it is.
 
-On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database, the copy of it and the images readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
+On macOS and Linux, urakle creates the app-data folder (and any parent folders it has to create), its database, the copy of it, the images and the long results readable only by you. This covers the files, not the running server: see [Safety](#%EF%B8%8F-safety). If an existing app-data folder or database can be read or changed by other users, urakle says so at every start, with the `chmod` command that fixes it, and changes nothing itself. On Windows, nothing is checked: the default folder is inside your user profile, which only you, administrators and the system can open; a `URAKLE_HOME` elsewhere gets the access rules of the folder it is in.
 
 An optional `config.json` there can set the port and default working folder, and add **profiles** with settings that [custom profiles](#custom-profiles-and-sign-in) do not offer, such as other environment variables or extra arguments:
 

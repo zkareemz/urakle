@@ -18,6 +18,7 @@ const skipPermissionsArg = "--dangerously-skip-permissions";
 export const claudeAdapter: AgentAdapter = {
   kind: "claude",
   maxPromptBytes: 900_000,
+  maxShellOutputBytes: 30_000,
   configFolderVariable: "CLAUDE_CONFIG_DIR",
   createLoginQuery: claudeLoginQuery,
   createLimitsQuery: claudeLimitsQuery,

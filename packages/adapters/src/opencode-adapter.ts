@@ -14,6 +14,7 @@ const privateServerArg = "--standalone";
 export const openCodeAdapter: AgentAdapter = {
   kind: "opencode",
   maxPromptBytes: 900_000,
+  maxShellOutputBytes: 51_200,
   createModelsQuery: openCodeModelsQuery,
   createSkillsQuery: openCodeSkillsQuery,
   buildCommand(request) {

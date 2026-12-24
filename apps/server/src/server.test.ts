@@ -144,6 +144,7 @@ function start(options: Partial<ServerOptions> = {}): Promise<RunningServer> {
     port: 0,
     webFolder,
     imagesFolder: join(appDataFolder, "images"),
+    resultsFolder: join(appDataFolder, "results"),
     protectedFolders: [appDataFolder, installFolder],
     defaultWorkingFolder: workFolder,
     printProblem: (message) => void printedProblems.push(message),

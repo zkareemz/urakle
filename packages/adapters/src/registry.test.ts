@@ -7,6 +7,7 @@ function adapter(kind: string): AgentAdapter {
   return {
     kind,
     maxPromptBytes: 100,
+    maxShellOutputBytes: 100,
     buildCommand: () => ({ command: kind, args: [], env: {}, input: "" }),
     createParser: () => ({ push: () => [] }),
   };

@@ -1,6 +1,23 @@
 # Why a named agent's answer arrives cut off
 
-Investigated on 2026-12-24. Nothing was fixed. Line numbers are those of commit `f00e390`.
+Investigated on 2026-12-24 and fixed the same day. The sections after the update describe commit `f00e390`, before the fix.
+
+## Update: measured and fixed
+The limits were measured with the real CLIs against a local stand-in model, and for agy also with one signed-in turn. They count bytes, not characters.
+
+| CLI | Shell output its model sees whole | Beyond that | What urakle gets |
+| --- | --- | --- | --- |
+| Claude Code 2.1.357 | 30,000 bytes | first 2,000 characters and a file path | the same |
+| Codex 0.180.0 (`gpt-5.5`, `gpt-6.3-astra`) | 40,000 bytes | start and end, no file | **the whole output, so the loss was silent** |
+| OpenCode 2.5.1 | 51,200 bytes and 2,000 lines | start and end, and a file path | the same |
+| agy 1.6.3 | 10,240 bytes, including its own heading and `\r\n` line ends | start and end, and a file path | the same |
+
+- This replaces the table in [place 4](#4-the-main-agents-shell-tool). With agy, even one result of 20,000 characters lost its middle.
+- A prompt of 119,000 bytes arrived whole in all four. All four read files of 60,000 bytes outside the working folder whole, except one that was a single line, which only Claude Code did.
+- Fixed with options C, F and G: no fixed limit any more, each adapter declares `maxShellOutputBytes`, `wait` fits all its results into that, a cut result names a file with the whole text, and errors are in the heading.
+- Checked after the fix with each real CLI as main agent and the stand-in model: two results of 60,000 characters in one `wait` arrived exactly as printed, the CLI opened the named file, and nothing was sent twice.
+- F as described below was not enough: `fitAnswers()` cut the errors again when several long results were sent together.
+- Still open: [place 2](#2-only-the-last-text-counts), and the first and last of the [open points](#open-points).
 
 ## The answer
 urakle cuts it on purpose. A task's result longer than 20,000 characters is cut to 20,000 and gets the notice "The result was cut here…". It is not the stream, the model's output limit, the task helper or the shell tool.

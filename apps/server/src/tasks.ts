@@ -4,7 +4,16 @@ import type { Store } from "@urakle/store";
 import { RequestError } from "./request-error.ts";
 import { chatStoppedMessage } from "./task-command.ts";
 import { taskPrompt } from "./task-prompt.ts";
-import { createResultReader, fitAnswers, type Answer, type TaskResult } from "./task-result.ts";
+import {
+  answerSeparator,
+  createResultReader,
+  fitAnswers,
+  sizeInTerminal,
+  sizeOf,
+  type Answer,
+  type Measure,
+  type TaskResult,
+} from "./task-result.ts";
 import type { TurnEndBody } from "./turn.ts";
 
 export type SubTurn = {
@@ -21,6 +30,8 @@ export type TaskOptions = {
   isRunning(chatId: string): boolean;
   isStopping(chatId: string): boolean;
   leadingCommand(chat: Chat, prompt: string): string | undefined;
+  maxShellOutputBytes(chat: Chat): number;
+  saveResult(chatId: string, taskId: string, text: string): string;
   startSubTurn(subChat: Chat, turn: SubTurn): void;
   stopTurn(chatId: string): void;
   record(chatId: string, body: TaskEventBody): void;
@@ -65,11 +76,14 @@ type Task = {
   subChatId: string;
   agentName: string;
   result?: TaskResult;
+  resultPath?: string;
+  shownAnswers: Set<string>;
   isCollected: boolean;
   mayContinueChat: boolean;
 };
 
 const maxRunningTasks = 8;
+const reservedShellBytes = 200;
 const maxTitleLength = 80;
 const maxListedTasks = 30;
 const maxListedMessages = 30;
@@ -80,6 +94,8 @@ export function createTasks({
   isRunning,
   isStopping,
   leadingCommand,
+  maxShellOutputBytes,
+  saveResult,
   startSubTurn,
   stopTurn,
   record,
@@ -118,7 +134,7 @@ export function createTasks({
       if (event.type !== "tool-result") return;
       const output = event.output.replaceAll("\r\n", "\n");
       for (const task of tasksOf(event.chatId)) {
-        if (task.result !== undefined && output.includes(wholeAnswer(task).trimEnd())) task.isCollected = true;
+        if ([...task.shownAnswers].some((answer) => output.includes(answer))) task.isCollected = true;
       }
     },
     mainTurnEnded(chatId, reason) {
@@ -182,6 +198,7 @@ export function createTasks({
       chatId,
       subChatId: subChat.id,
       agentName: name,
+      shownAnswers: new Set(),
       isCollected: false,
       mayContinueChat: true,
     });
@@ -231,7 +248,7 @@ export function createTasks({
   }
 
   async function wait(chatId: string, taskIds: string[], cancelled?: AbortSignal): Promise<string> {
-    requireMainTurn(chatId);
+    const chat = requireMainTurn(chatId);
     const wanted = [...new Set(taskIds)].map((id) => requireTask(chatId, id));
     await new Promise<void>((resolve) => {
       const finish = () => {
@@ -251,13 +268,38 @@ export function createTasks({
     requireMainTurn(chatId);
     const ended = wanted.filter(({ result }) => result !== undefined);
     const open = wanted.filter(({ result }) => result === undefined);
-    const parts = ended.map(wholeAnswer);
-    if (open.length > 0) {
-      const names = open.map(({ id, agentName }) => `${id} (#${agentName})`).join(", ");
-      const ids = open.map(({ id }) => id).join(" ");
-      parts.push(`Still running: ${names}. Get the results with: ${command(chatId)} wait ${ids}`);
+    const running = waitAgain(chatId, "Still running", open);
+    const room = maxShellOutputBytes(chat) - reservedShellBytes - sizeInTerminal(running);
+    let answers = answersWithin(ended, room, sizeInTerminal);
+    if (answers.length < ended.length) {
+      answers = answersWithin(ended, room - sizeInTerminal(waitAgain(chatId, notShown, ended)), sizeInTerminal);
     }
-    return parts.join("\n\n");
+    answers.forEach((answer, index) => ended[index]!.shownAnswers.add(answer.trimEnd()));
+    const left = waitAgain(chatId, notShown, ended.slice(answers.length));
+    return [...answers, left, running].filter((part) => part !== "").join(answerSeparator);
+  }
+
+  function waitAgain(chatId: string, reason: string, unread: Task[]): string {
+    if (unread.length === 0) return "";
+    const names = unread.map(({ id, agentName }) => `${id} (#${agentName})`).join(", ");
+    return `${reason}: ${names}. Get the results with: ${command(chatId)} wait ${unread.map(({ id }) => id).join(" ")}`;
+  }
+
+  function answersWithin(ended: Task[], maxBytes: number, measure: Measure): string[] {
+    const whole = ended.map(wholeAnswer);
+    if (measure(whole.join(answerSeparator)) <= maxBytes) return whole;
+    ended.forEach(keepResult);
+    return fitAnswers(ended.map(describeAnswer), maxBytes, measure);
+  }
+
+  function keepResult(task: Task) {
+    const { id, chatId, result, resultPath } = task;
+    if (!result?.text || resultPath !== undefined) return;
+    try {
+      task.resultPath = saveResult(chatId, id, result.text);
+    } catch (error) {
+      reportProblem(chatId, error);
+    }
   }
 
   function endTask(id: string, result: TaskResult, end: TurnEndBody, images: string[]) {
@@ -290,12 +332,12 @@ export function createTasks({
       ({ result, isCollected, mayContinueChat }) =>
         result !== undefined && !isCollected && (mayContinueChat || carrier === "message"),
     );
-    const { text, count } = fitAnswers(ended.map(describeAnswer), maxBytes);
-    if (count === 0) return undefined;
+    const answers = answersWithin(ended, maxBytes, sizeOf);
+    if (answers.length === 0) return undefined;
     return {
-      text,
+      text: answers.join(answerSeparator),
       collect() {
-        for (const task of ended.slice(0, count)) task.isCollected = true;
+        for (const task of ended.slice(0, answers.length)) task.isCollected = true;
       },
     };
   }
@@ -340,14 +382,15 @@ export function createTasks({
   }
 
   function describeAnswer(task: Task): Answer {
-    const { id, chatId, agentName, result } = task;
-    const { reason = "failed", text = "" } = result ?? {};
+    const { id, agentName, result, resultPath } = task;
+    const { reason = "failed", text = "", error = "" } = result ?? {};
     const followUp = `For follow-up work on it: run ${agentName} --continue ${id}`;
-    const headline = `Task ${id} of #${agentName} ${outcomes[reason]}. ${followUp}\n`;
+    const headline = `Task ${id} of #${agentName} ${outcomes[reason]}. ${followUp}\n${error && `${error}\n`}`;
+    const place = resultPath === undefined ? "The user can read it in urakle." : `Read it in this file: ${resultPath}`;
     return {
       headline: headline + (text === "" ? "It gave no answer." : "Its answer:\n"),
       text,
-      cutNotice: `\n[Cut here, because all results together were too long. Get this one with: ${command(chatId)} wait ${id}]`,
+      cutNotice: `\n[Cut here. The whole answer has ${text.length.toLocaleString("en-US")} characters. ${place}]`,
     };
   }
 
@@ -396,6 +439,8 @@ function taskEnd(taskId: string, end: TurnEndBody): TaskEndBody {
   if (end.reason !== "failed") return { type: "task-ended", taskId, reason: end.reason };
   return { type: "task-ended", taskId, reason: "failed", errorText: end.errorText };
 }
+
+const notShown = "Not shown yet, because the output would be too long";
 
 const outcomes = {
   completed: "finished",

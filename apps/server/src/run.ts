@@ -48,7 +48,7 @@ export async function run(afterStart: AfterStart, options: RunOptions = {}): Pro
 }
 
 async function start(afterStart: AfterStart, { openRunning }: RunOptions, shutdown: AbortController): Promise<void> {
-  const { appDataFolder, dbPath, imagesFolder, addressPath } = paths();
+  const { appDataFolder, dbPath, imagesFolder, resultsFolder, addressPath } = paths();
   const config = loadConfig();
   const store = openStore(dbPath);
   if (store === undefined) return leadToRunning(appDataFolder, addressPath, openRunning);
@@ -98,6 +98,7 @@ async function start(afterStart: AfterStart, { openRunning }: RunOptions, shutdo
       port: config.port ?? defaultPort,
       webFolder: webAppFolder,
       imagesFolder,
+      resultsFolder,
       protectedFolders: [installFolder, appDataFolder],
       defaultWorkingFolder: config.defaultWorkingFolder,
       printProblem: (message) => console.error(`${serverName}: ${message}`),
