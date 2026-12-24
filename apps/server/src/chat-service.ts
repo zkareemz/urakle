@@ -4,6 +4,7 @@ import {
   type AgentSkill,
   type Chat,
   type ClientMessage,
+  type FolderListing,
   type ListedCustomProfile,
   type ModelListing,
   type ModelSelection,
@@ -11,6 +12,7 @@ import {
   type Profile,
   type ProfileSummary,
   type ServerMessage,
+  type SkillListing,
 } from "@urakle/protocol";
 import type { run } from "@urakle/runner";
 import type { EventPage, PageLimits, Store } from "@urakle/store";
@@ -157,10 +159,35 @@ export function createChatService({
       case "delete-chat": {
         return deleteChat(message.chatId);
       }
-      case "list-skills":
-        return listSkills(message.chatId, reply);
-      case "list-files":
-        return listFiles(message.chatId, message.folder, reply);
+      case "list-skills": {
+        const { chatId } = message;
+        const { profileId, workingFolder } = requireChat(chatId);
+        const profile = requireProfile(profileId, chatId);
+        return listSkills(profile, workingFolder, (listing) => reply({ type: "skills", chatId, ...listing }));
+      }
+      case "list-files": {
+        const { chatId, folder } = message;
+        const { workingFolder } = requireChat(chatId);
+        return void listFolder(workingFolder, folder, protectedFolders).then((listing) =>
+          reply({ type: "files", chatId, folder, ...listing }),
+        );
+      }
+      case "list-new-chat-skills": {
+        const { profileId, workingFolder } = message;
+        const profile = requireProfile(profileId);
+        const answer = (listing: SkillListing) => reply({ type: "new-chat-skills", profileId, workingFolder, ...listing });
+        const problem = newWorkingFolderProblem(workingFolder, protectedFolders);
+        return problem === undefined
+          ? listSkills(profile, workingFolder, answer)
+          : answer({ skills: [], unavailable: true });
+      }
+      case "list-new-chat-files": {
+        const { workingFolder, folder } = message;
+        const answer = (listing: FolderListing) => reply({ type: "new-chat-files", workingFolder, folder, ...listing });
+        const problem = newWorkingFolderProblem(workingFolder, protectedFolders);
+        if (problem !== undefined) return answer({ entries: [], unavailable: problem });
+        return void listFolder(workingFolder, folder, protectedFolders).then(answer);
+      }
       case "send":
         return send(message, client);
       case "send-queued":
@@ -295,23 +322,14 @@ export function createChatService({
     }
   }
 
-  function listSkills(chatId: string, reply: Reply) {
-    const chat = requireChat(chatId);
-    const profile = requireProfile(chat.profileId, chatId);
-    const cached = skills?.cached(profile, chat.workingFolder);
-    if (cached) reply({ type: "skills", chatId, skills: cached });
-    if (!skills) return reply({ type: "skills", chatId, skills: [], unavailable: true });
-    void skills.refresh(profile, chat.workingFolder).then((found) => {
-      if (found && !sameSkills(found, cached)) reply({ type: "skills", chatId, skills: found });
-      if (!found && !cached) reply({ type: "skills", chatId, skills: [], unavailable: true });
+  function listSkills(profile: Profile, workingFolder: string, answer: (listing: SkillListing) => void) {
+    const cached = skills?.cached(profile, workingFolder);
+    if (cached) answer({ skills: cached });
+    if (!skills) return answer({ skills: [], unavailable: true });
+    void skills.refresh(profile, workingFolder).then((found) => {
+      if (found && !sameSkills(found, cached)) answer({ skills: found });
+      if (!found && !cached) answer({ skills: [], unavailable: true });
     });
-  }
-
-  function listFiles(chatId: string, folder: string, reply: Reply) {
-    const chat = requireChat(chatId);
-    void listFolder(chat.workingFolder, folder, protectedFolders).then((listing) =>
-      reply({ type: "files", chatId, folder, ...listing }),
-    );
   }
 
   function send({ chatId, prompt, requestId, images: imageNames }: SendMessage, client: Client) {

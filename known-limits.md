@@ -34,7 +34,7 @@ As long as this is open:
 - If an agent's output format changes, there is an error only when a turn shows nothing at all. A reply can be missing without one if its tool calls are still understood.
 - A page loaded during a turn shows text in progress only once it is complete.
 - At most 50 turns run at the same time and at most 100 pages can be connected.
-- Opening an agy chat runs agy in the working folder to list its skills, with the hooks and MCP servers the user set up. agy documents no option to leave them out for one run. For Claude Code they are left out.
+- Opening an agy chat, or typing `/` in New chat with agy chosen, runs agy in the working folder to list its skills, with the hooks and MCP servers the user set up. agy documents no option to leave them out for one run. For Claude Code they are left out.
 - If the connection is lost while a chat is being created, and urakle restarts or the page is reloaded before you try again, an empty chat can stay behind.
 - Thinking text, Codex warnings, patches that Codex rejects, and most of what sub-agents do are not shown.
 - Secrets are masked only in the error output of failed turns. Replies and tool output are stored as they are.
@@ -51,7 +51,7 @@ As long as this is open:
 - If OpenCode no longer has the session of a chat, it starts an empty one under the same id and reports no error. The chat goes on, but the agent does not remember it.
 - What the user's own OpenCode settings deny stays denied, because `--auto` approves only the rest. What a managed policy wants to ask about is refused too, even with `--auto`.
 - OpenCode's custom commands do not run, because `opencode run` takes `/name` as text. A skill works because the agent sees its name and loads it. Skills that OpenCode does not announce to the agent (without a description, or with `disable-model-invocation`) are in the `/` list too, but the agent has to find their files itself.
-- Listing the skills when a chat is opened starts OpenCode in the working folder, with the plugins and MCP servers the user set up. The check of the models does the same in a temporary folder.
+- Listing the skills when a chat is opened, or when `/` is typed in New chat, starts OpenCode in the working folder, with the plugins and MCP servers the user set up. The check of the models does the same in a temporary folder.
 - The result of a command in the background is not shown, only what the agent writes about it. OpenCode waits for such commands without a time limit, so one that never ends, such as a dev server, keeps the turn running until Stop, which ends that command too.
 - OpenCode 2.2.6 or newer is needed, according to its changelog: older versions do not wait for sub-agents and background commands. Only 2.5.1 was tried, and urakle does not check the version.
 - `extraArgs` must not repeat `--format`, `--auto` or `--standalone`. OpenCode refuses a repeated flag (tried with `--auto`), and the turn fails with its error.
@@ -93,7 +93,7 @@ As long as this is open:
 - On Windows, the access rights of the app-data folder are not checked.
 - The `@` list shows the first 1,000 entries of a folder; there is no search across the project.
 - The color theme is saved per browser and address. When urakle uses another port, the page starts with Slate again.
-- In New chat, the `/` and `@` lists are not available: the server lists skills and files only for a chat that exists, so they work from the second message.
+- In New chat, a picked skill or file stays in the message as it is when you then choose another agent or folder, even if it does not exist there.
 
 ## Updates
 - `urakle update` does not stop a running urakle or notice one. Until that one is restarted, its page may not load or may not match the server, and new turns can fail. Homebrew also removes the old version's files.
@@ -110,7 +110,7 @@ As long as this is open:
 - What Claude Code prints after Stop was never recorded. The half-written reply is tested with made-up output only.
 - The logo at startup in Windows terminals. Older Windows consoles get plain lines, because their fonts may lack the characters.
 - CI does not run on macOS, and every push to `main` is released, so a patch can go out without having run there. Run `pnpm typecheck` and `pnpm test` on a Mac before merging.
-- The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, messages of chats, the reply after Stop, the folder choice in New chat, unsent drafts, lost connections and render errors. The `/` menu is tested there without skills to list. Its components have no tests of their own.
+- The web app is tested in Chromium only, and only its main journey, the message box, the agent picker, color themes, side panels, custom profiles, images from agents, messages of chats, the reply after Stop, the folder choice and the `/` and `@` lists in New chat, unsent drafts, lost connections and render errors. Its components have no tests of their own.
 - Pasted images with real CLIs on Linux and Windows. They were tried on macOS only.
 - Pasting images in browsers other than Chromium.
 - Images from real agents on Linux and Windows, and the paths of image files that agents name on Windows.

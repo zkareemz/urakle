@@ -15,6 +15,7 @@ export const drawingReply = "Saved as drawing.svg";
 export const logosReply = "Saved logo.svg, wide.svg and icon.svg";
 export const scriptMark = "drawing-script-ran";
 const skillsFile = "skills.json";
+const skillsHold = "skills-hold";
 const modelsFile = "models.json";
 
 const serverEntry = fileURLToPath(new URL("../../server/dist/main.js", import.meta.url));
@@ -41,6 +42,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const args = process.argv.slice(2);
 if (args.includes("--no-session-persistence")) {
   const listing = args.includes("--safe-mode") ? join(import.meta.dirname, "${modelsFile}") : "${skillsFile}";
+  while (listing === "${skillsFile}" && existsSync("${skillsHold}")) await delay(20);
   if (existsSync(listing)) console.log(readFileSync(listing, "utf8"));
   process.exit(0);
 }
@@ -217,7 +219,13 @@ export async function seeTurnEnd(page: Page): Promise<void> {
   await page.locator("header").getByText("Idle", { exact: true }).waitFor();
 }
 
-export function installSkill({ workingFolder }: AppUnderTest, name: string, description: string): void {
+export function holdSkills({ workingFolder }: AppUnderTest): () => void {
+  const hold = join(workingFolder, skillsHold);
+  writeFileSync(hold, "");
+  return () => rmSync(hold, { force: true });
+}
+
+export function installSkill({ workingFolder }: Pick<AppUnderTest, "workingFolder">, name: string, description: string): void {
   const commands = [{ name, description: `${description} (user)`, descriptionEnding: " (user)" }];
   writeFileSync(join(workingFolder, skillsFile), controlResponse("skills", { commands }));
 }

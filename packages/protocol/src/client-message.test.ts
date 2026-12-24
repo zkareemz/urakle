@@ -14,6 +14,8 @@ const messages: { [Type in ClientMessage["type"]]: Extract<ClientMessage, { type
   "delete-chat": { type: "delete-chat", chatId: "a" },
   "list-skills": { type: "list-skills", chatId: "a" },
   "list-files": { type: "list-files", chatId: "a", folder: "src/" },
+  "list-new-chat-skills": { type: "list-new-chat-skills", profileId: "first", workingFolder: "/work" },
+  "list-new-chat-files": { type: "list-new-chat-files", workingFolder: "/work", folder: "src/" },
   send: { type: "send", requestId: "r", chatId: "a", prompt: "" },
   "send-queued": { type: "send-queued", chatId: "a", requestId: "r" },
   "remove-queued": { type: "remove-queued", chatId: "a", requestId: "r" },

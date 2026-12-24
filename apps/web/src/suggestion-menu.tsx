@@ -57,7 +57,7 @@ export function buildMenu(
     return {
       label: "Skills",
       items: found.map(({ name, invocation, description }) => ({ key: name, label: invocation.trim(), description })),
-      empty: skills?.unavailable ? "Skills could not be listed for this agent." : "No skills found.",
+      empty: noSkillsText(skills),
       insert: (index) => insertSkill(draft, token, found[index]!),
     };
   }
@@ -70,6 +70,11 @@ export function buildMenu(
     note: listing?.truncated && "Only the first part of this folder is listed. Type to narrow it down.",
     insert: (index) => insertEntry(draft, token, found[index]!),
   };
+}
+
+function noSkillsText(skills: ChatSkills | undefined): string {
+  if (skills?.loading) return "Loading…";
+  return skills?.unavailable ? "Skills could not be listed for this agent." : "No skills found.";
 }
 
 type SuggestionMenuProps = {
@@ -89,7 +94,7 @@ export function SuggestionMenu({ id, menu, active, onHover, onPick }: Suggestion
     );
   }
   return (
-    <div className="pop absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-72 flex-col rounded-2xl bg-float p-1.5 shadow-float">
+    <div className="pop absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-[min(18rem,var(--menu-room,18rem))] flex-col rounded-2xl bg-float p-1.5 shadow-float">
       <ul id={id} role="listbox" aria-label={menu.label} className="min-h-0 overflow-y-auto">
         {menu.items.map((item, index) => (
           <li

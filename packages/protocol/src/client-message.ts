@@ -31,6 +31,14 @@ export function parseClientMessage(text: string): ClientMessage | "incompatible"
       return isString(value.chatId) && isString(value.folder)
         ? { type: value.type, chatId: value.chatId, folder: value.folder }
         : undefined;
+    case "list-new-chat-skills":
+      return isString(value.profileId) && isString(value.workingFolder)
+        ? { type: value.type, profileId: value.profileId, workingFolder: value.workingFolder }
+        : undefined;
+    case "list-new-chat-files":
+      return isString(value.workingFolder) && isString(value.folder)
+        ? { type: value.type, workingFolder: value.workingFolder, folder: value.folder }
+        : undefined;
     case "send":
       if (!isOptional(value.images, isStringList)) return undefined;
       return isString(value.requestId) && isString(value.chatId) && isString(value.prompt)

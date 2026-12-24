@@ -152,6 +152,10 @@ export type NamedAgentInput = Omit<NamedAgent, "id"> & { id?: string };
 
 export type AvailableUpdate = { version: string; currentVersion: string; command: string };
 
+export type SkillListing = { skills: AgentSkill[]; unavailable?: true };
+
+export type FolderListing = { entries: FolderEntry[]; truncated?: true; unavailable?: string };
+
 export type ProtocolVersion = 4;
 
 export type ClientMessage =
@@ -162,6 +166,8 @@ export type ClientMessage =
   | { type: "delete-chat"; chatId: string }
   | { type: "list-skills"; chatId: string }
   | { type: "list-files"; chatId: string; folder: string }
+  | { type: "list-new-chat-skills"; profileId: string; workingFolder: string }
+  | { type: "list-new-chat-files"; workingFolder: string; folder: string }
   | { type: "send"; requestId: string; chatId: string; prompt: string; images?: string[] }
   | { type: "send-queued"; chatId: string; requestId: string }
   | { type: "remove-queued"; chatId: string; requestId: string }
@@ -196,8 +202,10 @@ export type ServerMessage =
   | { type: "chat"; chat: Chat }
   | { type: "chat-created"; requestId: string; chatId: string }
   | { type: "chat-deleted"; chatId: string }
-  | { type: "skills"; chatId: string; skills: AgentSkill[]; unavailable?: true }
-  | { type: "files"; chatId: string; folder: string; entries: FolderEntry[]; truncated?: true; unavailable?: string }
+  | ({ type: "skills"; chatId: string } & SkillListing)
+  | ({ type: "files"; chatId: string; folder: string } & FolderListing)
+  | ({ type: "new-chat-skills"; profileId: string; workingFolder: string } & SkillListing)
+  | ({ type: "new-chat-files"; workingFolder: string; folder: string } & FolderListing)
   | { type: "history"; chatId: string; events: StoredEvent[]; continues?: true; more?: true }
   | { type: "event"; event: ChatEvent }
   | { type: "error"; message: string; chatId?: string; requestId?: string; reload?: true };

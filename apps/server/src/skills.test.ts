@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -121,6 +121,37 @@ test("list-skills reports unavailable skills only when nothing is cached, and un
   const withoutDiscovery = serviceWith(undefined);
   withoutDiscovery.service.handle({ type: "list-skills", chatId }, withoutDiscovery.client);
   assert.deepEqual(withoutDiscovery.replies, [{ type: "skills", chatId, skills: [], unavailable: true }]);
+});
+
+test("a new chat gets the skills of its profile and folder before it exists", async () => {
+  const { service, client, replies, broadcasts } = serviceWith(stubDiscovery([[skill("a")], undefined]));
+  const message = { type: "list-new-chat-skills", profileId: "agent", workingFolder: folder } as const;
+  service.handle(message, client);
+  await settled();
+  const listed = { type: "new-chat-skills", profileId: "agent", workingFolder: folder, skills: [skill("a")] };
+  assert.deepEqual(replies, [listed]);
+  service.handle(message, client);
+  await settled();
+  assert.deepEqual(replies, [listed, listed]);
+  service.handle({ ...message, profileId: "missing" }, client);
+  assert.deepEqual(replies.at(-1), { type: "error", message: 'The profile "missing" is not available.' });
+  assert.deepEqual([broadcasts, store.listChats()], [[], []]);
+});
+
+test("no agent is started for a new chat in a folder that it could not use", async () => {
+  const asked: string[] = [];
+  const discovery: SkillDiscovery = {
+    cached: () => undefined,
+    refresh: async (_, workingFolder) => void asked.push(workingFolder),
+  };
+  const { service, client, replies } = serviceWith(discovery, [join(folder, "protected")]);
+  mkdirSync(join(folder, "protected"));
+  for (const workingFolder of [join(folder, "protected"), join(folder, "missing"), "."]) {
+    service.handle({ type: "list-new-chat-skills", profileId: "agent", workingFolder }, client);
+    assert.deepEqual(replies.at(-1), { type: "new-chat-skills", profileId: "agent", workingFolder, skills: [], unavailable: true });
+  }
+  await settled();
+  assert.deepEqual(asked, []);
 });
 
 function cwdQuery(): SkillsQuery {

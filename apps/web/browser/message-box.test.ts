@@ -6,6 +6,7 @@ import type { Locator, Page } from "playwright-core";
 import {
   conversation,
   createChat,
+  holdSkills,
   installSkill,
   messageBox,
   replyTo,
@@ -232,6 +233,24 @@ test("a skill, a file and an agent look the same in the box, in the sent message
   await page.reload();
   await sentMessage(page).locator('[data-chip="/tidy"]').waitFor();
   assert.deepEqual(await chipsIn(sentMessage(page)), chips);
+});
+
+test("the skill menu says that it is loading until the agent has answered, and the message can be sent meanwhile", async (t) => {
+  const ownApp = await startApp();
+  t.after(() => ownApp.close());
+  installSkill(ownApp, "tidy", "Cleans up the code.");
+  const release = holdSkills(ownApp);
+  const page = await openChat(ownApp);
+  const loading = page.getByText("Loading…", { exact: true });
+  await page.keyboard.type("/ti");
+  await loading.waitFor();
+  await page.keyboard.press("Enter");
+  await seeSentPrompt(page, "/ti");
+  await page.keyboard.type("/ti");
+  await loading.waitFor();
+  release();
+  await options(page, "Skills").getByText("/tidy").waitFor();
+  assert.equal(await loading.count(), 0);
 });
 
 test("a menu without entries says why, and the message can still be sent", async () => {

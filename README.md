@@ -29,7 +29,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Paste an image from the clipboard, such as a screenshot, to send it with your message. It appears above the text, and the × removes it. See [Images](#images).
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
-- Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to add the skill as a chip; hover over it for its description. Escape closes the list. In New chat, the `/` and `@` lists are not available yet; they work from the second message. See [Skills](#skills).
+- Type `/` at the start of a message to list the chat agent's skills: those in the working folder and the global ones. Keep typing to filter, use the arrow keys, and press Enter or Tab (or click) to add the skill as a chip; hover over it for its description. Escape closes the list. In New chat, the list is for the agent and folder chosen there. See [Skills](#skills).
 - Type `@` at the start of a message or after a space to mention a file by its path, relative to the chat's working folder. `@` lists that folder, `@src/` lists `src`, and `@../` lists the folder above. Type to filter; picking a folder opens it and picking a file adds it as a chip; hover over it for its path. One Backspace removes a chip. Messages you sent show the same chips, and copying one gives the text the agent got. See [File mentions](#file-mentions).
 - Type `#` at the start of a message or after a space to mention one of your named agents, and the chat's agent can hand it tasks. The list and the chip show each agent's logo, model and effort. See [Named agents and sub-chats](#named-agents-and-sub-chats).
 - Follow-up messages continue the agent's own session.
@@ -76,7 +76,7 @@ When a check of the sign-in, models, limits or skills fails, the terminal names 
 
 ### Skills
 
-When you open a chat, urakle asks the chat's agent CLI for the skills it can use in that working folder. That covers skills in the folder (and its parents, where the CLI looks there), user skills and plugin skills. Only skills are listed, not built-in commands. The check runs with a 15-second timeout and sends no prompt. The list is cached per profile and folder until restart, and checked again each time the chat is opened, so new skills appear after you reopen the chat.
+When you open a chat, urakle asks the chat's agent CLI for the skills it can use in that working folder. In New chat, it asks once you type `/`, for the agent and folder chosen there. That covers skills in the folder (and its parents, where the CLI looks there), user skills and plugin skills. Only skills are listed, not built-in commands. The check runs with a 15-second timeout and sends no prompt. The list is cached per profile and folder until restart, and checked again each time the chat is opened, so new skills appear after you reopen the chat. Until the first answer, the `/` list says that it is loading; you can still send the message.
 
 | Agent | Source | Inserted as |
 | --- | --- | --- |
@@ -312,7 +312,7 @@ Every top-level field is optional. A leading `~/` (or a lone `~`) means your hom
 
 ## ⚠️ Safety
 
-For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code, agy or OpenCode CLI briefly in its working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
+For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat, or typing `/` in New chat, also starts the Claude Code, agy or OpenCode CLI briefly in the working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
 
 **Other programs on your computer can use a running urakle.** The server listens only on `127.0.0.1` and refuses requests from websites, but it does not ask for a password. Any program that can reach local ports can read your chats and start agents as you. That includes programs of other user accounts and sandboxed programs with network access. So for now:
 

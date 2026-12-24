@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Square } from "lucide-react";
 import type { Chat, ClientMessage } from "@urakle/protocol";
 import { AgentLogo } from "./agent-logo.tsx";
-import { isConnected, profileOf, subChatsOf, type Action, type AppState } from "./chat-state.ts";
+import { isConnected, profileOf, skillsOf, subChatsOf, type Action, type AppState } from "./chat-state.ts";
 import { Conversation } from "./conversation.tsx";
 import { MessageInput, type InputDraft } from "./message-input.tsx";
 import { selectionLabel } from "./model-selection.ts";
@@ -79,7 +79,7 @@ export function ChatView({ chat, state, dispatch, send, draft, onOpenSubChat }: 
           previousPrompts={previousPrompts}
           submission={state.submissions[chatId]}
           sources={{
-            skills: state.skills[chatId],
+            skills: skillsOf(state, chat),
             files: state.files[chatId],
             agents: state.agents,
             profiles: state.profiles,

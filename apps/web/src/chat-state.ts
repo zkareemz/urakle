@@ -3,11 +3,12 @@ import type {
   AvailableUpdate,
   Chat,
   ChatEvent,
-  FolderEntry,
+  FolderListing,
   ListedCustomProfile,
   NamedAgent,
   ProfileSummary,
   ServerMessage,
+  SkillListing,
   StoredEvent,
   SupportedAgent,
 } from "@urakle/protocol";
@@ -21,11 +22,12 @@ export type Submission = OutgoingMessage & {
   status: "ready" | "sending" | "unconfirmed" | "not-sent";
 };
 
-export type ChatSkills = { list: AgentSkill[]; unavailable?: true };
+export type ChatSkills = { list: AgentSkill[]; unavailable?: true; loading?: true };
 
-export type ChatFolder = { entries: FolderEntry[]; truncated?: true; unavailable?: string };
+export const loadingSkills: ChatSkills = { list: [], loading: true };
+const unavailableSkills: ChatSkills = { list: [], unavailable: true };
 
-export type ChatFolders = Record<string, ChatFolder>;
+export type ChatFolders = Record<string, FolderListing>;
 
 export type SettingsRequest = { requestId: string; status: "saving" | "saved" | "failed" };
 
@@ -57,6 +59,8 @@ export type AppState = {
   submissions: Record<string, Submission>;
   skills: Record<string, ChatSkills>;
   files: Record<string, ChatFolders>;
+  newChatSkills: Record<string, Record<string, ChatSkills>>;
+  newChatFiles: Record<string, ChatFolders>;
   notice: string | undefined;
   chatNotices: Record<string, string>;
 };
@@ -101,6 +105,8 @@ export function initialState(selectedChatId?: string, submissions: Record<string
     submissions,
     skills: {},
     files: {},
+    newChatSkills: {},
+    newChatFiles: {},
     notice: undefined,
     chatNotices: {},
   };
@@ -181,6 +187,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         statuses: {},
         skills: {},
         files: {},
+        newChatSkills: {},
+        newChatFiles: {},
       };
     }
     case "folder-picked":
@@ -190,7 +198,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "agents":
       return { ...state, agents: message.agents };
     case "profiles":
-      return { ...state, profiles: message.profiles, customProfiles: message.customProfiles };
+      return { ...state, profiles: message.profiles, customProfiles: message.customProfiles, newChatSkills: {} };
     case "login":
       return withProfile(state, message.profileId, { signedOut: message.signedOut });
     case "agent-saved":
@@ -235,15 +243,25 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       };
     }
     case "skills": {
-      const { chatId, skills: list, unavailable } = message;
+      const { chatId } = message;
       if (!state.chats.some(({ id }) => id === chatId)) return state;
-      return { ...state, skills: { ...state.skills, [chatId]: { list, ...(unavailable && { unavailable }) } } };
+      return { ...state, skills: { ...state.skills, [chatId]: skillsFrom(message) } };
+    }
+    case "new-chat-skills": {
+      const { profileId, workingFolder } = message;
+      const ofProfile = { ...state.newChatSkills[profileId], [workingFolder]: skillsFrom(message) };
+      return { ...state, newChatSkills: { ...state.newChatSkills, [profileId]: ofProfile } };
     }
     case "files": {
-      const { chatId, folder, entries, truncated, unavailable } = message;
+      const { chatId, folder } = message;
       if (!state.chats.some(({ id }) => id === chatId)) return state;
-      const listing = { entries, ...(truncated && { truncated }), ...(unavailable !== undefined && { unavailable }) };
-      return { ...state, files: { ...state.files, [chatId]: { ...state.files[chatId], [folder]: listing } } };
+      const folders = { ...state.files[chatId], [folder]: listingFrom(message) };
+      return { ...state, files: { ...state.files, [chatId]: folders } };
+    }
+    case "new-chat-files": {
+      const { workingFolder, folder } = message;
+      const folders = { ...state.newChatFiles[workingFolder], [folder]: listingFrom(message) };
+      return { ...state, newChatFiles: { ...state.newChatFiles, [workingFolder]: folders } };
     }
     case "history":
       return applyHistoryPage(state, message);
@@ -260,6 +278,14 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       };
     }
   }
+}
+
+function skillsFrom({ skills: list, unavailable }: SkillListing): ChatSkills {
+  return { list, ...(unavailable && { unavailable }) };
+}
+
+function listingFrom({ entries, truncated, unavailable }: FolderListing): FolderListing {
+  return { entries, ...(truncated && { truncated }), ...(unavailable !== undefined && { unavailable }) };
 }
 
 function withProfile(state: AppState, profileId: string, change: Partial<ProfileSummary>): AppState {
@@ -404,6 +430,10 @@ export function isConnected({ connection, ready }: AppState): boolean {
 
 export function profileOf(state: Pick<AppState, "profiles">, { profileId }: Pick<Chat, "profileId">): ProfileSummary | undefined {
   return state.profiles.find(({ id }) => id === profileId);
+}
+
+export function skillsOf(state: AppState, chat: Chat): ChatSkills {
+  return state.skills[chat.id] ?? (profileOf(state, chat) ? loadingSkills : unavailableSkills);
 }
 
 export type SidebarData = Pick<

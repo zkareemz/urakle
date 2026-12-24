@@ -3,7 +3,7 @@ import { Folder, LoaderCircle } from "lucide-react";
 import { Button, Input, TextField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import type { Chat, ModelSelection, NamedAgent, ProfileSummary, ServerMessage } from "@urakle/protocol";
 import { AgentPickerButton, defaultChoice, usableProfiles, type AgentChoice } from "./agent-picker.tsx";
-import type { Submission } from "./chat-state.ts";
+import { loadingSkills, type AppState, type Submission } from "./chat-state.ts";
 import { MessageInput } from "./message-input.tsx";
 import { modelSelection } from "./model-selection.ts";
 import type { OutgoingMessage } from "./outgoing-message.ts";
@@ -14,6 +14,8 @@ type NewChatFormProps = {
   profiles: ProfileSummary[];
   agents: readonly NamedAgent[];
   chats: readonly Chat[];
+  skills: AppState["newChatSkills"];
+  files: AppState["newChatFiles"];
   defaultWorkingFolder: string | undefined;
   folderResult?: Extract<ServerMessage, { type: "folder-picked" }>;
   firstMessage: Submission | undefined;
@@ -23,6 +25,8 @@ type NewChatFormProps = {
   initialDraft?: OutgoingMessage;
   onDraftChange?(message: OutgoingMessage): void;
   onPick?(requestId: string): boolean;
+  onListSkills(profileId: string, workingFolder: string): void;
+  onListFiles(workingFolder: string, folder: string): void;
   onDiscardMessage(): void;
   onCreate(profileId: string, workingFolder: string, selection: ModelSelection, message: OutgoingMessage): boolean;
 };
@@ -30,14 +34,15 @@ type NewChatFormProps = {
 const folderButton = "h-9 max-w-60 truncate rounded-lg px-2.25 text-faint transition-colors data-hovered:text-ink data-selected:text-ink";
 
 export function NewChatForm({
-  profiles, agents, chats, defaultWorkingFolder, folderResult, firstMessage, ready, connected, autoFocus,
-  initialDraft, onDraftChange, onPick, onDiscardMessage, onCreate,
+  profiles, agents, chats, skills, files, defaultWorkingFolder, folderResult, firstMessage, ready, connected, autoFocus,
+  initialDraft, onDraftChange, onPick, onListSkills, onListFiles, onDiscardMessage, onCreate,
 }: NewChatFormProps) {
   const [chosen, setChosen] = useState<AgentChoice>();
   const [chosenFolder, setChosenFolder] = useState<string>();
   const [picking, setPicking] = useState<string>();
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [typingFolder, setTypingFolder] = useState(false);
 
   useEffect(() => {
     if (!connected) setPicking(undefined);
@@ -58,6 +63,7 @@ export function NewChatForm({
   const folder = manual ? selectedFolder.trim() : selectedFolder;
   const creating = firstMessage !== undefined && firstMessage.status !== "not-sent";
   const canCreate = connected && !picking && profile !== undefined && folder !== "";
+  const place = profile && folder !== "" && !picking && !typingFolder ? { profileId: profile.id, folder } : undefined;
 
   if (ready && usable.length === 0) {
     return (
@@ -75,7 +81,7 @@ export function NewChatForm({
   }
 
   return (
-    <div className={`flex min-w-0 flex-1 flex-col overflow-y-auto pt-[clamp(1.5rem,22dvh,13rem)] pb-6 ${panelSpace}`}>
+    <div className={`flex min-w-0 flex-1 flex-col overflow-y-auto pt-(--top-space) pb-6 [--menu-room:calc(var(--top-space)+5.5rem)] [--top-space:clamp(1.5rem,22dvh,13rem)] ${panelSpace}`}>
       <h1 className="px-4 text-center text-[clamp(1.6rem,5vw,2.125rem)] leading-tight font-medium tracking-[-0.03em]">
         What are you working on?
       </h1>
@@ -126,6 +132,7 @@ export function NewChatForm({
           className="mx-auto mb-3 w-full max-w-md px-4"
           value={selectedFolder}
           onChange={setChosenFolder}
+          onFocusChange={setTypingFolder}
           isDisabled={creating}
         >
           <Input className={`${field} outline-none placeholder:text-faint`} placeholder="Absolute path" spellCheck={false} />
@@ -147,7 +154,17 @@ export function NewChatForm({
         )}
         draft={{ initial: initialDraft, onChange: onDraftChange }}
         submission={firstMessage}
-        sources={{ agents, profiles }}
+        sources={{
+          agents,
+          profiles,
+          ...(place && {
+            place: `${place.profileId}\n${place.folder}`,
+            skills: skills[place.profileId]?.[place.folder] ?? loadingSkills,
+            files: files[place.folder],
+            onListSkills: () => onListSkills(place.profileId, place.folder),
+            onListFiles: (path: string) => onListFiles(place.folder, path),
+          }),
+        }}
         enabled={canCreate}
         onSend={(message) => onCreate(choice.profileId, folder, { model, effort }, message)}
         onDiscardSubmission={onDiscardMessage}

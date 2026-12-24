@@ -10,6 +10,7 @@ import {
   profileOf,
   reduce,
   selectedChat,
+  skillsOf,
   subChatsOf,
   visibleNotices,
   sidebarData,
@@ -155,6 +156,34 @@ test("file listings are kept per known chat and folder and dropped on deletion a
   });
   assert.deepEqual(apply(state, { type: "chat-deleted", chatId: "a" }).files, {});
   assert.deepEqual(apply(state, { type: "init", version: 4, agents: [], customProfiles: [], supportedAgents: [], profiles, chats: [chat("a")] }).files, {});
+});
+
+test("a chat's skills are loading until they are listed, and unavailable without its profile", () => {
+  const state = connected("a");
+  assert.deepEqual(skillsOf(state, chat("a")), { list: [], loading: true });
+  assert.deepEqual(skillsOf({ ...state, profiles: [] }, chat("a")), { list: [], unavailable: true });
+  const skills = [{ name: "review", invocation: "/review " }];
+  assert.deepEqual(skillsOf(apply(state, { type: "skills", chatId: "a", skills }), chat("a")), { list: skills });
+});
+
+test("lists for a new chat are kept per folder, skills also per profile, until they may be outdated", () => {
+  const skills = [{ name: "review", invocation: "/review " }];
+  const entries = [{ name: "a.ts", kind: "file" as const }];
+  const state = apply(connected(),
+    { type: "new-chat-skills", profileId: "first", workingFolder: "/work", skills },
+    { type: "new-chat-skills", profileId: "first", workingFolder: "/other", skills: [], unavailable: true },
+    { type: "new-chat-skills", profileId: "second", workingFolder: "/work", skills: [] },
+    { type: "new-chat-files", workingFolder: "/work", folder: "", entries },
+    { type: "new-chat-files", workingFolder: "/work", folder: "src/", entries: [], truncated: true });
+  assert.deepEqual(state.newChatSkills, {
+    first: { "/work": { list: skills }, "/other": { list: [], unavailable: true } },
+    second: { "/work": { list: [] } },
+  });
+  assert.deepEqual(state.newChatFiles, { "/work": { "": { entries }, "src/": { entries: [], truncated: true } } });
+  assert.deepEqual([state.skills, state.files], [{}, {}]);
+  assert.deepEqual(apply(state, { type: "profiles", profiles, customProfiles: [] }).newChatSkills, {});
+  const again = apply(state, { type: "init", version: 4, agents: [], customProfiles: [], supportedAgents: [], profiles, chats: [] });
+  assert.deepEqual([again.newChatSkills, again.newChatFiles], [{}, {}]);
 });
 
 test("reconnecting after deletion elsewhere clears the selection, prompt and notice", () => {

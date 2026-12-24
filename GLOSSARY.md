@@ -92,7 +92,7 @@ Terms used in urakle's code and docs, alphabetical.
 
 **Skill** — A named set of instructions an agent can run, found in the working folder or installed globally (user or plugin skills, and ones that ship with the CLI). The adapter gives each one a name, an optional description and the text that calls it in a prompt (`/name` for Claude Code, agy and OpenCode, `$name` for Codex). Typing `/` at the start of a message lists them; a picked one shows as a chip, also in the sent message.
 
-**Skills query** — An adapter's command and response parser for listing a profile's skills in a working folder without a prompt or model turn. It says whether it must run in the working folder or can run in a temporary one. The server caches results per profile and working folder until restart and checks again whenever a page opens the chat; it answers only that page.
+**Skills query** — An adapter's command and response parser for listing a profile's skills in a working folder without a prompt or model turn. It says whether it must run in the working folder or can run in a temporary one. The server caches results per profile and working folder until restart and checks again whenever a page opens the chat, or when `/` is typed in New chat; it answers only that page.
 
 **Status**: A short message about what the agent is busy with or stuck on, e.g. reconnecting to the network. Shown live below the chat until the agent makes progress or the turn ends; never stored. All agents send it when they retry; agy gives no reason, so its message is general. OpenCode also sends it while it waits for background work.
 

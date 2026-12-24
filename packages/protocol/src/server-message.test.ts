@@ -92,7 +92,7 @@ test("an available update is validated", () => {
 });
 
 test("known messages without their required fields are incompatible", () => {
-  for (const type of ["update-available", "agents", "profiles", "profile-saved", "login", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "history", "event", "error"]) {
+  for (const type of ["update-available", "agents", "profiles", "profile-saved", "login", "limits", "models", "chat", "chat-created", "chat-deleted", "skills", "files", "new-chat-skills", "new-chat-files", "history", "event", "error"]) {
     assert.equal(parse({ type }), "incompatible", type);
   }
   assert.equal(parse({ type: "event", event: event({ type: "text" }) }), "incompatible");
@@ -137,6 +137,16 @@ test("a skills list carries a name and invocation per skill and may say it is un
   for (const broken of [{ invocation: "/x " }, { name: "x" }, { name: "x", invocation: "/x ", description: 2 }]) {
     assert.equal(parse({ ...skills, skills: [broken] }), "incompatible", JSON.stringify(broken));
   }
+});
+
+test("lists for a new chat name its working folder, and skills their profile too", () => {
+  const skills = { type: "new-chat-skills", profileId: "first", workingFolder: "/work", skills: [{ name: "review", invocation: "/review " }] };
+  const files = { type: "new-chat-files", workingFolder: "/work", folder: "", entries: [{ name: "a.ts", kind: "file" }] };
+  for (const message of [skills, { ...skills, skills: [], unavailable: true }, files, { ...files, entries: [], unavailable: "Missing." }]) {
+    assert.deepEqual(parse(message), message);
+  }
+  for (const field of ["profileId", "workingFolder", "skills"]) assert.equal(parse({ ...skills, [field]: 1 }), "incompatible", field);
+  for (const field of ["workingFolder", "folder", "entries"]) assert.equal(parse({ ...files, [field]: 1 }), "incompatible", field);
 });
 
 test("a file listing carries a folder and entries and may be cut short or unavailable", () => {

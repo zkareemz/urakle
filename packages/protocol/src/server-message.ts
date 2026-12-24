@@ -41,14 +41,12 @@ const messageChecks: Record<ServerMessage["type"], FieldsCheck> = {
   chat: ({ chat }) => isChat(chat),
   "chat-created": ({ requestId, chatId }) => isString(requestId) && isString(chatId),
   "chat-deleted": ({ chatId }) => isString(chatId),
-  skills: ({ chatId, skills, unavailable }) =>
-    isString(chatId) && isListOf(skills, isSkill) && isOptional(unavailable, isTrue),
-  files: ({ chatId, folder, entries, truncated, unavailable }) =>
-    isString(chatId) &&
-    isString(folder) &&
-    isListOf(entries, isFolderEntry) &&
-    isOptional(truncated, isTrue) &&
-    isOptional(unavailable, isString),
+  skills: (message) => isString(message.chatId) && isSkillListing(message),
+  files: (message) => isString(message.chatId) && isString(message.folder) && isFolderListing(message),
+  "new-chat-skills": (message) =>
+    isString(message.profileId) && isString(message.workingFolder) && isSkillListing(message),
+  "new-chat-files": (message) =>
+    isString(message.workingFolder) && isString(message.folder) && isFolderListing(message),
   history: ({ chatId, events, continues, more }) =>
     isString(chatId) && Array.isArray(events) && isOptional(continues, isTrue) && isOptional(more, isTrue),
   event: ({ event }) => isChatEvent(event),
@@ -181,6 +179,14 @@ function isModel(value: unknown): boolean {
     isOptional(value.defaultEffort, isString) &&
     isOptional(value.isDefault, isBoolean)
   );
+}
+
+function isSkillListing({ skills, unavailable }: Fields): boolean {
+  return isListOf(skills, isSkill) && isOptional(unavailable, isTrue);
+}
+
+function isFolderListing({ entries, truncated, unavailable }: Fields): boolean {
+  return isListOf(entries, isFolderEntry) && isOptional(truncated, isTrue) && isOptional(unavailable, isString);
 }
 
 function isSkill(value: unknown): boolean {

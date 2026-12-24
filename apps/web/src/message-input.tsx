@@ -47,7 +47,7 @@ type MessageInputProps = {
   draft?: InputDraft;
   previousPrompts?: readonly string[];
   submission: Submission | undefined;
-  sources: MenuSources & { onListFiles?(folder: string): void };
+  sources: MenuSources & { place?: string; onListSkills?(): void; onListFiles?(folder: string): void };
   onSend(message: OutgoingMessage): boolean;
   onDiscardSubmission(): void;
   onStop?(): void;
@@ -63,7 +63,7 @@ export function MessageInput({
   draft: { initial: initialDraft, onChange: onDraftChange } = {},
   previousPrompts = [],
   submission,
-  sources: { skills, files, agents = [], profiles = [], onListFiles },
+  sources: { skills, files, agents = [], profiles = [], place, onListSkills, onListFiles },
   onSend,
   onDiscardSubmission,
   onStop,
@@ -110,16 +110,19 @@ export function MessageInput({
   const active = Math.min(activeIndex, matches.length - 1);
   const fileFolder = menuOpen && token.kind === "file" ? token.folder : undefined;
   const hasFolderListing = fileFolder !== undefined && files?.[fileFolder] !== undefined;
-  const requestedFolder = useRef<string>(undefined);
+  const requestedListing = useRef<string>(undefined);
+  const skillMenuOpen = menuOpen && token.kind === "skill";
+  const hasSkills = skills !== undefined && !skills.loading;
+  const requestedSkills = useRef<string>(undefined);
 
   const moveCursor = (text: string, at: number) => {
     setCursor(at);
     if (!activeToken(text, at)) setDismissedToken(undefined);
   };
 
-  const latest = useRef({ onListFiles, onDraftChange, moveCursor });
+  const latest = useRef({ onListSkills, onListFiles, onDraftChange, moveCursor });
   useLayoutEffect(() => {
-    latest.current = { onListFiles, onDraftChange, moveCursor };
+    latest.current = { onListSkills, onListFiles, onDraftChange, moveCursor };
   });
 
   useEffect(() => {
@@ -128,13 +131,20 @@ export function MessageInput({
 
   useEffect(() => {
     if (fileFolder === undefined) {
-      requestedFolder.current = undefined;
+      requestedListing.current = undefined;
       return;
     }
-    if (requestedFolder.current === fileFolder && hasFolderListing) return;
-    requestedFolder.current = fileFolder;
+    const wanted = `${place}\n${fileFolder}`;
+    if (!enabled || (requestedListing.current === wanted && hasFolderListing)) return;
+    requestedListing.current = wanted;
     latest.current.onListFiles?.(fileFolder);
-  }, [fileFolder, hasFolderListing]);
+  }, [enabled, place, fileFolder, hasFolderListing]);
+
+  useEffect(() => {
+    if (!enabled || !skillMenuOpen || (requestedSkills.current === place && hasSkills)) return;
+    requestedSkills.current = place;
+    latest.current.onListSkills?.();
+  }, [enabled, place, skillMenuOpen, hasSkills]);
 
   useLayoutEffect(() => {
     const element = editor.current;

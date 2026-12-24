@@ -236,6 +236,8 @@ export function AppView({
               profiles={state.profiles}
               agents={state.agents}
               chats={state.chats}
+              skills={state.newChatSkills}
+              files={state.newChatFiles}
               defaultWorkingFolder={state.defaultWorkingFolder}
               folderResult={state.folderResult}
               firstMessage={state.firstMessage}
@@ -245,6 +247,8 @@ export function AppView({
               initialDraft={initialDraft ?? drafts?.load(newChatDraft)}
               onDraftChange={(message) => drafts?.save(newChatDraft, message)}
               onPick={state.folderPicker ? (requestId) => send({ type: "pick-folder", requestId }) : undefined}
+              onListSkills={(profileId, workingFolder) => send({ type: "list-new-chat-skills", profileId, workingFolder })}
+              onListFiles={(workingFolder, folder) => send({ type: "list-new-chat-files", workingFolder, folder })}
               onDiscardMessage={() => dispatch({ type: "discard-first-message" })}
               onCreate={(profileId, workingFolder, selection, message) => {
                 const requestId = state.createRequestId ?? crypto.randomUUID();

@@ -2,10 +2,8 @@ import { readdir, stat } from "node:fs/promises";
 import type { Dirent } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { appName } from "@urakle/config";
-import type { FolderEntry } from "@urakle/protocol";
+import type { FolderEntry, FolderListing } from "@urakle/protocol";
 import { protectedFolderProblem } from "./working-folder.ts";
-
-export type FolderListing = { entries: FolderEntry[]; truncated?: true; unavailable?: string };
 
 export const maxFolderEntries = 1000;
 

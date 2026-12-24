@@ -643,6 +643,24 @@ test("files are listed for the asking tab relative to the chat's working folder"
   assert.ok(parent.type === "files" && parent.entries.some(({ name, kind }) => kind === "folder" && workFolder.endsWith(name)));
 });
 
+test("files are listed for a new chat in the folder it would use, and refused elsewhere", async () => {
+  mkdirSync(join(workFolder, "notes"), { recursive: true });
+  writeFileSync(join(workFolder, "notes", "todo.md"), "");
+  const client = await connect();
+  client.send({ type: "hello", version: 4 });
+  await client.next((message) => message.type === "init");
+  client.send({ type: "list-new-chat-files", workingFolder: workFolder, folder: "notes/" });
+  assert.deepEqual(await client.next((message) => message.type === "new-chat-files"), {
+    type: "new-chat-files", workingFolder: workFolder, folder: "notes/", entries: [{ name: "todo.md", kind: "file" }],
+  });
+  for (const workingFolder of [join(workFolder, "missing"), "."]) {
+    client.send({ type: "list-new-chat-files", workingFolder, folder: "" });
+    const refused = await client.next((message) => message.type === "new-chat-files");
+    assert.ok(refused.type === "new-chat-files" && refused.entries.length === 0);
+    assert.match(refused.unavailable ?? "", /^The working folder /);
+  }
+});
+
 test("a failed model listing is discarded, explained and not repeated for the next page", async () => {
   const script = join(folder, "bin", "fake-agent.mjs");
   writeFileSync(script, `
