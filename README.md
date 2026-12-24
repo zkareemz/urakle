@@ -1,12 +1,12 @@
 # urakle
 
-A local app to run and chat with AI coding agents (Claude Code, Codex, agy, …) from one browser UI.
+A local app to run and chat with AI coding agents (Claude Code, Codex, agy, OpenCode, …) from one browser UI.
 
 **Website:** [zkareemz.github.io/urakle](https://zkareemz.github.io/urakle/)
 
 urakle has no model of its own. It drives the agent CLIs you already have installed and signed in to, so usage counts against your own plans or API keys. Your code and prompts go from your machine straight to each agent's provider.
 
-> **Status:** pre-beta. Works end to end with Claude Code, Codex and agy. Only for computers with one user account: read [Safety](#%EF%B8%8F-safety) first, then the [known limits](known-limits.md).
+> **Status:** pre-beta. Works end to end with Claude Code, Codex, agy and OpenCode (OpenCode was tried on macOS only). Only for computers with one user account: read [Safety](#%EF%B8%8F-safety) first, then the [known limits](known-limits.md).
 
 ## How it works
 
@@ -25,7 +25,7 @@ browser (web app)  ⇄  WebSocket  ⇄  urakle server  ⇄  agent CLIs (one proc
 - Agent replies render Markdown as they stream and when you reopen a chat. Copy finished code blocks with the button above the code. Wide code blocks and tables scroll horizontally. Web links open in a new tab. Raw HTML appears as text. Images on the web are not loaded; the text shows their descriptions. Image files on your computer appear below the text, see [Images from agents](#images-from-agents).
 - Each sidebar row shows the agent logo beside the chat title, with the working folder and model below it. A dot marks a chat that is running, or that has a running sub-chat. An alert icon marks a chat that has a message for you, such as an error. Hover over the logo for the profile name, or over the second line for the full path and effort.
 - A chat is named after the first line of its first message. Search chats by title, working folder or profile. On narrow screens, open the sidebar from the chat header. In a window at least 1024 pixels wide, hiding the sidebar or the limits panel leaves the chat where it is.
-- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn; the text you already see stays in the chat. A message that is too long for the agent (900 KB for Claude Code and Codex, 180 KB for agy) is refused with the reason and stays in the message box.
+- Press Enter to send a message or Shift+Enter for a new line. In an empty message box, Up and Down step through earlier messages of the chat. Stop ends the running turn; the text you already see stays in the chat. A message that is too long for the agent (900 KB for Claude Code, Codex and OpenCode, 180 KB for agy) is refused with the reason and stays in the message box.
 - Paste an image from the clipboard, such as a screenshot, to send it with your message. It appears above the text, and the × removes it. See [Images](#images).
 - You can send while a turn runs. The message is **queued** above the message box, saved, and sent when the turn completes, one message per turn and in order. The × removes it. After Stop, a failed turn or a restart, queued messages are on hold until you select **Send now** or remove them.
 - A message you have not sent yet, and one still waiting for the server to confirm it, stay in the tab when you switch chats or reload the page. After a reload, urakle checks the chat's history and says if such a message never reached the agent.
@@ -51,13 +51,13 @@ In **Settings**, give a combination of agent, model and effort a name, such as `
 - The shell commands that hand out tasks are left out of the chat, unless a task is refused, a command fails, or urakle cannot be sure that they do nothing else. On Windows they are always shown.
 - Deleting a chat deletes its sub-chats.
 
-This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. If your message has images, their names go along too. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
+This works the same for every agent: urakle adds a short note to the message it sends, with your agents' names and descriptions and a shell command that hands out tasks. If your message has images, their names go along too. The note goes with the first message of a session, after your agents change and whenever you mention one. It is not added when you have no named agents, nor to commands that are not skills, such as `/compact`, unless they mention an agent. For Codex and OpenCode, urakle treats a message that starts with `/` as ordinary text. The chat shows your message without the note. The command talks to urakle on `127.0.0.1` and works only while the chat's turn runs.
 
 ### Models and effort levels
 
 New chat preselects the model and effort defaults reported by the CLI. Changing the agent resets both. Selecting a model by its name sets that model’s default effort. When a default is unknown, **Default model** and **Default effort** use the profile or CLI configuration. You can always create a chat with them, also when the CLI lists no models.
 
-The server checks the combination against the selected profile before creating the chat. Each explicit setting, including a preselected value, overrides the corresponding profile argument. Other arguments are preserved. Claude Code and agy use `--model` and `--effort`. Codex uses `--model` and [`-c model_reasoning_effort`](https://developers.openai.com/codex/config-reference/).
+The server checks the combination against the selected profile before creating the chat. Each explicit setting, including a preselected value, overrides the corresponding profile argument. Other arguments are preserved. Claude Code and agy use `--model` and `--effort`. Codex uses `--model` and [`-c model_reasoning_effort`](https://developers.openai.com/codex/config-reference/). OpenCode uses `--model provider/model#effort`, so it takes an effort only together with a model.
 
 SQLite stores the chosen model ID and effort on the chat and with each user message in the event log. A saved alias can resolve to a different model later. If the CLI chooses a default or falls back to another model, the history still describes the requested settings. Existing chats without saved choices keep using their profile configuration. No new terminal or file logs are written.
 
@@ -68,6 +68,7 @@ The page opens at once. When it connects, urakle checks all profiles in parallel
 | Claude Code | The stream-json `initialize` control response includes [model aliases, resolved names and supported effort levels](https://code.claude.com/docs/en/agent-sdk/typescript#modelinfo). |
 | Codex | The app server's [`model/list`](https://developers.openai.com/codex/app-server/#list-models-modellist) returns visible models, their reasoning efforts and defaults. |
 | agy | [`agy models`](https://antigravity.google/docs/models/) lists variants. urakle groups variants when the ID suffix and label agree on an [effort level](https://antigravity.google/docs/cli/commands/effort/). Other entries keep their full IDs. |
+| OpenCode | A private `opencode serve --stdio`, which ends with the check. urakle reads its `/api/model` on `127.0.0.1`. The effort levels are the variants of each model. OpenCode's default model is not shown. |
 
 Tabs share checks, and the server keeps the results in memory until restart. If a check fails or returns no usable models, the profile remains available, and the agent picker shows why. A page that connects at least 30 seconds later repeats the check. Missing effort levels stay unspecified.
 
@@ -82,6 +83,7 @@ When you open a chat, urakle asks the chat's agent CLI for the skills it can use
 | Claude Code | The stream-json `initialize` control response, run in the working folder without safe mode (hooks and MCP servers stay off). Built-in commands are left out. Custom commands in `.claude/commands/` are included, because Claude Code treats them as skills. | `/name` |
 | Codex | The app server's `skills/list` for the working folder, run in a temporary folder. Disabled skills are left out. | `$name` |
 | agy | `agy -p /skills` in the working folder, which agy answers without a model turn. Bundled skills are included. | `/name` |
+| OpenCode | `/api/skill` of a private `opencode serve --stdio` in the working folder. Bundled skills are included. OpenCode gets the name as text and loads the skill itself. | `/name` |
 
 ### File mentions
 
@@ -96,6 +98,7 @@ A message can have up to 5 pasted images (PNG, JPEG, GIF or WebP) and needs some
 | Claude Code | In the message itself, over stdin (`--input-format stream-json`). |
 | Codex | As files, with `--image`. |
 | agy | As file paths after your message. agy opens them with its own tool, which shows in the chat. |
+| OpenCode | As files, with `--file`. |
 
 Images are kept in the `images` folder of the app-data folder until you delete the chat. Images that were never sent are removed when urakle starts, once they are a day old.
 
@@ -120,7 +123,7 @@ To let one named agent work on what another one made, ask for it in the message,
 
 The right panel of a chat shows each profile's short-term and weekly limits as a percentage used, in amber from 80%. Hover over a limit for the time it resets. On smaller screens, in New chat and in Settings, open the panel with the gauge button in the header.
 
-The sidebar, limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels. The static preview includes OpenCode as an example. Running OpenCode still requires a detector and adapter.
+The sidebar, limits panel, agent picker, replies and message box share [locally bundled logos](apps/web/src/logos/README.md) selected by agent kind. Custom profiles keep their configured labels.
 
 urakle checks account limits when the first browser connects, every two minutes while connected and after turns. Tabs share a check. Checks for a profile are at least 30 seconds apart and skip recent live readings. Each check runs in a temporary folder with a 15-second timeout. The CLI may contact its provider, but the check sends no prompt and starts no model turn.
 
@@ -129,6 +132,7 @@ urakle checks account limits when the first browser connects, every two minutes 
 | Claude Code | Experimental `get_usage` control request with transcript scanning disabled. Regular turns can also report limits. |
 | Codex | [`account/rateLimits/read`](https://developers.openai.com/codex/app-server/) over the app server's standard input and output. |
 | agy | [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) on version 1.5.22 or later. Each model group has its own readings. |
+| OpenCode | None. Its limits always show **Unavailable**. |
 
 Windows follow the provider's duration, often five hours and one week. Reset and update times are local. Missing or expired readings show **Unavailable**. A failed refresh leaves the previous reading marked with its last update time. Readings stay in server memory until restart and never enter chat history.
 
@@ -151,13 +155,14 @@ A profile that is not signed in is shown greyed out and cannot be chosen for a n
 | Claude Code | `claude auth status --json` |
 | Codex | `account/read` of the app server. `CODEX_API_KEY` counts as signed in. |
 | agy | `agy login --status` |
+| OpenCode | None, because it also has models that need no sign-in. The profile is always usable. |
 
 If a CLI gives no clear answer, the profile stays usable. A `config.json` profile with `extraArgs` is not checked, because those can change how it signs in.
 
 ## Requirements
 
 - macOS, Linux or Windows
-- At least one supported agent CLI installed and signed in
+- At least one supported agent CLI installed and signed in. OpenCode must be 2.2.6 or newer according to its changelog; only 2.5.1 was tried, and urakle does not check the version.
 - Node.js 22.18 or newer (`install.sh` and `install.ps1` download an isolated Node.js 22 runtime automatically if needed; `pnpm` is only required when building from source)
 - A recent browser: Chrome or Edge 111, Safari 16.4, Firefox 136, or newer. Tested in Chromium only.
 
@@ -307,14 +312,14 @@ Every top-level field is optional. A leading `~/` (or a lone `~`) means your hom
 
 ## ⚠️ Safety
 
-For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code or agy CLI briefly in its working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
+For now agents run with **all permissions auto-approved**: they can edit files and run commands in the chat's working folder without asking. Only point chats at folders you are fine with an agent changing. Opening a chat also starts the Claude Code, agy or OpenCode CLI briefly in its working folder to list skills, without a prompt. Named agents are auto-approved in the same way, and several of them can change the same folder at the same time. urakle refuses its own folder and its app-data folder, and any folder inside them. Approving actions in the browser is planned.
 
 **Other programs on your computer can use a running urakle.** The server listens only on `127.0.0.1` and refuses requests from websites, but it does not ask for a password. Any program that can reach local ports can read your chats and start agents as you. That includes programs of other user accounts and sandboxed programs with network access. So for now:
 
 - Use urakle only on a computer with one user account, not on a shared computer or a remote desktop server.
 - Do not forward its port, for example over SSH, through an editor's remote session or from a container.
 
-The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin. For Codex, the file paths of pasted images are visible, but not the images.
+The commands that an agent runs are visible in the computer's process list, which other programs and accounts can usually read. That can include the text of a task it hands out. Your messages are not: urakle sends them over stdin. For Codex and OpenCode, the file paths of pasted images are visible, but not the images.
 
 Chats are stored as they are, including secrets that an agent prints or reads from a file. Only the error output of failed turns is masked.
 

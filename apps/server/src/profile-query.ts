@@ -48,11 +48,17 @@ async function runQuery<Result extends object>(
   };
   const timer = setTimeout(() => stopBecause(`it did not finish within ${timeoutMs / 1000} seconds`), timeoutMs);
   let result: Result | undefined;
+  const acceptLater = (answer: Result) => {
+    result ??= answer;
+    handle.endInput();
+  };
+  const endWithoutAnswer = () => handle.endInput();
   handle.onLine((line) => {
     if (result) return;
     try {
       const response = query.read(line);
       if (!response) return;
+      if (response instanceof Promise) return void response.then(acceptLater, endWithoutAnswer);
       if ("input" in response) return handle.writeInput(response.input + "\n");
       result = response;
       handle.endInput();

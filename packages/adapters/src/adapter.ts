@@ -32,7 +32,7 @@ export type TurnOutcome = { stoppedByUser: boolean };
 
 export type ProfileQuery<Result> = AgentCommand & {
   initialInput?: string;
-  read(line: string): { input: string } | Result | undefined;
+  read(line: string): { input: string } | Result | Promise<Result> | undefined;
   finish?(): Result | undefined;
   readFailure?(errorOutput: string): Result | undefined;
 };

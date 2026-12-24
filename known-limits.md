@@ -21,11 +21,11 @@ As long as this is open:
 **Decided on 2026-12-23.** The beta covers macOS, Linux and Windows.
 
 ### The manual checks before the beta are done
-**Confirmed by the owner on 2026-12-24:** the runs with each real agent CLI on macOS, Linux and Windows, the installs from npm and Homebrew, and the upgrade from 0.4.0. The CLI versions and results were not written down.
+**Confirmed by the owner on 2026-12-24:** the runs with each real agent CLI on macOS, Linux and Windows, the installs from npm and Homebrew, and the upgrade from 0.4.0. The CLI versions and results were not written down. OpenCode was added after that, see [Not tried yet](#not-tried-yet).
 
 ## Agents and turns
 - The commands an agent runs are in the process list, which other programs and accounts can usually read. That includes the chat id in the task helper's command and usually the text of the task.
-- A message can be at most 900 KB for Claude Code and Codex and 180 KB for agy, which cuts anything beyond 192,000 bytes without an error. A longer one is refused. A model can have a lower limit of its own; the chat then shows the agent's error. With very long `extraArgs` or environment variables, a turn can fail to start; the chat says why.
+- A message can be at most 900 KB for Claude Code, Codex and OpenCode and 180 KB for agy, which cuts anything beyond 192,000 bytes without an error. A longer one is refused. A model can have a lower limit of its own; the chat then shows the agent's error. With very long `extraArgs` or environment variables, a turn can fail to start; the chat says why.
 - On Windows, urakle starts agents from an `.exe` or from a launcher made by npm or pnpm. Other batch files are refused. Variables that a pnpm launcher sets (`NODE_PATH`) are not passed on.
 - `config.json` and installed agents are read once at startup; changes need a restart. Custom profiles from Settings apply at once.
 - agy 1.6.3 has no known variable for another config folder, so a custom agy profile can only use another program.
@@ -42,9 +42,21 @@ As long as this is open:
 - Chat messages can reach agy commands that may change the user's agy setup, such as `/config`.
 - Chips in sent messages are found in the text. A mentioned file without an extension, such as `@Makefile`, stays text, and text that looks like a file path, such as `@scope/name.js`, becomes a chip. A named agent's chip shows its current model and effort, not those at the time of the message; after the agent is deleted or renamed, `#name` stays text.
 
-- For Codex, the file paths of pasted images are in the process list. Codex cannot take a path with a comma, so if the path of the app-data folder has one, a message with an image fails and the chat says why.
+- For Codex and OpenCode, the file paths of pasted images are in the process list. Codex cannot take a path with a comma, so if the path of the app-data folder has one, a message with an image fails and the chat says why.
 - If the chosen model cannot read images, the chat shows whatever the agent answers. urakle does not check it first.
 - An image that was pasted but not sent is removed at a start of urakle once it is a day old. A message that still has it is then refused until you remove the image.
+
+### OpenCode
+- `opencode run` prints a text or a tool call only once it is finished. So nothing appears while the agent writes, a running command appears only when it ends, and what Stop cuts off is lost.
+- If OpenCode no longer has the session of a chat, it starts an empty one under the same id and reports no error. The chat goes on, but the agent does not remember it.
+- What the user's own OpenCode settings deny stays denied, because `--auto` approves only the rest. What a managed policy wants to ask about is refused too, even with `--auto`.
+- OpenCode's custom commands do not run, because `opencode run` takes `/name` as text. A skill works because the agent sees its name and loads it. Skills that OpenCode does not announce to the agent (without a description, or with `disable-model-invocation`) are in the `/` list too, but the agent has to find their files itself.
+- Listing the skills when a chat is opened starts OpenCode in the working folder, with the plugins and MCP servers the user set up. The check of the models does the same in a temporary folder.
+- The result of a command in the background is not shown, only what the agent writes about it. OpenCode waits for such commands without a time limit, so one that never ends, such as a dev server, keeps the turn running until Stop, which ends that command too.
+- OpenCode 2.2.6 or newer is needed, according to its changelog: older versions do not wait for sub-agents and background commands. Only 2.5.1 was tried, and urakle does not check the version.
+- `extraArgs` must not repeat `--format`, `--auto` or `--standalone`. OpenCode refuses a repeated flag (tried with `--auto`), and the turn fails with its error.
+- OpenCode reports no account limits, and urakle does not check its sign-in, so its profile is always usable.
+- `OPENCODE_CONFIG_DIR` does not hold the login, so a custom OpenCode profile can only use another program.
 
 ## Images from agents
 - An image that the agent only saves, without naming its file in the reply, is not shown, unless Codex generated it or a tool returned it. A file that is only named, not embedded, also needs to be made or changed during the turn.
@@ -91,6 +103,8 @@ As long as this is open:
 - The update check and the download do not use a proxy set in environment variables by default.
 
 ## Not tried yet
+- OpenCode on Linux and Windows. It was tried on macOS only, with version 2.5.1.
+- With real OpenCode output: a retry, an image from an MCP tool, `deny` rules, a managed policy, custom commands, and Stop while a command runs in the background. How urakle treats them comes from the source code of OpenCode 2.5.1.
 - `urakle update` with a real Homebrew install, and on Linux and Windows. It was tried on macOS with the install script and npm.
 - The install scripts with wget, and `install.ps1` with a real download on Windows.
 - What Claude Code prints after Stop was never recorded. The half-written reply is tested with made-up output only.

@@ -9,6 +9,7 @@ const fixtures = [
   { agent: "claude", file: "failed-command.jsonl", tool: "Bash" },
   { agent: "codex", file: "failed-command.jsonl", tool: "command_execution" },
   { agent: "agy", file: "background-command.jsonl", tool: "run_command" },
+  { agent: "opencode", file: "failed-command.jsonl", tool: "shell" },
 ];
 
 for (const { agent, file, tool } of fixtures) {

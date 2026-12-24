@@ -58,6 +58,14 @@ test("finds agy and offers it", async () => {
   assert.deepEqual((await availableProfiles([])).profiles, [{ id: "agy", label: "agy", agent: "agy", binaryPath }]);
 });
 
+test("finds OpenCode and offers it", async () => {
+  assert.deepEqual((await availableProfiles([])).profiles, []);
+  const binaryPath = writeProgram("opencode");
+  assert.deepEqual((await availableProfiles([])).profiles, [
+    { id: "opencode", label: "OpenCode", agent: "opencode", binaryPath },
+  ]);
+});
+
 test("a cancelled listing is rejected instead of reporting missing programs", async () => {
   const mine = { id: "mine", label: "Mine", agent: "claude" };
   await assert.rejects(availableProfiles([mine], AbortSignal.abort()), { name: "AbortError" });
@@ -76,12 +84,12 @@ function writeRecordingAgent(name: string): { binaryPath: string; wasLaunched():
 }
 
 test("listing the available profiles launches no agent", async () => {
-  const agents = ["claude", "codex", "agy"].map((kind) => ({ kind, ...writeRecordingAgent(kind) }));
+  const agents = ["claude", "codex", "agy", "opencode"].map((kind) => ({ kind, ...writeRecordingAgent(kind) }));
   assert.deepEqual(
     (await availableProfiles([])).profiles.map(({ id, binaryPath }) => ({ id, binaryPath })),
     agents.map(({ kind, binaryPath }) => ({ id: kind, binaryPath })),
   );
-  assert.deepEqual(agents.map(({ wasLaunched }) => wasLaunched()), [false, false, false]);
+  assert.deepEqual(agents.map(({ wasLaunched }) => wasLaunched()), agents.map(() => false));
 });
 
 test("a replaced default is looked up only for another profile that relies on the same agent", async () => {

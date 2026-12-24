@@ -21,6 +21,8 @@ for (const kind of ["claude", "agy"]) {
   });
 }
 
-test("codex has no commands in a prompt", () => {
-  for (const prompt of Object.keys(prompts)) assert.equal(getAdapter("codex")?.leadingCommand?.(prompt), undefined, prompt);
-});
+for (const kind of ["codex", "opencode"]) {
+  test(`${kind} has no commands in a prompt`, () => {
+    for (const prompt of Object.keys(prompts)) assert.equal(getAdapter(kind)?.leadingCommand?.(prompt), undefined, prompt);
+  });
+}

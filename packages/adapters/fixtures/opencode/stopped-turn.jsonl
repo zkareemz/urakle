@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1767225600000,"sessionID":"ses_000000000012","part":{"id":"prt_000000000067","sessionID":"ses_000000000012","messageID":"msg_000000000023","type":"step-start"}}
+{"type":"text","timestamp":1767225600310,"sessionID":"ses_000000000012","part":{"id":"prt_000000000068","sessionID":"ses_000000000012","messageID":"msg_000000000023","type":"text","text":"Starting now.","time":{"start":1767225600183,"end":1767225600310}}}

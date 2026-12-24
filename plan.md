@@ -19,7 +19,7 @@ The source of truth for goals, product rules and scope. Accepted risks and known
 - OS-specific process and path handling stays in `config`, `detect`, `runner` and `server`.
 
 ## Scope decisions
-- Agents: Claude Code, Codex and agy, chosen per chat.
+- Agents: Claude Code, Codex, agy and OpenCode, chosen per chat.
 - Each chat stores the agent's session id; follow-ups resume it.
 - Everything an agent does is streamed to the browser. The database stores completed events, not live text. A text that a stopped or failed turn cut off is stored as far as it got.
 - Agents run auto-approved, with each CLI's skip-permissions option. Approving actions in the browser is planned.

@@ -8,6 +8,8 @@ Real CLI output, captured on 2026-12-21 on macOS and cleaned of personal data.
 | `codex` | 0.179.0 |
 | `agy` | 1.6.1 |
 
+The files of `opencode` came later, see [OpenCode](#opencode).
+
 ## Commands
 
 Each run used an empty non-git folder and ignored stdin (`/dev/null`). Only the `failed-command.jsonl` runs and the later Codex and agy runs (see below, not the later Claude runs) used a skip-permissions flag. `<id>` is the session id from the earlier turn. Every run listed with a file exited 0, except where the later runs say otherwise.
@@ -104,6 +106,47 @@ On the follow-up form, checked by leaving flags out: `--json` before `resume` gi
 - **Skills** (`/<name> text`): agy expands a skill found in `.agents/skills/<name>/SKILL.md` of the working folder and runs a normal turn.
 - `/nosuchcommand hi` and `/usr/bin/env what is this file?` are not refused as commands. Checked with an unknown model, so that no turn started; what the agent then makes of them was not tried.
 - If agy answers a command with an empty `response`, the adapter shows the data from `command_result`, or nothing if that is empty too (`null`, `""`, `{}`, `[]` or missing). This was not captured.
+
+## OpenCode
+
+Captured on 2026-12-24 on macOS with `opencode` 2.5.1, through the adapter and the runner. Each run used a throwaway non-git folder and the prompt on stdin. All used `opencode run --format json --auto --standalone --model <provider/model>` plus the options below. Every run exited 0 with an empty stderr, except where the table says otherwise.
+
+| File | Extra options | What it shows |
+| --- | --- | --- |
+| `opencode/first-turn.jsonl` | | `FIRST` |
+| `opencode/resume-turn.jsonl` | `--session <id>`, `#high` on the model | `RESUME`, after `first-turn.jsonl` |
+| `opencode/dash-prompt.jsonl` | | `DASH` |
+| `opencode/failed-command.jsonl` | | `FAIL` |
+| `opencode/several-tools.jsonl` | | writes and edits a file, reads a missing one and runs two commands; the second kills its own shell |
+| `opencode/image.jsonl` | `--file <path>`, with a comma and a space in the path | names the shape in a pasted image |
+| `opencode/opened-image.jsonl` | | opens `sample.png` with its `read` tool |
+| `opencode/sub-agent.jsonl` | | a sub-agent that runs `echo sub` |
+| `opencode/background-command.jsonl` | | `sleep 5; echo oops; exit 3` started in the background; OpenCode waits for it, then replies again |
+| `opencode/unknown-model.jsonl` | another `--model` | a model that does not exist; exit 1 |
+| `opencode/unknown-session.jsonl` | `--session <unknown id>` | a session that does not exist |
+| `opencode/stopped-turn.jsonl` | | stopped by the runner while `echo start; sleep 60; echo end` runs; exit 143 |
+| `opencode/skill.jsonl` | | `/probe-skill hello`, a skill in `.opencode/skills/` of the working folder that asks for the reply `QUARTZ-58` plus the text after the name |
+
+- Every line has a `type` and the `sessionID`. The id is empty on an error that comes before there is a session, such as `You must provide a message` for an empty stdin.
+- A text or a tool call is printed once it is finished; there are no live pieces and no line when a tool starts. The command that ran during Stop is not in the output.
+- A tool call and its result are one `tool_use` line. A failed tool has `state.status: "error"` and `state.error`. A failed command is `completed`; its exit code or signal is in `state.metadata.metadata` (`exit`, `signal`) and as text in `state.metadata.content`. `state.output` of a failed command that printed nothing is `(no output)`; with exit code 0 it is `(no output, exit code 0)`, according to the source code.
+- An opened image is a `file` entry with a `data:` address in `state.metadata.content`.
+- A sub-agent always runs in the background. Its tool calls are not printed, and neither is the result of a background command. OpenCode prints `background_wait` with the open jobs, waits, and the agent writes another text.
+- An unknown session id gives no error: OpenCode starts an empty session under that id.
+- The turn with `#high` had `"variant": "high"` in the session that OpenCode stored.
+- Stop ended the command, which was in a process group of its own, and OpenCode's private server. No process was left.
+- A prompt of 898,919 bytes arrived whole: the agent named the code words from its first and last line. No output was kept.
+- A skill with `disable-model-invocation: true` is not announced to the agent. Called as `/quiet-skill hello`, the agent searched the working folder, found the file and followed it. No output was kept.
+- `-m <model>` and `-m=<model>` are accepted, `-m<model>` is not.
+- Replaced or shortened: ids (numbered placeholders), times (from 2026-01-01, with the gaps kept), costs, process ids, paths, the name of a provider and the notice to the model about background commands.
+
+### Models and skills of OpenCode
+
+`models/opencode.json` and `skills/opencode.json` are extracts of what `/api/model` and `/api/skill` answered, with only the fields the adapter uses and, for skills, the path and a sample of the text. One model and the skills outside the probe are replaced by examples.
+
+- `opencode serve --stdio --port 0` prints `{"url":"http://127.0.0.1:<port>"}` as its first line and needs the password from `OPENCODE_PASSWORD` (Basic auth, user `opencode`). It exits 0 once stdin closes. No prompt is sent.
+- Right after the start, `/api/plugin` answered with an empty list. About 0.2 seconds later it was filled. OpenCode's own commands wait for that before they read a list, so the adapter does too.
+- One check took about 0.6 seconds.
 
 ## Prompts on stdin
 
@@ -249,7 +292,7 @@ Events, their order and their fields are unchanged; only values were replaced.
 
 ## Not captured
 
-For every agent: denied tool calls and thinking text. For Claude also: failures of tools other than a shell command, edits to files, several tool calls in one turn, and a resumed turn with a skip-permissions flag. For agy also: a resumed turn with a skip-permissions flag. The browser smoke run did use that last command, but no fixture was saved from it.
+For every agent: denied tool calls and thinking text. For Claude also: failures of tools other than a shell command, edits to files, several tool calls in one turn, and a resumed turn with a skip-permissions flag. For agy also: a resumed turn with a skip-permissions flag. The browser smoke run did use that last command, but no fixture was saved from it. For OpenCode also: a retry, a turn that fails after it started, a text cut off by Stop, custom commands and images from MCP tools.
 
 ## Account limits
 

@@ -4,7 +4,8 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { ProfileQuery } from "@urakle/adapters";
+import { setTimeout as delay } from "node:timers/promises";
+import { getAdapter, type ProfileQuery } from "@urakle/adapters";
 import { stopAll } from "@urakle/runner";
 import { runProfileQuery } from "./profile-query.ts";
 
@@ -64,8 +65,87 @@ test("a program that does not answer in time or cannot start is named as such", 
   });
 });
 
+const waitForInputToEnd = "console.log('first'); console.log('second'); process.stdin.resume()";
+
+function laterQueryOf(read: ProfileQuery<Line>["read"], code = waitForInputToEnd): ProfileQuery<Line> {
+  return { ...queryOf(code), initialInput: "", read };
+}
+
+test("an answer that takes time is waited for, and the first one ends the program's input", async () => {
+  const code = `${waitForInputToEnd}.on('end', () => setTimeout(() => {}, 500))`;
+  const delays: Record<string, number> = { first: 100, second: 10 };
+  const query = laterQueryOf(async (line) => {
+    await delay(delays[line]);
+    return { line };
+  }, code);
+  assert.deepEqual(await runProfileQuery(query, { protectedFolders: [] }), { result: { line: "second" } });
+});
+
+test("a later answer also counts only if the program ends well", async () => {
+  const code = "console.log('ok'); process.stdin.resume().on('end', () => process.exit(3))";
+  const query = laterQueryOf(async (line) => ({ line }), code);
+  assert.equal((await runProfileQuery(query, { protectedFolders: [] }))?.problem?.reason, "it ended with exit code 3");
+});
+
+test("an answer that fails is unreadable, unless another one came first", async () => {
+  const failing = laterQueryOf(() => Promise.reject(new Error("cannot read this")));
+  assert.equal((await runProfileQuery(failing, { protectedFolders: [] }))?.problem?.reason, "its answer could not be read");
+  const failingLater = laterQueryOf(async (line) => {
+    if (line === "first") return { line };
+    await delay(10);
+    throw new Error("cannot read this");
+  });
+  assert.deepEqual(await runProfileQuery(failingLater, { protectedFolders: [] }), { result: { line: "first" } });
+});
+
+test("an answer that never comes ends with the time limit, and its late failure is harmless", async () => {
+  let fail = (_reason: Error) => {};
+  const answer = new Promise<Line>((_resolve, reject) => (fail = reject));
+  const outcome = await runProfileQuery(laterQueryOf(() => answer), { protectedFolders: [], timeoutMs: 500 });
+  assert.equal(outcome?.problem?.reason, "it did not finish within 0.5 seconds");
+  fail(new Error("the program is gone"));
+  await delay(10);
+});
+
+test("models are read from a program that serves them over HTTP until its input ends", async () => {
+  const code = `
+    const { OPENCODE_PASSWORD: password } = process.env;
+    const authorization = "Basic " + Buffer.from("opencode:" + password).toString("base64");
+    const lists = {
+      "/api/plugin": [{ id: "example-plugin" }],
+      "/api/model": [{ id: "example-model", providerID: "example-provider", name: "Example Model" }],
+    };
+    const server = require("node:http").createServer(({ url, headers }, response) => {
+      const data = headers.authorization === authorization ? lists[url] : undefined;
+      response.writeHead(data ? 200 : 401).end(JSON.stringify({ data }));
+    });
+    server.listen(0, "127.0.0.1", () => console.log(JSON.stringify({ url: "http://127.0.0.1:" + server.address().port })));
+    process.stdin.resume().on("end", () => process.exit(0));
+  `;
+  const query = getAdapter("opencode")?.createModelsQuery?.({ id: "example", label: "Example", agent: "opencode", env: {}, extraArgs: [] });
+  assert.ok(query);
+  const outcome = await runProfileQuery({ ...query, command: process.execPath, args: ["-e", code] }, { protectedFolders: [] });
+  assert.deepEqual(outcome, { result: { models: [{ id: "example-provider/example-model", label: "Example Model" }] } });
+});
+
 test("a check that is cut off because urakle stops has no outcome", async () => {
   const pending = runProfileQuery(queryOf("setInterval(() => {}, 1000)"), { protectedFolders: [] });
   await stopAll();
+  assert.equal(await pending, undefined);
+});
+
+test("a check that is cut off while its answer is read has no outcome, also when that reading then fails", async () => {
+  let reportStart = () => {};
+  const started = new Promise<void>((resolve) => (reportStart = resolve));
+  let fail = (_reason: Error) => {};
+  const query = laterQueryOf(() => {
+    reportStart();
+    return new Promise((_resolve, reject) => (fail = reject));
+  });
+  const pending = runProfileQuery(query, { protectedFolders: [] });
+  await started;
+  const stopped = stopAll();
+  fail(new Error("the program is gone"));
+  await stopped;
   assert.equal(await pending, undefined);
 });

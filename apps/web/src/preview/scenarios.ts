@@ -66,6 +66,7 @@ const supportedAgents: SupportedAgent[] = [
   { kind: "claude", label: "Claude Code", takesConfigFolder: true },
   { kind: "codex", label: "Codex", takesConfigFolder: true },
   { kind: "agy", label: "agy" },
+  { kind: "opencode", label: "OpenCode" },
 ];
 
 const customProfiles: ListedCustomProfile[] = [

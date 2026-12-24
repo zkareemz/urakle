@@ -7,6 +7,7 @@ import { createAgyDetector } from "./agy-detector.ts";
 import { createClaudeDetector } from "./claude-detector.ts";
 import { createCodexDetector } from "./codex-detector.ts";
 import { createCliDetector, type DetectOptions } from "./cli-detector.ts";
+import { createOpenCodeDetector } from "./opencode-detector.ts";
 
 const agent = { kind: "some-agent", label: "Some Agent", binaryName: "some-cli" };
 const notFound = { found: false };
@@ -45,6 +46,7 @@ for (const [kind, createDetector] of [
   ["claude", createClaudeDetector],
   ["codex", createCodexDetector],
   ["agy", createAgyDetector],
+  ["opencode", createOpenCodeDetector],
 ] as const) {
   test(`the ${kind} detector finds ${kind} on PATH`, async () => {
     const binaryPath = writeProgram(join(folder, binaryFile(kind)));

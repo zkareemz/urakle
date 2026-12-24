@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAdapter, registerAdapter } from "./index.ts";
 
-for (const kind of ["claude", "codex", "agy"]) {
+for (const kind of ["claude", "codex", "agy", "opencode"]) {
   test(`${kind} already has an adapter`, () => {
     const adapter = getAdapter(kind);
     assert.ok(adapter);

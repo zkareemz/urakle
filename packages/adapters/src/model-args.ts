@@ -1,10 +1,18 @@
 import type { TurnRequest } from "./adapter.ts";
 
-export function modelArgs({ profile, model, effort }: TurnRequest, style: "long" | "go" | "codex" = "long") {
+export function modelArgs(
+  { profile, model, effort }: TurnRequest,
+  style: "long" | "go" | "codex" | "opencode" = "long",
+) {
   const codex = style === "codex";
+  const opencode = style === "opencode";
+  const hasShortModelFlag = codex || opencode;
   const options: string[] = [];
-  if (model !== undefined) options.push("--model", model);
-  if (effort !== undefined) {
+  if (opencode && model === undefined && effort !== undefined) {
+    throw new Error(`OpenCode takes an effort level only together with a model. Choose a model for effort "${effort}".`);
+  }
+  if (model !== undefined) options.push("--model", opencode && effort !== undefined ? `${model}#${effort}` : model);
+  if (effort !== undefined && !opencode) {
     if (codex) options.push("-c", `model_reasoning_effort=${JSON.stringify(effort)}`);
     else options.push("--effort", effort);
   }
@@ -20,13 +28,13 @@ export function modelArgs({ profile, model, effort }: TurnRequest, style: "long"
     }
     const flag = style === "go" ? arg.replace(/^-([^-])/, "--$1") : arg;
     if (model !== undefined) {
-      if (flag === "--model" || (codex && arg === "-m")) {
+      if (flag === "--model" || (hasShortModelFlag && arg === "-m")) {
         i++;
         continue;
       }
-      if (flag.startsWith("--model=") || (codex && arg.startsWith("-m"))) continue;
+      if (flag.startsWith("--model=") || (hasShortModelFlag && arg.startsWith("-m"))) continue;
     }
-    if (effort !== undefined && !codex) {
+    if (effort !== undefined && !codex && !opencode) {
       if (flag === "--effort") {
         i++;
         continue;

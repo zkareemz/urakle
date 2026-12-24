@@ -46,3 +46,21 @@ test("Codex removes conflicting flags and config entries and applies selections 
   assert.ok(args.includes("model_reasoning_effort=low"));
   assert.ok(!args.includes("-mold"));
 });
+
+test("OpenCode puts the effort on the model and removes another model from the profile arguments", () => {
+  for (const session of [undefined, "session"]) {
+    const args = command("opencode", ["-m", "old/one", "--model=old/two#low", "-m=old/three", "--agent", "build"], "high", session);
+    assert.deepEqual(args, [
+      "run", "--format", "json", "--auto", "--standalone", ...(session ? ["--session", session] : []),
+      "--model", "selected#high", "--agent", "build",
+    ]);
+  }
+  assert.deepEqual(command("opencode", ["--model", "old/one#low"]).slice(-2), ["--model", "selected"]);
+});
+
+test("OpenCode refuses an effort without a model, which it cannot take", () => {
+  const profile = { id: "profile", label: "Profile", agent: "opencode", extraArgs: ["--model", "own/model"] };
+  const build = (effort?: string) => getAdapter("opencode")?.buildCommand({ profile, prompt: "hello", effort });
+  assert.throws(() => build("high"), /effort level only together with a model.*"high"/);
+  assert.deepEqual(build()?.args.slice(-2), ["--model", "own/model"]);
+});
